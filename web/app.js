@@ -716,6 +716,7 @@ function startViewer() {
       if (toolbar.classList.contains('collapsed')) reveal(6000);
       else collapse();
     },
+    showKeyboard: () => $('dockKeyboard').click(),
     getStats: async () => {
       const pc = getCurrent()?.pc;
       if (pc?.connectionState !== 'connected') return null;
@@ -815,7 +816,11 @@ function startViewer() {
     restoreStageFocus,
   });
 
-  window.addEventListener('popstate', () => (launcher.isHome() ? load() : launcher.showHome()));
+  window.addEventListener('popstate', () => {
+    // Display addresses have their own history entries; every other step back leads to the app list.
+    if (launcher.isHome() || location.pathname.startsWith('/display/')) load();
+    else launcher.showHome();
+  });
   window.addEventListener('pagehide', () => {
     beginSelection();
     session.retireOnPageHide();

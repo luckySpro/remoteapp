@@ -1,16 +1,17 @@
 import { api, readStorage, writeStorage } from './api.js';
 import { onLanguageChange } from './i18n.js';
+import { ICON } from './launcher-icons.js';
 import { tr } from './launcher-text.js';
 
-const OS_ICONS = {
-  macos: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>',
-  windows: '<path d="M4 6l7-1v6.5H4zM13 4.7L20 4v7.5h-7zM4 13.5h7V20l-7-1zM13 13.5h7V21l-7-1z"/>',
-  linux: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12.5 15H17"/>',
-};
-const TILE_COLORS = ['#2E5D4A', '#806332', '#1661AB', '#8E354A', '#2A475F', '#9E2F2F', '#1A3E72', '#4D4030'];
+const OS_ICONS = { macos: 'laptop_mac', windows: 'desktop_windows' };
+const OS_NAMES = { macos: 'macOS', windows: 'Windows', linux: 'Linux' };
+const COLORS = { blue: '#4a78d6', green: '#3d8b5f', coral: '#cf6552', violet: '#8565c4', teal: '#2f8a96' };
+// Radius ripples: how many, and how deep. Each computer keeps one shape, so it is recognisable without reading.
+const SHAPES = { cookie: [9, 0.055], clover: [4, 0.13], burst: [12, 0.075], pebble: [3, 0.07], soft: [6, 0.07] };
 const CODE_LENGTH = 6;
 const LIST_REFRESH_MS = 10000;
 const THEME_KEY = 'remoteapp.theme';
+const LOOKS_KEY = 'remoteapp.looks';
 const DEVICES_KEY = 'remoteapp.devices';
 const MAX_SHOTS = 24;
 
@@ -21,20 +22,53 @@ const el = (tag, cls, text) => {
   if (text != null) node.textContent = text;
   return node;
 };
-const svg = (inner) => {
-  const node = el('span', 'os');
-  node.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + inner + '</svg>';
+const ico = (name) => {
+  const node = el('i');
+  node.innerHTML = '<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="' + ICON[name] + '"/></svg>';
   return node;
 };
-const osIcon = (os) => svg(OS_ICONS[String(os || '').toLowerCase()] || OS_ICONS.linux);
-
-function letterTile(name) {
+const osKey = (os) => String(os || '').toLowerCase();
+const osIcon = (os) => ico(OS_ICONS[osKey(os)] || 'dns');
+const outline = ([ripples, depth]) => {
+  let d = '';
+  for (let i = 0; i < 120; i += 1) {
+    const angle = (i / 60) * Math.PI;
+    const r = (46 * (1 + depth * Math.cos(ripples * angle))) / (1 + depth);
+    d += (i ? 'L' : 'M') + (50 + r * Math.sin(angle)).toFixed(1) + ' ' + (50 - r * Math.cos(angle)).toFixed(1);
+  }
+  return d + 'Z';
+};
+const hashOf = (text) => {
   let hash = 0;
-  for (const ch of name) hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
-  const tile = el('span', 'tile', [...name.trim()][0]?.toUpperCase() || '?');
-  tile.style.background = TILE_COLORS[hash % TILE_COLORS.length];
-  return tile;
+  for (const ch of text) hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
+  return hash;
+};
+
+/** Chosen colors by computer name. Every computer serves its own page, so links between them carry this along. */
+function readLooks() {
+  const valid = (value) => Object.fromEntries(Object.entries(value && typeof value === 'object' ? value : {})
+    .filter(([name, color]) => name.length <= 100 && Object.hasOwn(COLORS, color)).slice(0, 100));
+  const parse = (text) => {
+    try {
+      return valid(JSON.parse(text));
+    } catch {
+      return {};
+    }
+  };
+  let looks = parse(readStorage('localStorage', LOOKS_KEY) || '{}');
+  if (location.hash.startsWith('#looks=')) {
+    let sent = '';
+    try {
+      sent = decodeURIComponent(location.hash.slice(7));
+    } catch {}
+    looks = { ...looks, ...parse(sent) };
+    writeStorage('localStorage', LOOKS_KEY, JSON.stringify(looks));
+    history.replaceState(history.state, '', location.pathname + location.search);
+  }
+  return looks;
 }
+
+const letterTile = (name) => el('span', 'tile', [...name.trim()][0]?.toUpperCase() || '?');
 
 function appIcon(appId, name) {
   const img = el('img');
@@ -57,7 +91,7 @@ export function parseDeviceAddress(raw) {
   }
 }
 
-export function installLauncher({ openView, goHome, reload, getStats, setDataSaver, getDataSaver, revealTools }) {
+export function installLauncher({ openView, goHome, reload, getStats, setDataSaver, getDataSaver, revealTools, showKeyboard }) {
   const root = $('ra');
   const video = $('screen');
   const poster = $('raPoster');
@@ -84,6 +118,21 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
   darkQuery.addEventListener?.('change', applyTheme);
   applyTheme();
 
+  const looks = readLooks();
+  const colorOf = (name) => looks[name] || Object.keys(COLORS)[hashOf(name) % 5];
+  function shape(name, os, on) {
+    const node = el('span', 'sh');
+    const form = Object.values(SHAPES)[Math.floor(hashOf(name) / 5) % 5];
+    node.innerHTML = '<svg viewBox="0 0 100 100" aria-hidden="true"><path d="' + outline(form) + '"/></svg>';
+    node.append(on ? osIcon(os) : ico('power_settings_new'));
+    if (on) node.dataset.raColor = colorOf(name);
+    node.style.setProperty('--sc', on ? 'var(--m-primary)' : 'var(--m-outline-variant)');
+    node.style.setProperty('--so', on ? 'var(--m-on-primary)' : 'var(--m-on-surface-variant)');
+    return node;
+  }
+  const hostName = () => status?.name || location.hostname;
+  const visit = (origin) => location.assign(origin + (Object.keys(looks).length ? '/#looks=' + encodeURIComponent(JSON.stringify(looks)) : ''));
+
   const isHome = () => document.body.classList.contains('ra-home');
   const savedDevices = () => {
     try {
@@ -104,27 +153,28 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
 
   /* ---------- device list ---------- */
   function device(name, sub, os, on, current, onclick) {
-    const node = el('button', 'dev ' + (on ? 'on' : 'off'));
-    node.append(osIcon(os).firstChild, el('b', '', name), el('small', '', sub), el('i'));
+    const node = el('button', 'dev' + (on ? '' : ' off'));
+    node.append(shape(name, os, on), el('b', '', name), el('small', '', sub));
     node.setAttribute('aria-current', String(current));
+    node.setAttribute('aria-label', name);
     node.onclick = onclick;
     return node;
   }
 
   function renderDevices() {
     const nodes = [];
-    if (status) {
-      const sub = latency != null ? tr('stat', { ms: latency, kb: 0 }).split(/[,，]/)[0] : tr('online');
-      nodes.push(device(status.name, status.sameDevice ? tr('local') : sub, status.platform, true, !peer, () => {
+    const delay = (ms) => (ms > 0 ? tr('ms', { ms: Math.round(ms) }) : tr('online'));
+    if (status || mode === 'pair') {
+      const sub = mode === 'pair' ? tr('needCode') : status.sameDevice ? tr('local') : delay(latency);
+      nodes.push(device(hostName(), sub, status?.platform, true, !peer, () => {
         peer = null;
         render();
       }));
     }
     for (const item of peers) {
-      const sub = !item.available ? tr('offline') : item.latencyMs > 0 ? tr('stat', { ms: Math.round(item.latencyMs), kb: 0 }).split(/[,，]/)[0] : tr('online');
-      nodes.push(device(item.name, sub, item.os, item.available, peer === item, () => {
+      nodes.push(device(item.name, item.available ? delay(item.latencyMs) : tr('offline'), item.os, item.available, peer === item, () => {
         const target = parseDeviceAddress(item.url);
-        if (item.available && target) location.assign(target);
+        if (item.available && target) visit(target);
         else {
           peer = item;
           render();
@@ -133,7 +183,7 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
     }
     for (const origin of savedDevices()) {
       if (origin === location.origin || peers.some((item) => parseDeviceAddress(item.url) === origin)) continue;
-      nodes.push(device(new URL(origin).host, '', 'linux', true, false, () => location.assign(origin)));
+      nodes.push(device(new URL(origin).host, tr('lan'), '', true, false, () => visit(origin)));
     }
     $('raDevices').replaceChildren(...nodes);
   }
@@ -189,7 +239,7 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
   }
 
   function card(item) {
-    const node = el('button', 'win');
+    const node = el('button', item.windowId ? 'win' : 'win desk');
     const cap = el('div', 'cap');
     cap.append(item.windowId ? appIcon(item.appId, item.app) : osIcon(status?.platform), el('b', '', item.title), el('small', '', item.windowId ? item.app : tr('remoteDesktop')));
     node.append(preview(item), cap);
@@ -254,7 +304,8 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
     note.setAttribute('role', 'status');
     const show = () => cells.forEach((cell, i) => {
       cell.textContent = input.value[i] || '';
-      cell.classList.toggle('cur', i === Math.min(input.value.length, CODE_LENGTH - 1));
+      cell.classList.toggle('on', i < input.value.length);
+      cell.classList.toggle('cur', i === input.value.length);
     });
     input.oninput = async () => {
       input.value = input.value.replace(/[^0-9a-z]/gi, '').slice(0, CODE_LENGTH);
@@ -295,18 +346,32 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
     }));
   }
 
+  const chip = (icon, text, good) => {
+    const node = el('span', 'chip' + (good ? ' good' : ''));
+    node.append(ico(icon), text);
+    return node;
+  };
+
   function renderMeta() {
-    let text = '';
-    if (peer) text = tr('offline');
-    else if (mode === 'apps') text = latency != null ? tr('latency', { ms: latency }) : tr('joining');
-    $('raMeta').textContent = text;
+    const os = OS_NAMES[osKey(peer ? peer.os : status?.platform)];
+    const chips = [];
+    if (peer) chips.push(chip('schedule', tr('offline')));
+    else if (mode === 'pair') chips.push(chip('lock', tr('needCode')));
+    else if (mode === 'apps') {
+      const tailnet = location.hostname.endsWith('.ts.net') || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(location.hostname);
+      chips.push(chip('check', tr(tailnet ? 'viaTailnet' : 'viaCode'), true), chip('bolt', latency != null ? tr('ms', { ms: latency }) : tr('joining')));
+    }
+    if (os) chips.push(chip(OS_ICONS[osKey(peer ? peer.os : status?.platform)] || 'dns', os));
+    $('raMeta').replaceChildren(...chips);
   }
 
   function render() {
+    document.body.dataset.raColor = colorOf(peer?.name || hostName());
     renderDevices();
-    $('raName').textContent = peer?.name || status?.name || location.hostname;
+    $('raName').textContent = peer?.name || hostName();
+    $('raShape').replaceChildren(shape($('raName').textContent, peer ? peer.os : status?.platform, !peer));
     renderMeta();
-    $('raQ').hidden = Boolean(peer) || mode !== 'apps';
+    $('raSearch').hidden = Boolean(peer) || mode !== 'apps';
     const body = $('raBody');
     if (mode === 'pair' && !peer && body.querySelector('.code')) return; // keep what is being typed
     const next = el('div');
@@ -408,7 +473,7 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
     else poster.removeAttribute('src');
     poster.hidden = false;
     document.body.classList.add('ra-wait');
-    $('raStat').textContent = tr('joining');
+    $('raStat').textContent = '';
     return {
       release() {
         if (generation !== reveal) return;
@@ -425,7 +490,7 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
     };
   }
 
-  function open(item, from) {
+  function open(item, from, push = true) {
     remember(active);
     const existing = tabs.find((tab) => tab.key === item.key);
     const tab = existing || { ...item };
@@ -442,7 +507,7 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
     const held = hold(tab, src);
     if (wasHome) {
       fly(from, src);
-      history.pushState({ ra: 'open' }, '', '/');
+      if (push) history.pushState({ ra: 'open' }, '', '/');
     }
     $('stage').focus({ preventScroll: true });
     openView(tab, held.release);
@@ -479,9 +544,10 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
       node.setAttribute('role', 'tab');
       node.tabIndex = 0;
       node.setAttribute('aria-selected', String(tab === active));
-      if (tab.windowId) node.append(appIcon(tab.appId, tab.app));
+      node.append(tab.windowId ? appIcon(tab.appId, tab.app) : osIcon(status?.platform));
       const label = tab.windowId ? tab.title : tr('desktopOf', { name: status?.name || '' });
-      const close = el('button', '', '×');
+      const close = el('button');
+      close.append(ico('close'));
       close.setAttribute('aria-label', tr('close'));
       close.onclick = (event) => {
         event.stopPropagation();
@@ -534,7 +600,7 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
   }
 
   function addDevice() {
-    const label = el('label', '', tr('addr'));
+    const label = el('label', 'field', tr('addr'));
     const input = el('input');
     input.type = 'text';
     input.placeholder = tr('addrHint');
@@ -559,15 +625,21 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
 
   function settings() {
     const row = (title, sub, control) => {
-      const node = el('label', 'row');
+      const node = el('div', 'row');
       control.classList.add('ctl');
-      node.append(el('span', '', title), el('small', '', sub), control);
+      node.append(el('span', '', title));
+      if (sub) node.append(el('small', '', sub));
+      node.append(control);
       return node;
     };
     const segment = (options, value, change) => {
-      const node = el('div', 'seg');
-      for (const [key, name] of options) {
-        const button = el('button', '', name);
+      const node = el('div', options[0][2] ? 'pal' : 'seg');
+      for (const [key, name, color] of options) {
+        const button = el('button', '', color ? '' : name);
+        if (color) {
+          button.style.setProperty('--c', color);
+          button.setAttribute('aria-label', name);
+        }
         button.type = 'button';
         button.setAttribute('aria-pressed', String(key === value));
         button.onclick = (event) => {
@@ -588,23 +660,39 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
       writeStorage('localStorage', THEME_KEY, key);
       applyTheme();
     })));
-    dialog.replaceChildren(el('h2', '', tr('settings')), ...rows, actions([tr('done'), true, () => dialog.close()]));
+    const name = $('raName').textContent;
+    rows.push(row(tr('colorOf', { name }), tr('colorSub'), segment(Object.entries(COLORS).map(([key, color]) => [key, tr(key), color]), colorOf(name), (key) => {
+      looks[name] = key;
+      writeStorage('localStorage', LOOKS_KEY, JSON.stringify(looks));
+      render();
+    })));
+    const group = el('div', 'rows');
+    group.append(...rows);
+    dialog.replaceChildren(el('h2', '', tr('settings')), group, actions([tr('done'), true, () => dialog.close()]));
     if (!dialog.open) dialog.showModal();
   }
 
   /* ---------- wiring ---------- */
   function labels() {
-    $('raAdd').textContent = tr('add');
-    $('raSetName').textContent = tr('settings');
-    $('raSetSub').textContent = tr('settingsSub');
+    $('raAdd').replaceChildren(ico('add'), el('span', '', tr('add')));
+    $('raAdd').setAttribute('aria-label', tr('add'));
+    $('raSet').replaceChildren(ico('settings'), el('span', '', tr('settings')));
+    $('raSet').setAttribute('aria-label', tr('settings'));
+    $('raLoadText').textContent = tr('joining');
     $('raQ').placeholder = tr('search');
     $('raQ').setAttribute('aria-label', tr('search'));
     $('raSide').setAttribute('aria-label', tr('devices'));
-    for (const [id, key] of [['raBack', 'back'], ['raTools', 'tools'], ['raFull', 'full']]) {
+    for (const [id, key] of [['raBack', 'back'], ['raKeys', 'keys'], ['raTools', 'tools'], ['raFull', 'full']]) {
       $(id).title = tr(key);
       $(id).setAttribute('aria-label', tr(key));
     }
   }
+  for (const [id, name] of [['raBack', 'arrow_back'], ['raKeys', 'keyboard'], ['raTools', 'build'], ['raFull', 'fullscreen']]) $(id).append(ico(name));
+  $('raSearch').prepend(ico('search'));
+  $('raKeys').hidden = !matchMedia('(pointer: coarse)').matches;
+  $('raKeys').onclick = showKeyboard;
+  const forms = [...Object.values(SHAPES), SHAPES.cookie].map(outline).join(';');
+  $('raMorph').innerHTML = '<path><animate attributeName="d" values="' + forms + '" dur="2.4s" repeatCount="indefinite"/></path>';
   labels();
   onLanguageChange(() => {
     labels();
@@ -665,6 +753,7 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
     },
     pair() {
       mode = 'pair';
+      latency = null;
       showHome({ silent: true });
     },
     fail(kind, canAddDisplay = false) {
@@ -674,7 +763,8 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
       if (isHome()) render();
     },
     showHome,
-    openDesktop: () => open(desktopItem()),
+    /** The address already names a display, so it stays the way back. */
+    openDesktop: () => open(desktopItem(), null, false),
     windowClosed(id) {
       const tab = tabs.find((item) => item.windowId === id);
       if (!tab) return;

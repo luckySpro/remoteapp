@@ -23,6 +23,7 @@
     <link rel="modulepreload" href="/input-touch.js" />
     <link rel="modulepreload" href="/launcher.js" />
     <link rel="modulepreload" href="/launcher-text.js" />
+    <link rel="modulepreload" href="/launcher-icons.js" />
     <link rel="modulepreload" href="/window-map.js" />
     <link rel="modulepreload" href="/mobile-ui.js" />
     <link rel="modulepreload" href="/overlay.js" />
@@ -50,31 +51,36 @@
     </script>
     <script type="module" src="/app.js"></script>
   </head>
-  <body class="view-mode ra-home">
+  <body class="view-mode ra-home" data-ra-color="blue">
     <div id="ra" class="ra">
       <div id="raHome">
         <nav id="raSide">
-          <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="4" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".45" /><rect x="9" y="9" width="10" height="8" rx="2" fill="currentColor" /></svg><b>remoteapp</b></div>
+          <div class="brand">remoteapp</div>
+          <button id="raAdd" class="fab" type="button"></button>
           <div id="raDevices"></div>
-          <button id="raAdd" class="quiet" type="button"></button>
-          <button id="raSet" class="self" type="button"><span id="raSetName"></span><small id="raSetSub"></small></button>
+          <button id="raSet" class="dest" type="button"></button>
         </nav>
         <main id="raMain">
-          <header>
-            <div><h1 id="raName"></h1><p id="raMeta"></p></div>
-            <input id="raQ" type="search" autocomplete="off" hidden />
+          <label id="raSearch" hidden><input id="raQ" type="search" autocomplete="off" /></label>
+          <header id="raHero">
+            <span id="raShape"></span>
+            <div><h1 id="raName"></h1><div id="raMeta"></div></div>
           </header>
           <div id="raBody"></div>
         </main>
       </div>
       <div id="raBar" hidden>
-        <button id="raBack" class="icon" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
+        <button id="raBack" class="ib" type="button"></button>
         <div id="raTabs" role="tablist"></div>
         <div id="raStat"></div>
-        <button id="raTools" class="icon" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" /></svg></button>
-        <button id="raFull" class="icon" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg></button>
+        <div class="group">
+          <button id="raKeys" class="ib" type="button" hidden></button>
+          <button id="raTools" class="ib" type="button"></button>
+          <button id="raFull" class="ib" type="button"></button>
+        </div>
       </div>
-      <dialog id="raDialog" class="ra"></dialog>
+      <div id="raLoad" role="status"><svg id="raMorph" viewBox="0 0 100 100" aria-hidden="true"></svg><span id="raLoadText"></span></div>
+      <dialog id="raDialog"></dialog>
       <div id="raToast" role="status"></div>
     </div>
     <main id="viewer" class="booting">

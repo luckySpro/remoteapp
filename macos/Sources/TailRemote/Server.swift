@@ -462,6 +462,7 @@ actor HostHTTPServer {
         case "js": return (file, "text/javascript")
         case "css": return (file, "text/css")
         case "svg": return (file, "image/svg+xml")
+        case "woff2": return (file, "font/woff2")
         case "webmanifest": return (file, "application/manifest+json")
         case "png": return (file, "image/png")
         case "webp": return (file, "image/webp")

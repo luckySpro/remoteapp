@@ -167,9 +167,9 @@ std::string thumbnail(SIZE full, const RECT& part, Draw draw) {
     HDC screen = GetDC(nullptr);
     HDC from = CreateCompatibleDC(screen), to = CreateCompatibleDC(screen);
     HBITMAP picture = CreateCompatibleBitmap(screen, full.cx, full.cy);
-    HBITMAP small = CreateCompatibleBitmap(screen, outW, outH);
-    if (screen && from && to && picture && small) {
-        HGDIOBJ oldPicture = SelectObject(from, picture), oldSmall = SelectObject(to, small);
+    HBITMAP scaled = CreateCompatibleBitmap(screen, outW, outH);
+    if (screen && from && to && picture && scaled) {
+        HGDIOBJ oldPicture = SelectObject(from, picture), oldSmall = SelectObject(to, scaled);
         bool ok = draw(from, screen);
         if (ok) {
             SetStretchBltMode(to, HALFTONE);
@@ -178,9 +178,9 @@ std::string thumbnail(SIZE full, const RECT& part, Draw draw) {
         }
         SelectObject(from, oldPicture);
         SelectObject(to, oldSmall);
-        if (ok) out = bitmapJpeg(small);
+        if (ok) out = bitmapJpeg(scaled);
     }
-    if (small) DeleteObject(small);
+    if (scaled) DeleteObject(scaled);
     if (picture) DeleteObject(picture);
     if (to) DeleteDC(to);
     if (from) DeleteDC(from);
