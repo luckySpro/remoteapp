@@ -3,33 +3,11 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
-typedef struct {
-    uint16_t host_port;             /* Local host HTTP port (default: 7542, fallback 7543) */
-    const char *theme_path;         /* Optional explicit Omarchy colors.toml path */
-    const char *render_preview_path;/* Output PNG path when running headless preview */
-    int preview_scale;              /* HiDPI scale for preview PNG (default: 2) */
-    uint64_t fuzz_seed;             /* Deterministic PRNG seed for UI fuzz mode */
-    int fuzz_steps;                 /* Number of UI fuzz actions (0 = interactive) */
-    bool preview_update_sheet;      /* Open the in-panel update notes sheet on launch */
-} tr_panel_config_t;
-
 /*
- * Open the native Wayland RemoteApp Hub window with live Omarchy theme sync.
- * Returns 0 on clean close, non-zero on error (e.g., no Wayland display or missing libcairo).
+ * Open the RemoteApp window: the page /host.html of the local host in a browser app window.
+ * Starts the host first when it is not running. Returns 0 on success.
  */
-int tr_panel_run(const tr_panel_config_t *cfg);
+int tr_panel_run(uint16_t host_port);
 
-/*
- * Render a crisp HiDPI PNG screenshot of the Hub UI without needing a Wayland compositor.
- * Uses cfg->render_preview_path and optional cfg->theme_path (Omarchy colors.toml).
- * Returns 0 on success, non-zero on failure.
- */
-int tr_panel_render_preview(const tr_panel_config_t *cfg);
-
-#ifdef __cplusplus
-}
-#endif
+bool tr_panel_autostart_is_enabled(void);
+bool tr_panel_autostart_set_enabled(bool enable);

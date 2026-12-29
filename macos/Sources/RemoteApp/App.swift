@@ -78,15 +78,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        HostPreferences.applyLanguage()
         Self.installMainMenu(on: NSApp)
-        #if !REMOTEAPP_RELEASE_APP || REMOTEAPP_UI_TEST
-        let uiTestMode = UITestHarness.isEnabled(CommandLine.arguments)
-        let serverPort: UInt16 = uiTestMode ? 0 : TSAccess.localPort
-        let localKeyURL: URL? = uiTestMode ? nil : LocalKeyStore.defaultURL
-        #else
         let serverPort: UInt16 = TSAccess.localPort
         let localKeyURL: URL? = LocalKeyStore.defaultURL
-        #endif
         let headlessLaunch = CommandLine.arguments.contains("--headless")
         let loginLaunch = headlessLaunch || NSAppleEventManager.shared().currentAppleEvent?
             .paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == AEKeyword(keyAELaunchedAsLogInItem)
@@ -144,47 +139,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 NSLog("RemoteApp HTTP: %@", error.localizedDescription)
             }
         }
-        let presentation = Task { @MainActor [weak self] in
-            guard let self else { return }
-            let status = await PlatformStatusCache.shared.snapshot()
-            if !loginLaunch { self.showMainWindow(refreshPeers: false, initialStatus: status) }
-            #if !REMOTEAPP_RELEASE_APP || REMOTEAPP_UI_TEST
-            if uiTestMode { return }
-            #endif
-            LoginItemService.configureIfNeeded { [weak self] in
-                self?.mainWindow?.model.refreshLocal()
-            }
-        }
-        #if !REMOTEAPP_RELEASE_APP || REMOTEAPP_UI_TEST
-        if uiTestMode {
-            Task { @MainActor [weak self] in
-                await presentation.value
-                guard let self else { return }
-                do { try await self.server.waitUntilListening() }
-                catch {
-                    fputs("[ui-test] server failed\n", stderr)
-                    exit(1)
-                }
-                RunLoop.main.perform(inModes: [.default]) {
-                    MainActor.assumeIsolated {
-                        UITestHarness.run(delegate: self, args: CommandLine.arguments)
-                    }
-                }
-            }
-            return
-        }
-        #endif
+        if !loginLaunch { showMainWindow() }
+        LoginItemService.configureIfNeeded {}
         Task { [weak self] in
-            await presentation.value
             guard let self else { return }
             do {
                 try await self.server.waitUntilListening()
                 if self.host.directConfig.enabled {
-                    self.host.updateDirect(enabled: true) { [weak self] result in
+                    self.host.updateDirect(enabled: true) { result in
                         if case .failure(let error) = result {
                             NSLog("RemoteApp Direct Network: %@", error.localizedDescription)
-                        } else {
-                            self?.mainWindow?.model.refreshLocal()
                         }
                     }
                 }
@@ -192,9 +156,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     guard let self else { return }
                     do { try await self.host.displays.restoreVirtual() }
                     catch { self.host.displayError = error.localizedDescription }
-                    self.mainWindow?.model.refreshLocal()
                 }
                 self.updater.startAutomaticChecks()
+                self.startAutomaticInstalls()
                 self.startTailnetObservers()
                 await self.connectTailnet()
             } catch {
@@ -246,15 +210,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        #if !REMOTEAPP_RELEASE_APP || REMOTEAPP_UI_TEST
-        if !UITestHarness.isEnabled(CommandLine.arguments), let server {
-            LocalKeyStore.remove(at: LocalKeyStore.defaultURL, matching: server.localKey)
-        }
-        #else
         if let server {
             LocalKeyStore.remove(at: LocalKeyStore.defaultURL, matching: server.localKey)
         }
-        #endif
         tailnetRecovery.stop()
         menuDiscoveryGen &+= 1
         pathMonitor?.cancel()
@@ -267,13 +225,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func connectTailnet() async {
         await syncTailnetStatus(logErrors: true)
-        mainWindow?.model.refreshPeers(skipSync: true)
     }
 
     private func syncTailnetStatus(logErrors: Bool = false) async {
-        #if !REMOTEAPP_RELEASE_APP || REMOTEAPP_UI_TEST
-        if UITestHarness.isEnabled(CommandLine.arguments) { return }
-        #endif
         if logErrors { logTailnetErrors = true }
         await tailnetRecovery.performSync()
     }
@@ -391,7 +345,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func checkForUpdates() {
-        showMainWindow(refreshPeers: false)
+        showMainWindow()
         switch updater.state {
         case .available(let release):
             updater.presentAvailableUpdate(release)
@@ -559,10 +513,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return false
     }
 
-    private var openingPeerIDs: [String] = [] {
-        didSet { hubModel?.connectingPeerIDs = openingPeerIDs }
-    }
-    private weak var hubModel: HubViewModel?
+    private var openingPeerIDs: [String] = []
 
     private func openViewerURL(
         _ url: URL,
@@ -605,7 +556,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         completion((NSWorkspace.shared.open(url), false))
     }
 
-    private func openPeer(id: String, fallbackTitle: String) {
+    private func openPeer(id: String, fallbackTitle: String, fragment: String? = nil) {
         guard !openingPeerIDs.contains(id) else { return }
         openingPeerIDs.append(id)
         let presentError: @MainActor (Error) -> Void = { [weak self] error in
@@ -628,10 +579,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     presentError(error)
                 case .success(let nodes):
                     guard let node = nodes.first(where: { $0.ID == id && $0.Online }),
-                          let url = node.url else {
+                          var url = node.url else {
                         presentError(CocoaError(.fileNoSuchFile))
                         return
                     }
+                    if let fragment, let styled = URL(string: url.absoluteString + "#" + fragment) { url = styled }
                     let matchedPeer = self.peers.first { $0.id == id }
                     let peerName = matchedPeer?.name ?? fallbackTitle
                     self.openViewerURL(url, peerName: peerName) { [weak self] openResult in
@@ -641,18 +593,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                             return
                         }
                         self.recent[id] = matchedPeer?.hostName ?? ""
-                        self.hubModel?.setPeerViewing(id: id, viewing: true)
-                        let cooldown: TimeInterval = openResult.focusedExisting ? 0.5 : 3.0
-                        DispatchQueue.main.asyncAfter(deadline: .now() + cooldown) { [weak self] in
-                            PeerDiscovery.probeViewing(url: url) { actual in
-                                DispatchQueue.main.async {
-                                    guard let self else { return }
-                                    if let actual {
-                                        self.hubModel?.setPeerViewing(id: id, viewing: actual)
-                                    }
-                                    self.openingPeerIDs.removeAll { $0 == id }
-                                }
-                            }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + (openResult.focusedExisting ? 0.5 : 2.0)) { [weak self] in
+                            self?.openingPeerIDs.removeAll { $0 == id }
                         }
                     }
                 }
@@ -661,33 +603,71 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func openMainWindow() {
-        showMainWindow(refreshPeers: true)
+        showMainWindow()
+        updater.checkIfStale()
+        Task { await syncTailnetStatus() }
     }
 
-    func showMainWindow(refreshPeers: Bool, initialStatus: PlatformStatusCache.Snapshot? = nil) {
+    func showMainWindow() {
         if mainWindow == nil {
-            let model = HubViewModel(
-                host: host,
-                updater: updater,
-                initialStatus: initialStatus,
-                onSyncTailnet: { [weak self] done in
-                    Task {
-                        await self?.syncTailnetStatus()
-                        done()
-                    }
-                },
-                onOpenPeer: { [weak self] peer in self?.openPeer(id: peer.id, fallbackTitle: peer.name) },
-                onPeersUpdated: { [weak self] found in
-                    self?.peers = found
-                    self?.discoveryMessage = AppLanguage.t("menu.noPeers")
-                },
-                readRecent: { [weak self] in self?.recent ?? [:] }
+            mainWindow = MainWindowController(
+                pageURL: { [weak self] in await self?.windowPageURL() },
+                onAction: { [weak self] action, value in self?.handleWindowAction(action, value) }
             )
-            model.connectingPeerIDs = openingPeerIDs
-            hubModel = model
-            mainWindow = MainWindowController(model: model)
         }
-        mainWindow?.show(refreshPeers: refreshPeers)
+        mainWindow?.show()
+    }
+
+    private func windowPageURL() async -> URL? {
+        guard let server else { return nil }
+        do { try await server.waitUntilListening() } catch {
+            NonModalAlert.presentError(
+                tag: "host-start-failed",
+                title: AppLanguage.t("alert.openFailed", ["name": "RemoteApp"]),
+                summary: error.localizedDescription,
+                context: "Start the local server",
+                rawError: error.localizedDescription,
+                status: "port=\(TSAccess.localPort)"
+            )
+            return nil
+        }
+        guard let port = await server.listeningPort else { return nil }
+        return URL(string: "http://127.0.0.1:\(port)/host.html#k=\(server.localKey)&shell=mac&can=unlock")
+    }
+
+    private func handleWindowAction(_ action: String, _ value: Any?) {
+        switch action {
+        case "permission":
+            if let name = value as? String { _ = PlatformPermissions.request(name) }
+        case "peer":
+            guard let peer = value as? [String: Any], let id = peer["id"] as? String else { return }
+            let fragment = (peer["url"] as? String).flatMap { URLComponents(string: $0)?.percentEncodedFragment }
+            openPeer(id: id, fallbackTitle: peer["name"] as? String ?? id, fragment: fragment)
+        case "open":
+            if let text = value as? String, text.hasPrefix("https://"), let url = URL(string: text) { NSWorkspace.shared.open(url) }
+        case "copy":
+            guard let text = value as? String else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+        case "language":
+            HostPreferences.setLanguage(value as? String ?? "")
+        default:
+            break
+        }
+    }
+
+    private var autoInstallTimer: Timer?
+
+    /// Installs a found update once nobody is connected and the window, which offers the same update, is closed.
+    private func startAutomaticInstalls() {
+        guard autoInstallTimer == nil else { return }
+        autoInstallTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, HostPreferences.autoUpdate, self.updater.availableRelease != nil,
+                      self.host.media.sessionCount == 0, self.mainWindow?.window == nil else { return }
+                self.updater.installAvailableForRemote()
+            }
+        }
     }
 
     @objc private func connectAgain() { Task { await connectTailnet() } }

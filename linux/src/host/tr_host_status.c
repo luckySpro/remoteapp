@@ -2,7 +2,7 @@
 #include "capture/drm/tr_capture_hdr_display.h"
 #include "capture/tr_portal_session.h"
 #include "tr_settings.h"
-#include "panel/tr_panel_state.h"
+#include "panel/tr_panel.h"
 #include "wol/tr_wol.h"
 
 #include <fcntl.h>
@@ -30,6 +30,25 @@ static void write_update_json(tr_jb_t *jb, const tr_update_info_t *upd, const ch
         if (upd->sha256[0]) tr_jb_kv_str(jb, "sha256", upd->sha256);
     }
     tr_jb_obj_end(jb);
+}
+
+static void write_direct_addresses(tr_jb_t *jb, uint16_t port, const char *token) {
+    char ips[8][64];
+    size_t n = tr_tailscale_local_ipv4s(ips, 8);
+    tr_jb_kv_arr_begin(jb, "addresses");
+    for (size_t i = 0; i < n; ++i) {
+        char url[256];
+        tr_jb_obj_begin(jb);
+        tr_jb_kv_str(jb, "label", ips[i]);
+        snprintf(url, sizeof(url), "http://%s:%u", ips[i], (unsigned)port);
+        tr_jb_kv_str(jb, "url", url);
+        if (token[0]) {
+            tr_host_format_direct_share_url(ips[i], port, token, url, sizeof(url));
+            tr_jb_kv_str(jb, "shareUrl", url);
+        }
+        tr_jb_obj_end(jb);
+    }
+    tr_jb_arr_end(jb);
 }
 
 static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool is_direct_req, size_t *out_len) {
@@ -161,6 +180,7 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
         tr_jb_kv_bool(&jb, "passwordSet", host->password[0] != '\0');
         tr_jb_kv_bool(&jb, "chosen", host->access_chosen);
         if (host->direct_error[0]) tr_jb_kv_str(&jb, "error", host->direct_error);
+        write_direct_addresses(&jb, dn_port, host->direct_token);
         tr_jb_obj_end(&jb);
     } else if (local && host->cfg.direct_mode) {
         tr_jb_kv_obj_begin(&jb, "direct");

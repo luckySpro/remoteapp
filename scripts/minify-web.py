@@ -577,18 +577,22 @@ def _minify_dir(web_dir: str, use_esbuild: bool = True, export_i18n_dir: str | N
     bundled_js = False
     removed_js: set[str] = set()
     app_js = os.path.join(web_dir, "app.js")
+    # app.js is the web page, host.js the window on the computer itself. Everything else ends up inside them.
+    entries = [os.path.join(web_dir, name) for name in ("app.js", "host.js")]
+    entries = [path for path in entries if os.path.isfile(path)]
     if esbuild and os.path.isfile(app_js):
-        bundle_bytes = _esbuild_bundle_app(esbuild, app_js)
-        if bundle_bytes is not None:
-            with open(app_js, "wb") as f:
-                f.write(_terser_minify(bundle_bytes))
-            if node:
-                res = subprocess.run([node, "--check", app_js], capture_output=True, text=True)
-                if res.returncode != 0:
-                    print(f"JS syntax check failed after bundle: {app_js}\n{res.stderr}", file=sys.stderr)
-                    return 1
+        bundles = [(path, _esbuild_bundle_app(esbuild, path)) for path in entries]
+        if all(data is not None for _, data in bundles):
+            for path, data in bundles:
+                with open(path, "wb") as f:
+                    f.write(_terser_minify(data))
+                if node:
+                    res = subprocess.run([node, "--check", path], capture_output=True, text=True)
+                    if res.returncode != 0:
+                        print(f"JS syntax check failed after bundle: {path}\n{res.stderr}", file=sys.stderr)
+                        return 1
             for name in os.listdir(web_dir):
-                if name.endswith(".js") and name != "app.js":
+                if name.endswith(".js") and os.path.join(web_dir, name) not in entries:
                     os.remove(os.path.join(web_dir, name))
                     removed_js.add(name)
             bundled_js = True

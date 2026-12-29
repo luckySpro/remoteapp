@@ -63,7 +63,12 @@ tr_portal_vdisp_caps_t tr_portal_detect_vdisp_caps(void) {
     tr_portal_vdisp_caps_t c = {0};
     return c;
 }
-bool tr_panel_autostart_is_enabled(void) { return false; }
+void tr_host_format_direct_share_url(const char *ip, uint16_t port, const char *token, char *out, size_t cap) {
+    snprintf(out, cap, "http://%s:%u/?token=%s", ip, (unsigned)port, token);
+}
+static bool g_autostart;
+bool tr_panel_autostart_is_enabled(void) { return g_autostart; }
+bool tr_panel_autostart_set_enabled(bool enable) { g_autostart = enable; return true; }
 void tr_host_write_display_json(tr_jb_t *jb, const tr_display_t *d, bool hdr, tr_capture_backend_t backend) {
     (void)jb; (void)d; (void)hdr; (void)backend;
 }
@@ -284,6 +289,36 @@ static void test_password_access(tr_host_t *host, uint16_t port) {
     host->password[0] = '\0';
 }
 
+static http_reply_t ask_without_key(uint16_t port, const char *method, const char *path, const char *origin, const char *body) {
+    char req[1024];
+    snprintf(req, sizeof(req), "%s %s HTTP/1.1\r\nHost: 127.0.0.1:%u\r\nOrigin: %s\r\n"
+             "Content-Length: %zu\r\nConnection: close\r\n\r\n%s", method, path, port, origin, strlen(body), body);
+    return send_http(port, req);
+}
+
+/** The local window trades a single-use ticket for the local key. */
+static void test_window_ticket(tr_host_t *host, uint16_t port) {
+    http_reply_t made = ask(port, "POST", "/api/ticket", true, NULL, NULL, "{}");
+    const char *at = strstr(made.body, "\"ticket\":\"");
+    assert(made.status == 200 && at);
+    char body[128];
+    snprintf(body, sizeof(body), "{\"ticket\":\"%.32s\"}", at + 10);
+    char origin[64];
+    snprintf(origin, sizeof(origin), "http://127.0.0.1:%u", port);
+    assert(ask_without_key(port, "POST", "/api/ticket", origin, "{\"ticket\":\"no\"}").status == 403);
+    assert(ask_without_key(port, "POST", "/api/ticket", "https://example.com", body).status == 403);
+    http_reply_t tailnet = ask(port, "POST", "/api/ticket", false, "100.64.0.9", NULL, body);
+    assert(tailnet.status != 200 && !strstr(tailnet.body, host->local_key));
+    http_reply_t got = ask_without_key(port, "POST", "/api/ticket", origin, body);
+    assert(got.status == 200 && strstr(got.body, host->local_key));
+    assert(ask_without_key(port, "POST", "/api/ticket", origin, body).status == 403);
+    assert(ask_without_key(port, "GET", "/api/status", origin, "").status == 403);
+
+    assert(ask(port, "POST", "/api/settings", true, NULL, NULL, "{\"launchAtLogin\":true}").status == 200 && g_autostart);
+    assert(ask(port, "POST", "/api/settings", true, NULL, NULL, "{\"other\":true}").status == 400);
+    assert(ask(port, "POST", "/api/settings", false, "100.64.0.9", NULL, "{\"launchAtLogin\":false}").status == 403);
+}
+
 int main(void) {
     alarm(20);
     char tmpl[] = "/tmp/tr-peers-auth-XXXXXX";
@@ -385,6 +420,7 @@ int main(void) {
     assert(direct_port > 0);
 
     test_password_access(host, main_port);
+    test_window_ticket(host, main_port);
 
     char req[1024];
 

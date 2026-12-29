@@ -81,15 +81,12 @@ static void print_help(void) {
         "  remoteapp update [--check]        Check for updates and install if available\n"
         "  remoteapp wake <peer|mac> [--broadcast <ip>]\n"
         "                                     Send Wake-on-LAN packet to an offline peer or MAC\n"
-        "  remoteapp panel [options]         Open the native Wayland / Omarchy Hub UI\n"
+        "  remoteapp panel [options]         Open the RemoteApp window\n"
         "  remoteapp up [options]            Run the RemoteApp host server in the foreground\n"
         "  remoteapp --version, -v           Print version\n"
         "  remoteapp --help, -h              Show this help\n\n"
         "Options for 'panel':\n"
-        "  --port <N>                         Local host HTTP port to query (default: 7542)\n"
-        "  --theme <colors.toml>              Override Omarchy theme palette file\n"
-        "  --render-preview <out.png>         Render headless 2x HiDPI PNG screenshot and exit\n"
-        "  --scale <1..4>                     Scale factor for --render-preview (default: 2)\n\n"
+        "  --port <N>                         Local host HTTP port to query (default: 7542)\n\n"
         "Options for 'up':\n"
         "  --port <N>                         Local HTTP listen port (default: 7542)\n"
         "  --https-port <N>                   Tailscale Serve HTTPS port (default: 7543)\n"
@@ -598,60 +595,15 @@ static int cmd_up(int argc, char **argv) {
 }
 
 static int cmd_panel(int argc, char **argv) {
-    tr_panel_config_t cfg;
-    memset(&cfg, 0, sizeof(cfg));
-    cfg.host_port = 7542;
-    cfg.preview_scale = 2;
-
+    uint16_t port = tr_cli_host_port();
     for (int i = 0; i < argc; ++i) {
+        int p = 0;
         if (strcmp(argv[i], "--port") == 0 && i + 1 < argc) {
-            int p = atoi(argv[++i]);
-            if (p <= 0 || p > 65535) {
+            if (!tr_cli_parse_int_strict(argv[++i], &p) || p <= 0 || p > 65535) {
                 fprintf(stderr, "Invalid --port value\n");
                 return 1;
             }
-            cfg.host_port = (uint16_t)p;
-        } else if (strcmp(argv[i], "--theme") == 0 && i + 1 < argc) {
-            cfg.theme_path = argv[++i];
-        } else if (strcmp(argv[i], "--render-preview") == 0 && i + 1 < argc) {
-            cfg.render_preview_path = argv[++i];
-        } else if (strcmp(argv[i], "--preview-update-sheet") == 0) {
-            cfg.preview_update_sheet = true;
-        } else if (strcmp(argv[i], "--scale") == 0 && i + 1 < argc) {
-            int s = atoi(argv[++i]);
-            if (s < 1 || s > 4) {
-                fprintf(stderr, "Invalid --scale value (expected 1..4)\n");
-                return 1;
-            }
-            cfg.preview_scale = s;
-        } else if (strcmp(argv[i], "--fuzz-seed") == 0) {
-            if (i + 1 >= argc) {
-                fprintf(stderr, "Invalid --fuzz-seed value\n");
-                return 1;
-            }
-            const char *s = argv[++i];
-            char *end = NULL;
-            errno = 0;
-            unsigned long long v = strtoull(s, &end, 0);
-            if (s[0] < '0' || s[0] > '9' || errno != 0 || !end || *end != '\0') {
-                fprintf(stderr, "Invalid --fuzz-seed value\n");
-                return 1;
-            }
-            cfg.fuzz_seed = (uint64_t)v;
-        } else if (strcmp(argv[i], "--fuzz-steps") == 0) {
-            if (i + 1 >= argc) {
-                fprintf(stderr, "Invalid --fuzz-steps value\n");
-                return 1;
-            }
-            const char *s = argv[++i];
-            char *end = NULL;
-            errno = 0;
-            long long v = strtoll(s, &end, 10);
-            if (s[0] < '0' || s[0] > '9' || errno != 0 || !end || *end != '\0' || v < 1 || v > INT_MAX) {
-                fprintf(stderr, "Invalid --fuzz-steps value\n");
-                return 1;
-            }
-            cfg.fuzz_steps = (int)v;
+            port = (uint16_t)p;
         } else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
             print_help();
             return 0;
@@ -660,11 +612,7 @@ static int cmd_panel(int argc, char **argv) {
             return 1;
         }
     }
-
-    if (cfg.render_preview_path && cfg.render_preview_path[0]) {
-        return tr_panel_render_preview(&cfg);
-    }
-    return tr_panel_run(&cfg);
+    return tr_panel_run(port);
 }
 
 int main(int argc, char **argv) {
@@ -703,9 +651,6 @@ int main(int argc, char **argv) {
     }
     if (strcmp(argv[1], "panel") == 0) {
         return cmd_panel(argc - 2, argv + 2);
-    }
-    if (strcmp(argv[1], "--render-preview") == 0) {
-        return cmd_panel(argc - 1, argv + 1);
     }
     if (strcmp(argv[1], "up") == 0) {
         return cmd_up(argc - 2, argv + 2);

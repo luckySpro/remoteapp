@@ -199,23 +199,12 @@ set(TR_LINUX_SOURCES
   src/tr_drop_target_geometry.c
   src/tr_audio_pipewire.c
   src/tr_omarchy.c
-  src/panel/tr_panel_state.c
-  src/panel/tr_panel_peers.c
-  src/panel/tr_panel_theme.c
-  src/panel/tr_panel_runtime.c
-  src/panel/tr_panel_layout.c
-  src/panel/tr_panel_draw.c
-  src/panel/tr_panel_render.c
-  src/panel/tr_panel_update_sheet.c
-  src/panel/tr_panel_actions.c
+  src/panel/tr_panel.c
+  src/panel/tr_autostart.c
   src/panel/tr_panel_browser.c
-  src/panel/tr_panel_peer_actions.c
-  src/panel/tr_panel_events.c
-  src/panel/tr_panel_wayland.c
   src/cli/tr_cli_http.c
   src/cli/tr_cli_service.c
   src/cli/tr_cli_direct_wake.c
-  "${TR_SHARED_DIR}/MiniQr.c"
   src/main.c
   ${TR_WL_GENERATED_SRCS}
   ${TR_WL_GENERATED_HDRS}

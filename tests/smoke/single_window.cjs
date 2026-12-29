@@ -126,6 +126,16 @@ let browser;
       requests: requests.map((entry) => [entry.name.split('/').at(-1), Math.round(entry.startTime - start), Math.round(entry.duration)]),
     };
   }));
+  // The window on the computer itself, photographed through a remote session of the whole desktop.
+  const cli = mac ? path.join(target, 'Contents/MacOS/RemoteApp') : path.join(target, 'RemoteApp.exe');
+  spawnSync(cli, [], { timeout: 20000 });
+  await sleep(6000);
+  const status = await (await api('/api/status')).json();
+  const desktop = status.displays.find((item) => item.primary) || status.displays[0];
+  await page.goto(url.origin + '/display/' + encodeURIComponent(desktop.id));
+  await page.waitForFunction(() => document.getElementById('screen')?.videoWidth > 0, null, { timeout: 30000 });
+  await sleep(4000);
+  await page.screenshot({ path: path.join(OUT, 'host.png') });
   if (video.high - video.low < 20) fail('The picture is blank');
   const shape = video.width / video.height / (now.width / now.height);
   if (shape < 0.9 || shape > 1.1) fail('The picture does not have the shape of the window');
@@ -134,7 +144,7 @@ let browser;
   // Small copies in the log, for reviewers who cannot download the artifacts.
   if (browser) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-    for (const name of ['home.png', 'window.png', 'failure.png']) {
+    for (const name of ['home.png', 'window.png', 'host.png', 'failure.png']) {
       const file = path.join(OUT, name);
       if (!fs.existsSync(file)) continue;
       await page.setContent(`<body style="margin:0"><img width="1280" src="data:image/png;base64,${fs.readFileSync(file).toString('base64')}">`);

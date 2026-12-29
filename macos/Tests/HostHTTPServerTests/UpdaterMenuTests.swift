@@ -268,10 +268,6 @@ final class UpdaterMenuTests: XCTestCase {
         return condition()
     }
 
-    private var hubViewController: HubViewController? {
-        delegate.mainWindow?.window?.contentViewController as? HubViewController
-    }
-
     private func floatingAlertWindows() -> [NSWindow] {
         NSApp.windows.filter {
             !initialWindowIDs.contains(ObjectIdentifier($0))
@@ -345,11 +341,9 @@ final class UpdaterMenuTests: XCTestCase {
         XCTAssertTrue(NonModalAlert.clickButton(tag: "update-available", index: 1))
         XCTAssertNil(NonModalAlert.activeAlert(tag: "update-available"))
         XCTAssertEqual(updater.availableRelease?.version, version)
-        XCTAssertTrue(hubViewController?.currentFooterUpdateView is HubActionControl)
 
-        // Reopen via footer icon and confirm Update Now to start download.
-        let footerBtn = try XCTUnwrap(hubViewController?.currentFooterUpdateView as? HubActionControl)
-        footerBtn.onClick?()
+        // Reopen from the menu and confirm Update Now to start the download.
+        try clickMenuItem(titled: AppLanguage.t("menu.updateAvailable", ["version": version]))
         XCTAssertNotNil(NonModalAlert.activeAlert(tag: "update-available"))
         XCTAssertTrue(NonModalAlert.clickButton(tag: "update-available", index: 0))
 
@@ -362,23 +356,18 @@ final class UpdaterMenuTests: XCTestCase {
         let started = await waitUntil { downloadStarted.value }
         XCTAssertTrue(started, "Expected download request to start")
 
-        let showedProgressRing = await waitUntil {
-            guard let ring = self.hubViewController?.currentFooterUpdateView as? CustomDrawView,
-                  let tip = ring.toolTip else { return false }
-            return tip.contains(version) && tip.contains("%")
-        }
-        XCTAssertTrue(showedProgressRing, "Expected footer progress ring with version and percentage tooltip")
+        let status = updater.remoteStatusPayload()
+        XCTAssertEqual(status["state"] as? String, "downloading")
+        XCTAssertEqual(status["available"] as? String, version)
 
         // Release download with intentionally mismatched SHA-256 so real verifySHA256 fails safely.
         releaseDownload.signal()
 
         let reachedErrorState = await waitUntil {
-            if case .error = self.updater.state {
-                return self.hubViewController?.currentFooterUpdateView is HubActionControl
-            }
+            if case .error = self.updater.state { return true }
             return false
         }
-        XCTAssertTrue(reachedErrorState, "Expected SHA-256 verification failure to transition footer to retry button")
+        XCTAssertTrue(reachedErrorState, "Expected SHA-256 verification failure to offer a retry")
     }
 
     func testMenuHidesUpdateItemWhenIdleCheckingOrError() async throws {
@@ -456,7 +445,7 @@ final class UpdaterMenuTests: XCTestCase {
 
         // Close MainWindow while download is still in flight.
         delegate.mainWindow?.window?.close()
-        XCTAssertFalse(delegate.mainWindow?.window?.isVisible ?? true)
+        XCTAssertNil(delegate.mainWindow?.window)
 
         try clickMenuItem { $0.title.contains(version) }
 
@@ -472,7 +461,7 @@ final class UpdaterMenuTests: XCTestCase {
         XCTAssertTrue(finished, "Expected in-flight download to finish and reach error state")
         XCTAssertEqual(downloadCount.value, 1, "Clicking in-flight update menu item must not schedule a second download")
 
-        // Error state hides the menu item again (retry lives in main window footer).
+        // Error state hides the menu item again (the window offers the retry).
         let menu = NSMenu()
         delegate.menuNeedsUpdate(menu)
         XCTAssertFalse(menu.items.contains { $0.title == AppLanguage.t("menu.checkUpdates") || $0.title.contains(version) })

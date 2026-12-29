@@ -16,4 +16,10 @@ export const ICON = {
   full: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
   power: '<path d="M12 3v9M6.5 6.500a8 8 0 1 0 11 0"/>',
   chevron: '<path d="m9 5.5 6.5 6.5L9 18.5"/>',
+  devices: '<rect x="2" y="5" width="14" height="10" rx="1.8"/><path d="M1 18.5h11"/><rect x="15" y="9" width="7" height="11" rx="1.8"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
+  shield: '<path d="M12 2.8 19.5 6v5.5c0 4.7-3.1 8-7.5 9.7-4.4-1.700-7.500-5-7.500-9.700V6z"/><path d="m8.700 12 2.400 2.400 4.300-4.700"/>',
+  down: '<path d="M12 4v11M7 10.500l5 5 5-5M5 20h14"/>',
+  screen: '<rect x="2.500" y="4" width="19" height="13" rx="2"/><circle cx="12" cy="10.500" r="2.500"/><path d="M8 20.500h8"/>',
+  cursor: '<path d="M5 4l14 6-6 2.500L10.500 19z"/>',
 };

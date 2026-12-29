@@ -1,0 +1,448 @@
+// The RemoteApp window on the computer itself, shown by a thin native shell on every system.
+// The shell opens /host.html#k=<local key>&shell=<mac|win>&can=<comma list>, or #t=<ticket> on Linux.
+import { ICON } from './launcher-icons.js';
+import { qrSvg } from './qr.js';
+
+const SKINS = [['glass', '液态玻璃', 'Liquid glass'], ['obsidian', '暗夜微光', 'Night glow'], ['swiss', '瑞士极简', 'Swiss'], ['bento', '柔和便当盒', 'Soft bento'], ['terminal', '极客面板', 'Terminal']];
+const BUSY = ['downloading', 'verifying', 'installing'];
+
+const root = document.documentElement;
+const $ = (id) => document.getElementById(id);
+const read = (area, key) => { try { return window[area].getItem(key) || ''; } catch { return ''; } };
+const write = (area, key, value) => { try { window[area].setItem(key, value); } catch { /* private storage */ } };
+
+const boot = new URLSearchParams(location.hash.slice(1));
+if (boot.has('k')) {
+  write('sessionStorage', 'remoteapp.host', location.hash.slice(1));
+  history.replaceState(null, '', location.pathname);
+}
+if (boot.has('t')) {
+  // On Linux a browser shows this page: trade the single-use ticket for the key.
+  history.replaceState(null, '', location.pathname);
+  const reply = await fetch('/api/ticket', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ticket: boot.get('t') }) }).then((r) => r.json()).catch(() => ({}));
+  if (reply.key) write('sessionStorage', 'remoteapp.host', new URLSearchParams({ k: reply.key, shell: 'linux' }));
+}
+const session = boot.has('k') ? boot : new URLSearchParams(read('sessionStorage', 'remoteapp.host'));
+const KEY = session.get('k') || '';
+const SHELL = session.get('shell') || 'linux';
+const CAN = new Set((session.get('can') || '').split(','));
+const MAC = SHELL === 'mac';
+document.body.classList.add(SHELL);
+
+const ui = { page: 'main', net: read('localStorage', 'remoteapp.net') || 'ts', pick: '', edit: false, copied: false, address: '', chosen: false, message: '', gone: '', busy: new Set(), checking: false };
+let host = null;
+let peers = null;
+let [skin, night] = (read('localStorage', 'remoteapp.skin') || 'glass,same').split(',');
+let language = read('localStorage', 'remoteapp.language');
+
+const zh = () => (language || navigator.language || '').toLowerCase().startsWith('zh');
+const T = (cn, en) => (zh() ? cn : en);
+const esc = (text) => String(text ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
+const ic = (name, size = 18) => `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}</svg>`;
+
+/* ---------- shell and API ---------- */
+
+function native(action, value) {
+  const message = { action, value: value ?? null };
+  if (window.webkit?.messageHandlers?.remoteapp) window.webkit.messageHandlers.remoteapp.postMessage(message);
+  else if (window.chrome?.webview) window.chrome.webview.postMessage(message);
+  else return false;
+  return true;
+}
+
+async function api(path, body) {
+  const response = await fetch(path, {
+    method: body ? 'POST' : 'GET',
+    headers: { 'X-RemoteApp-Local': KEY, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+    cache: 'no-store',
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw Object.assign(new Error(data.error || 'HTTP ' + response.status), { status: response.status });
+  return data;
+}
+
+let toastTimer = 0;
+function toast(text) {
+  $('toast').textContent = text;
+  $('toast').hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, 2600);
+}
+
+/* ---------- pieces ---------- */
+
+const button = (act, label, cls = 'btn', value = '', extra = '') => `<button class="${cls}" data-act="${act}" data-v="${esc(value)}" ${extra}>${label}</button>`;
+const sw = (act, on, label, extra = '') => `<button class="sw" role="switch" aria-checked="${Boolean(on)}" data-act="${act}" aria-label="${esc(label)}" ${extra}><span></span></button>`;
+const seg = (act, options, now, label, cls = 'seg') => `<div class="${cls}" role="group" aria-label="${esc(label)}">${options.map(([v, name]) => `<button data-act="${act}" data-v="${v}" aria-pressed="${v === now}">${name}</button>`).join('')}</div>`;
+const row = (title, sub, control = '') => `<div class="row"><div><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</div>${control}</div>`;
+const section = (title, side = '') => `<div class="sec"><h2>${title}</h2>${side ? `<span>${side}</span>` : ''}</div>`;
+const note = (icon, title, text, control = '', cls = 'card note') => `<div class="${cls}"><span class="hi">${ic(icon, 20)}</span><div><b>${title}</b><small>${text}</small></div>${control}</div>`;
+const thisComputer = () => (MAC ? T('这台 Mac', 'this Mac') : T('这台电脑', 'this computer'));
+const missing = () => [
+  ['screen', 'screen', T('屏幕录制', 'Screen recording'), T('让其他设备看到窗口画面', 'Lets your other devices see windows'), host.screenRecording],
+  ['control', 'cursor', T('辅助功能', 'Accessibility'), T('让其他设备操作鼠标和键盘', 'Lets your other devices use the mouse and keyboard'), host.accessibility],
+];
+const blocked = () => MAC && missing().some((item) => !item[4]);
+const direct = () => host.direct || {};
+const firstRun = () => !ui.chosen && direct().chosen === false;
+
+function passwordField() {
+  return `<div class="pw"><label for="pw">${T('连接密码', 'Connection password')}</label><div class="inp"><input id="pw" type="password" autocomplete="new-password" maxlength="128" placeholder="${T('至少 8 个字符', 'At least 8 characters')}"><button data-act="eye" aria-label="${T('显示或隐藏密码', 'Show or hide the password')}">${ic('eye')}</button></div><small${ui.message ? ' class="err" role="alert"' : ''}>${esc(ui.message) || T('在其他设备上连接时使用。', 'You type it on your other devices.')}</small></div>`;
+}
+
+/* ---------- pages ---------- */
+
+function titleBar(page) {
+  const status = host && page === 'main'
+    ? (blocked() ? `<span class="pill warn"><i></i>${T('需要授权', 'Needs permission')}</span>` : `<span class="pill"><i></i>${host.connections ? T(`${host.connections} 个连接`, `${host.connections} connected`) : T('就绪', 'Ready')}</span>`)
+    : '';
+  const middle = page === 'main'
+    ? seg('net', [['ts', 'Tailscale'], ['lan', T('局域网 / VPN', 'LAN / VPN')]], ui.net, T('连接方式', 'Connection'), 'seg dots')
+    : `<b class="wt">${page === 'settings' ? T('设置', 'Settings') : 'RemoteApp'}</b>`;
+  const left = page === 'settings' ? button('back', ic('back', 16) + T('返回', 'Back'), 'ghost') : '';
+  return `<div class="tbar"><div class="tl">${left}</div>${middle}<div class="tr">${status}</div></div>`;
+}
+
+function firstPage() {
+  const option = (value, icon, title, text) => `<button data-act="pick" data-v="${value}" aria-pressed="${ui.pick === value}"><span class="hi">${ic(icon, 20)}</span><b>${title}</b><small>${text}</small></button>`;
+  const label = ui.pick === 'free' ? T('允许无密码直连', 'Allow without a password') : ui.pick ? T('保存密码并开始', 'Save password and start') : T('请选择一种方式', 'Choose one');
+  return `<div class="welcome"><img src="/icon.svg" alt="" width="56" height="56"><h1>${T(`怎样连接${thisComputer()}？`, `How do you want to connect to ${thisComputer()}?`)}</h1><p>${T('选一种方式。以后可以在设置里更改。', 'Choose one. You can change it later in Settings.')}</p></div>
+  <div class="choices" role="group" aria-label="${T('连接方式', 'Connection')}">${option('password', 'lock', T('设置密码', 'Set a password'), T('Tailscale、局域网和 VPN 都能连接。每台设备输入一次密码，之后自动连接。', 'Works over Tailscale, LAN and VPN. Type it once on each device.'))}${option('free', 'shield', T('无密码直连', 'No password'), T('只有你自己 Tailscale 里的设备能连接，打开即用。局域网设备不能连接。', 'Only devices in your own Tailscale network can connect. LAN devices cannot.'))}</div>
+  ${ui.pick === 'password' ? passwordField() : ''}${button('start', label, 'btn big', '', ui.pick && !ui.busy.has('direct') ? '' : 'disabled')}`;
+}
+
+function updateNotice() {
+  const update = host.update || {};
+  const wrap = (icon, title, body, control = '') => `<div class="notice"><span class="hi">${ic(icon)}</span><div><b>${title}</b>${body}</div>${control}</div>`;
+  if (BUSY.includes(update.state)) {
+    const percent = update.state === 'downloading' ? Math.round((update.progress || 0) * 100) : 100;
+    const title = update.state === 'downloading' ? T(`正在下载 ${percent}%`, `Downloading ${percent}%`) : T('正在安装，窗口会自动重新打开', 'Installing. This window will reopen');
+    return wrap('down', title, `<div class="prog"><i style="width:${percent}%"></i></div>`);
+  }
+  if (update.launching) return wrap('down', T('请在终端里完成更新', 'Finish the update in the terminal'), '');
+  if (!update.available) return '';
+  if (update.state === 'error') return wrap('down', T('更新没有完成', 'The update did not finish'), `<small>${esc(update.error)}</small>`, button('update', T('重试', 'Try again')));
+  return wrap('down', T(`可以更新到 ${esc(update.available)}`, `Version ${esc(update.available)} is available`), `<small>${T('更新后自动重新打开，正在进行的远程会断开几秒。', 'RemoteApp reopens by itself. Remote sessions pause for a few seconds.')}</small>`, button('update', T('更新', 'Update'), 'btn', '', ui.busy.has('update') ? 'disabled' : ''));
+}
+
+function links() {
+  if (ui.net === 'ts') {
+    if (!host.url) return null;
+    const url = host.url.replace(/\/$/, '');
+    // Scanning signs a phone in, so the password is not needed there. The copied link never carries it.
+    return { copy: url, qr: direct().tailnetOpen || !direct().token ? url : url + '/t/' + direct().token };
+  }
+  const list = direct().addresses || [];
+  const now = list.find((item) => item.url === ui.address) || list[0];
+  return now ? { copy: now.url, qr: now.qrUrl || now.shareUrl || now.url, list, now } : null;
+}
+
+function shareCard() {
+  const lan = ui.net === 'lan';
+  if (lan && !direct().passwordSet) return note('lock', T('局域网连接需要密码', 'LAN connections need a password'), T('你选择了无密码直连，目前只有 Tailscale 里的设备能连接。', 'You chose no password, so only devices in your Tailscale network can connect.'), button('topw', T('设置密码', 'Set password')));
+  if (lan && !direct().enabled) return note('devices', T('局域网 / VPN 连接已关闭', 'LAN / VPN connections are off'), T('打开后，同一网络里的设备用密码连接。', 'Turn this on to let devices on the same network connect with the password.'), button('lanon', T('打开', 'Turn on')));
+  if (lan && direct().error) return note('devices', T('局域网 / VPN 连接没有打开', 'LAN / VPN connections could not start'), esc(direct().error), button('settings', T('设置', 'Settings')));
+  const link = links();
+  if (!link) {
+    return lan
+      ? note('devices', T('没有找到可用的网络', 'No network found'), T('连接 Wi-Fi、网线或 VPN 后会自动显示。', 'Connect to Wi-Fi, Ethernet or a VPN.'))
+      : note('devices', T('Tailscale 没有连接', 'Tailscale is not connected'), esc(host.networkError) || T('打开并登录 Tailscale 后会自动显示。', 'Open Tailscale and sign in.'), button('open', T('获取 Tailscale', 'Get Tailscale'), 'act', 'https://tailscale.com/download'));
+  }
+  const several = link.list?.length > 1 ? `<select id="address" aria-label="${T('网络地址', 'Network address')}">${link.list.map((item) => `<option value="${esc(item.url)}" ${item === link.now ? 'selected' : ''}>${esc(item.label)}</option>`).join('')}</select>` : '';
+  const open = !lan && direct().tailnetOpen;
+  return `<div class="card hero"><div class="hl"><div class="who"><span class="hi">${ic(host.deviceType === 'laptop' || MAC ? 'laptop' : 'pc', 22)}</span><div><b>${esc(host.name)}</b><small>${T('用手机扫码，或复制链接', 'Scan with a phone, or copy the link')}</small>${several}</div></div>
+   ${button('copy', ui.copied ? ic('check', 15) + T('已复制', 'Copied') : ic('link', 15) + T('复制链接', 'Copy link'), ui.copied ? 'btn ok' : 'btn', link.copy)}</div><div class="qr">${qrSvg(link.qr, T('连接二维码', 'Connection QR code'))}</div></div>
+   <button class="access" data-act="settings">${ic(open ? 'shield' : 'lock', 16)}<span>${open ? T('你的 Tailscale 设备无需密码', 'Your Tailscale devices need no password') : T('新设备需要输入密码，扫码则不用', 'New devices need the password. Scanning does not')}</span><em>${T('更改', 'Change')}</em></button>`;
+}
+
+function peerRow(peer) {
+  const icon = /server|linux/i.test(peer.deviceType) ? 'server' : peer.deviceType === 'laptop' ? 'laptop' : 'pc';
+  const os = { macos: 'macOS', darwin: 'macOS', windows: 'Windows', linux: 'Linux' }[String(peer.os).toLowerCase()] || peer.os || '';
+  let sub = [os, peer.latencyMs != null ? T(`${Math.round(peer.latencyMs)} 毫秒`, `${Math.round(peer.latencyMs)} ms`) : ''].filter(Boolean).join(T('，', ', '));
+  let action = button('peer', T('连接', 'Connect'), 'act', peer.id);
+  if (!peer.available) {
+    sub = lastSeen(peer.lastSeen);
+    action = peer.canWake ? button('wake', ui.busy.has(peer.id) ? T('正在唤醒', 'Waking') : T('唤醒', 'Wake'), 'act sub', peer.id, ui.busy.has(peer.id) ? 'disabled' : '') : '';
+  }
+  return `<div class="dev"><span class="hi">${ic(icon)}</span><div><b>${esc(peer.name)}</b><small>${esc(sub)}</small></div>${action}</div>`;
+}
+
+function lastSeen(when) {
+  const minutes = (Date.now() - Date.parse(when)) / 60000;
+  if (!(minutes >= 0) || minutes > 5e6) return T('不在线', 'Offline');
+  if (minutes < 60) return T('刚刚在线', 'Online recently');
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? T(`${hours} 小时前在线`, `Seen ${hours} h ago`) : T(`${Math.floor(hours / 24)} 天前在线`, `Seen ${Math.floor(hours / 24)} d ago`);
+}
+
+function mainPage() {
+  let out = updateNotice();
+  if (blocked()) {
+    out += section(T(`还差 ${missing().filter((item) => !item[4]).length} 项授权`, 'Permissions needed'));
+    out += `<div class="list">${missing().map(([key, icon, title, text, done]) => `<div class="dev"><span class="hi">${ic(icon)}</span><div><b>${title}</b><small>${text}</small></div>${done ? `<span class="done">${ic('check', 16)}${T('已允许', 'Allowed')}</span>` : button('permission', T('打开系统设置', 'Open settings'), 'act', key)}</div>`).join('')}</div>`;
+  } else if (host.desktopSessionUnavailable) {
+    out += note('screen', T('没有找到桌面', 'No desktop found'), T('在已登录的桌面里启动 RemoteApp，才能共享画面。', 'Start RemoteApp inside a signed-in desktop to share it.'));
+  }
+  out += section(T(`共享${thisComputer()}`, `Share ${thisComputer()}`)) + shareCard();
+  const list = peers || [];
+  out += section(T('我的设备', 'My devices') + (peers ? '' : '<i class="spin"></i>'), peers ? '' : T('正在搜索', 'Searching'));
+  out += list.length
+    ? `<div class="list">${list.map(peerRow).join('')}</div>`
+    : note('devices', peers ? T('还没有找到其他设备', 'No other devices yet') : T('正在寻找你的其他设备', 'Looking for your other devices'), T('在另一台电脑上打开 RemoteApp，就会出现在这里。', 'Open RemoteApp on another computer and it appears here.'), '', 'card empty');
+  return out;
+}
+
+function settingsPage() {
+  const access = direct();
+  const update = host.update || {};
+  const has = (name) => CAN.has(name);
+  const rows = (...items) => `<div class="list rows">${items.filter(Boolean).join('')}</div>`;
+  const lan = access.passwordSet && row(T('局域网和 VPN 连接', 'LAN and VPN connections'), access.error ? `<span class="err">${esc(access.error)}</span>` : T('端口', 'Port') + ' ' + access.port, `<div class="ctl">${access.enabled ? `<input class="port" id="port" inputmode="numeric" maxlength="5" value="${access.port}" aria-label="${T('端口', 'Port')}">` : ''}${sw('lan', access.enabled, T('局域网和 VPN 连接', 'LAN and VPN connections'))}</div>`);
+  return section(T('连接', 'Connection')) + rows(
+    row(T('Tailscale 设备无密码直连', 'Tailscale devices without a password'), access.passwordSet ? T('只对你自己 Tailscale 里的设备有效', 'Only for devices in your own Tailscale network') : T('设置密码后才能关闭', 'Set a password before turning this off'), sw('free', access.tailnetOpen, T('Tailscale 设备无密码直连', 'Tailscale devices without a password'), access.passwordSet ? '' : 'disabled')),
+    row(T('连接密码', 'Connection password'), access.passwordSet ? T('已设置。更改后，所有设备要重新输入', 'Set. Changing it signs every device out') : T('未设置，局域网和 VPN 设备不能连接', 'Not set, so LAN and VPN devices cannot connect'), ui.edit ? '' : button('topw', access.passwordSet ? T('更改密码', 'Change password') : T('设置密码', 'Set password'), 'act')),
+    ui.edit && `<div class="row full">${passwordField()}<div class="acts">${button('cancelpw', T('取消', 'Cancel'), 'btn sec2')}${button('savepw', T('保存密码', 'Save password'), 'btn', '', ui.busy.has('direct') ? 'disabled' : '')}</div></div>`,
+    lan,
+    has('unlock') && row(T('远程解锁', 'Remote unlock'), T('锁屏后也能从其他设备解锁', 'Unlock from your other devices when the screen is locked'), sw('unlock', host.remoteUnlock, T('远程解锁', 'Remote unlock'), ui.busy.has('unlock') ? 'disabled' : '')),
+    has('vdd') && !host.virtualDisplayDriverInstalled && row(T('虚拟显示器', 'Virtual display'), T('没有接显示器时也能打开桌面', 'Open the desktop without a monitor attached'), button('vdd', T('安装', 'Install'), 'act')),
+  ) + section(T('皮肤', 'Skin')) + rows(
+    `<div class="row full"><div class="skinpick" role="group" aria-label="${T('皮肤', 'Skin')}">${SKINS.map(([key, cn, en]) => `<button data-act="skin" data-v="${key}" aria-pressed="${key === skin}"><span class="mini" data-skin="${key}"><i></i><b></b><em></em></span>${T(cn, en)}</button>`).join('')}</div></div>`,
+    row(T('系统变深色时', 'When the system is dark'), '', seg('night', [['same', T('不变', 'Same')], ['obsidian', T('暗夜微光', 'Night glow')], ['terminal', T('极客面板', 'Terminal')]], night, T('系统变深色时', 'When the system is dark'))),
+  ) + section(T('通用', 'General')) + rows(
+    row(T('登录时启动', 'Start at login'), '', sw('login', host.launchAtLogin, T('登录时启动', 'Start at login'), ui.busy.has('launchAtLogin') ? 'disabled' : '')),
+    host.autoUpdate != null && row(T('自动更新', 'Automatic updates'), T('没有人连接时安装', 'Installed when nobody is connected'), sw('auto', host.autoUpdate, T('自动更新', 'Automatic updates'))),
+    row(T('语言', 'Language'), '', seg('lang', [['', T('跟随系统', 'System')], ['zh-Hans', '中文'], ['en', 'English']], language, T('语言', 'Language'))),
+  ) + section(T('关于', 'About')) + rows(
+    row('RemoteApp ' + esc(update.current), T('开源软件，AGPL-3.0 许可，基于 TailRemote 修改', 'Open source, AGPL-3.0, based on TailRemote'), update.available ? button('update', T(`更新到 ${esc(update.available)}`, `Update to ${esc(update.available)}`), 'act') : button('check', ui.checking ? T('正在检查', 'Checking') : T('检查更新', 'Check for updates'), 'act', '', ui.checking ? 'disabled' : '')),
+    row(T('源代码', 'Source code'), 'github.com/luckySpro/remoteapp', button('open', T('打开', 'Open'), 'act', 'https://github.com/luckySpro/remoteapp')),
+  );
+}
+
+function footer() {
+  const unlock = CAN.has('unlock') ? `<label>${sw('unlock', host.remoteUnlock, T('远程解锁', 'Remote unlock'), ui.busy.has('unlock') ? 'disabled' : '')}${T('远程解锁', 'Remote unlock')}</label>` : '';
+  return `<div class="foot"><span class="ver">v${esc(host.update?.current)}</span><div>${unlock}<label>${sw('login', host.launchAtLogin, T('登录时启动', 'Start at login'), ui.busy.has('launchAtLogin') ? 'disabled' : '')}${T('登录时启动', 'Start at login')}</label>${button('settings', ic('gear'), 'ib', '', `aria-label="${T('设置', 'Settings')}"`)}</div></div>`;
+}
+
+/* ---------- drawing ---------- */
+
+let drawn = '';
+let drawnPage = '';
+function render() {
+  root.lang = zh() ? 'zh-Hans' : 'en';
+  let page = 'wait';
+  let html;
+  if (ui.gone) {
+    html = titleBar('wait') + `<div class="wbody">${note('devices', ui.gone === 'key' ? T('请重新打开 RemoteApp', 'Open RemoteApp again') : T('RemoteApp 没有运行', 'RemoteApp is not running'), ui.gone === 'key' ? T('这个窗口已经过期。从菜单栏或系统托盘重新打开。', 'This window has expired. Open it again from the menu bar or tray.') : T('正在重新连接。', 'Reconnecting.'))}</div>`;
+  } else if (!host) {
+    html = titleBar('wait') + '<div class="wbody"></div>';
+  } else {
+    page = firstRun() ? 'first' : ui.page;
+    const body = page === 'first' ? firstPage() : page === 'settings' ? settingsPage() : mainPage();
+    html = titleBar(page) + `<div class="wbody">${body}</div>` + (page === 'main' ? footer() : '');
+  }
+  if (html === drawn) return;
+  const keepScroll = page === drawnPage ? document.querySelector('.wbody')?.scrollTop || 0 : 0;
+  const focus = document.activeElement;
+  const mark = focus?.id ? '#' + focus.id : focus?.dataset?.act ? `[data-act="${focus.dataset.act}"][data-v="${CSS.escape(focus.dataset.v || '')}"]` : '';
+  const typed = [...document.querySelectorAll('#host input')].map((input) => [input.id, input.value, input.type, input.selectionStart, input.defaultValue]);
+  $('host').innerHTML = html;
+  drawn = html;
+  drawnPage = page;
+  document.querySelector('.wbody').scrollTop = keepScroll;
+  for (const [id, value, type, caret, initial] of typed) {
+    const input = $(id);
+    if (!input || value === initial) continue;
+    input.value = value;
+    input.type = type;
+    if (mark === '#' + id) requestAnimationFrame(() => input.setSelectionRange?.(caret, caret));
+  }
+  if (mark) document.querySelector('#host ' + mark)?.focus({ preventScroll: true });
+  fit();
+}
+
+let height = 0;
+function fit() {
+  const body = document.querySelector('.wbody');
+  const extra = [...document.querySelectorAll('.tbar,.foot')].reduce((sum, node) => sum + node.offsetHeight, 0);
+  const last = body.lastElementChild;
+  const want = Math.ceil(extra + (last ? last.offsetTop + last.offsetHeight - body.offsetTop + 16 : 200));
+  if (Math.abs(want - height) < 2) return;
+  height = want;
+  if (!native('height', want) && matchMedia('(display-mode: standalone)').matches) {
+    window.resizeTo(540 + outerWidth - innerWidth, Math.min(want + outerHeight - innerHeight, screen.availHeight));
+  }
+}
+
+const dark = matchMedia('(prefers-color-scheme: dark)');
+function applySkin() {
+  root.dataset.skin = dark.matches && night !== 'same' && night ? night : skin;
+  const style = getComputedStyle(root);
+  native('skin', { bar: style.getPropertyValue('--bar').trim(), color: style.getPropertyValue('--solid').trim(), dark: style.getPropertyValue('--scheme').trim() === 'dark' });
+}
+dark.addEventListener('change', applySkin);
+
+/* ---------- live data ---------- */
+
+let polling = false;
+async function refresh() {
+  if (polling) return;
+  polling = true;
+  try {
+    host = await api('/api/status');
+    if (!host.direct || host.localSettings === false) throw Object.assign(new Error('key'), { status: 403 });
+    ui.gone = '';
+  } catch (error) {
+    ui.gone = error.status === 401 || error.status === 403 ? 'key' : 'off';
+  } finally {
+    polling = false;
+  }
+  render();
+}
+
+let searching = false;
+async function findPeers(force) {
+  if (searching || document.hidden) return;
+  searching = true;
+  try {
+    const list = await api('/api/peers' + (force ? '?refresh=1' : ''));
+    peers = list.sort((a, b) => Number(b.available) - Number(a.available) || String(a.name).localeCompare(b.name));
+  } catch {
+    peers ||= [];
+  } finally {
+    searching = false;
+  }
+  if (host) render();
+}
+
+async function during(name, work) {
+  ui.busy.add(name);
+  render();
+  try {
+    await work();
+    return true;
+  } catch (error) {
+    toast(error.message);
+    return false;
+  } finally {
+    ui.busy.delete(name);
+    await refresh();
+  }
+}
+const setDirect = (change) => during('direct', () => api('/api/direct', change));
+const setOption = (name, value) => during(name, () => api('/api/settings', { [name]: value }));
+
+async function savePassword() {
+  const password = $('pw').value;
+  const size = new TextEncoder().encode(password).length;
+  if (password.length < 8 || size > 128) {
+    ui.message = password.length < 8 ? T('密码至少要 8 个字符。', 'The password needs at least 8 characters.') : T('密码太长了。', 'The password is too long.');
+    render();
+    $('pw').focus();
+    return false;
+  }
+  ui.message = '';
+  return setDirect({ password, enabled: true, ...(firstRun() ? { tailnetOpen: false } : {}) });
+}
+
+const open = (url) => { if (!native('open', url)) window.open(url, '_blank', 'noopener'); };
+let copyTimer = 0;
+const ACT = {
+  net: (value) => { ui.net = value; write('localStorage', 'remoteapp.net', value); },
+  settings: () => { ui.page = 'settings'; },
+  back: () => { ui.page = 'main'; ui.edit = false; ui.message = ''; },
+  pick: (value) => { ui.pick = value; ui.message = ''; render(); $('pw')?.focus(); },
+  start: async () => {
+    const free = ui.pick === 'free';
+    if (!(free ? await setDirect({ tailnetOpen: true, enabled: false }) : await savePassword())) return;
+    ui.chosen = true;
+    ui.page = 'main';
+    toast(free ? T('你的 Tailscale 设备可以直接连接了', 'Your Tailscale devices can connect now') : T('密码已保存', 'Password saved'));
+  },
+  topw: () => { ui.page = 'settings'; ui.edit = true; render(); $('pw').focus(); },
+  cancelpw: () => { ui.edit = false; ui.message = ''; },
+  savepw: async () => { if (await savePassword()) { ui.edit = false; toast(T('密码已保存', 'Password saved')); } },
+  eye: () => { $('pw').type = $('pw').type === 'password' ? 'text' : 'password'; },
+  free: () => setDirect({ tailnetOpen: !direct().tailnetOpen }),
+  lan: () => setDirect({ enabled: !direct().enabled }),
+  lanon: () => setDirect({ enabled: true }),
+  login: () => setOption('launchAtLogin', !host.launchAtLogin),
+  auto: () => setOption('autoUpdate', !host.autoUpdate),
+  unlock: () => (MAC ? setOption('remoteUnlock', !host.remoteUnlock) : native('unlock', !host.remoteUnlock)),
+  vdd: () => native('vdd'),
+  permission: (value) => native('permission', value),
+  skin: (value) => { skin = value; write('localStorage', 'remoteapp.skin', skin + ',' + night); applySkin(); },
+  night: (value) => { night = value; write('localStorage', 'remoteapp.skin', skin + ',' + night); applySkin(); },
+  lang: (value) => { language = value; write('localStorage', 'remoteapp.language', value); native('language', value); },
+  open,
+  peer: (id) => {
+    const peer = peers.find((item) => item.id === id);
+    const url = String(peer?.url).replace(/\/$/, '') + '/#skin=' + skin + ',' + night;
+    if (!native('peer', { id, name: peer.name, url })) window.open(url, '_blank', 'noopener');
+  },
+  wake: (id) => during(id, async () => {
+    await api('/api/wake', { peer: id });
+    toast(T('已发送唤醒信号，稍等片刻', 'Wake signal sent. Give it a moment'));
+  }),
+  copy: async (value) => {
+    if (!native('copy', value)) await navigator.clipboard.writeText(value);
+    ui.copied = true;
+    clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => { ui.copied = false; render(); }, 1600);
+  },
+  check: async () => {
+    ui.checking = true;
+    render();
+    try {
+      const result = await api('/api/update/check', { manual: true });
+      if (result.ok === false) throw new Error(result.error);
+      await refresh();
+      if (!host.update?.available) toast(T('已是最新版本', 'You have the latest version'));
+    } catch (error) {
+      toast(T('现在不能检查更新：', 'Could not check for updates: ') + error.message);
+    }
+    ui.checking = false;
+  },
+  update: () => { ui.page = 'main'; return during('update', () => api('/api/update/install', { manual: true, relaunchPanel: true })); },
+};
+
+document.addEventListener('click', async (event) => {
+  const target = event.target.closest('[data-act]');
+  if (!target || target.disabled) return;
+  try {
+    await ACT[target.dataset.act](target.dataset.v);
+  } catch (error) {
+    toast(error.message);
+  }
+  render();
+});
+document.addEventListener('change', async (event) => {
+  if (event.target.id === 'address') ui.address = event.target.value;
+  if (event.target.id === 'port') {
+    const port = Number(event.target.value);
+    if (port !== direct().port && !(await setDirect({ port }))) $('port').value = direct().port;
+  }
+  render();
+});
+document.addEventListener('keydown', (event) => {
+  if (event.isComposing) return;
+  if (event.key === 'Enter' && event.target.id === 'pw') document.querySelector('[data-act=start],[data-act=savepw]')?.click();
+  if (event.key === 'Enter' && event.target.id === 'port') event.target.blur();
+  if (event.key === 'Escape' && ui.page === 'settings') { ACT[ui.edit ? 'cancelpw' : 'back'](); render(); }
+});
+document.addEventListener('mousedown', (event) => {
+  if (MAC && event.button === 0 && event.target.closest('.tbar') && !event.target.closest('button')) native(event.detail > 1 ? 'zoom' : 'drag');
+});
+document.addEventListener('contextmenu', (event) => { if (event.target.tagName !== 'INPUT') event.preventDefault(); });
+const awake = () => { if (!document.hidden) { refresh(); findPeers(true); } };
+document.addEventListener('visibilitychange', awake);
+window.addEventListener('focus', awake);
+window.addEventListener('resize', () => { height = 0; });
+
+applySkin();
+native('language', language);
+render();
+refresh();
+findPeers(true);
+setInterval(() => { if (!document.hidden) refresh(); }, 1500);
+setInterval(() => findPeers(false), 8000);

@@ -288,6 +288,8 @@ final class HostController {
                 var payload: [String: Any] = ["ok": checkError == nil, "update": AppUpdater.shared.remoteStatusPayload()]
                 if let checkError { payload["error"] = checkError }
                 response = payload
+            case ("POST", "/api/settings"):
+                response = try await handleSettingsPost(req)
             case ("POST", "/api/direct"):
                 let parsed = try parseDirectPost(req)
                 _ = try await withCheckedThrowingContinuation { (cont: CheckedContinuation<DirectNetworkConfig, Error>) in

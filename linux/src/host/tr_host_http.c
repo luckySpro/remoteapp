@@ -1,4 +1,5 @@
 #include "tr_host_internal.h"
+#include "panel/tr_panel.h"
 #include "tr_settings.h"
 #include "transfer/tr_transfer_internal.h"
 #include "tr_tailscale_proxy_peer.h"
@@ -171,6 +172,54 @@ tailhttp_server_t *tr_host_start_direct_listener(tr_host_t *host, uint16_t port)
     }
     if (srv) tailhttp_destroy(srv);
     return NULL;
+}
+
+#define TR_WINDOW_TICKET_MS 20000
+
+/* The local window gets the local key by trading in a ticket, so the key never shows up on a command line. */
+static void handle_window_ticket(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req, bool local) {
+    char out[128];
+    if (local) {
+        char ticket[65];
+        if (!tr_session_secret(ticket, sizeof(ticket))) {
+            tailhttp_send_error(conn, 500, "Could not create a ticket.", NULL, false);
+            return;
+        }
+        pthread_mutex_lock(&host->mu);
+        snprintf(host->window_ticket, sizeof(host->window_ticket), "%s", ticket);
+        host->window_ticket_until = tr_host_now_ms() + TR_WINDOW_TICKET_MS;
+        pthread_mutex_unlock(&host->mu);
+        int n = snprintf(out, sizeof(out), "{\"ticket\":\"%s\"}", ticket);
+        tailhttp_send_json(conn, 200, out, (size_t)n, NULL);
+        return;
+    }
+    tr_jv_t *body = tr_json_parse(req->body ? req->body : "", req->body_len);
+    const char *given = tr_jv_str(tr_jv_get(body, "ticket"), "");
+    pthread_mutex_lock(&host->mu);
+    bool ok = host->window_ticket[0] && tr_host_now_ms() < host->window_ticket_until &&
+              tailhttp_const_time_eq(given, host->window_ticket);
+    if (ok) host->window_ticket[0] = '\0';
+    pthread_mutex_unlock(&host->mu);
+    tr_json_free(body);
+    if (!ok) {
+        tailhttp_send_error(conn, 403, "Open RemoteApp again.", NULL, false);
+        return;
+    }
+    int n = snprintf(out, sizeof(out), "{\"key\":\"%s\"}", host->local_key);
+    tailhttp_send_json(conn, 200, out, (size_t)n, NULL);
+}
+
+static void handle_settings(tailhttp_conn_t *conn, const tailhttp_req_t *req) {
+    tr_jv_t *body = tr_json_parse(req->body ? req->body : "", req->body_len);
+    const tr_jv_t *login = tr_jv_get(body, "launchAtLogin");
+    bool known = login && login->type == TR_JV_BOOL;
+    bool ok = known && tr_panel_autostart_set_enabled(tr_jv_bool(login, false));
+    tr_json_free(body);
+    if (!ok) {
+        tailhttp_send_error(conn, known ? 500 : 400, known ? "Could not change start at login." : "Unknown setting.", NULL, false);
+        return;
+    }
+    tailhttp_send_json(conn, 200, "{\"ok\":true}", 11, NULL);
 }
 
 static void handle_direct_control(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req) {
@@ -372,6 +421,18 @@ static bool is_device_exchange(const tailhttp_req_t *req) {
            strcmp(req->path, "/api/control-state") == 0;
 }
 
+/** The local window before it has the key: it may load its files and trade in its ticket, nothing else. */
+static bool is_window_request(const tr_host_t *host, const tailhttp_req_t *req, const char *host_hdr) {
+    if (host->cfg.direct_mode || !is_loopback_ip(req->peer_ip) || tailhttp_header(req, "X-Forwarded-For")) return false;
+    uint16_t port = host->http ? tailhttp_port(host->http) : host->cfg.port;
+    char expected[64];
+    snprintf(expected, sizeof(expected), "http://127.0.0.1:%u", (unsigned)port);
+    if (strcmp(host_hdr, expected + 7) != 0) return false;
+    if (strcmp(req->method, "GET") == 0) return strncmp(req->path, "/api/", 5) != 0;
+    return strcmp(req->method, "POST") == 0 && strcmp(req->path, "/api/ticket") == 0 &&
+           tailhttp_origin_matches(tailhttp_header(req, "Origin"), expected);
+}
+
 static void host_handle_request(tr_host_t *host, tailhttp_conn_t *conn,
                                 const tailhttp_req_t *req, bool is_direct_req) {
     /* Reject public Tailscale Funnel requests */
@@ -387,6 +448,11 @@ static void host_handle_request(tr_host_t *host, tailhttp_conn_t *conn,
     }
 
     bool local = tr_host_is_local_request(host, req, is_direct_req);
+    if (!local && !is_direct_req && is_window_request(host, req, host_hdr)) {
+        if (strncmp(req->path, "/api/", 5) == 0) handle_window_ticket(host, conn, req, false);
+        else tailhttp_serve_static(conn, host->web_dir, req->path);
+        return;
+    }
     char expected_origin[320];
     expected_origin[0] = '\0';
     char caller_ip[64] = {0};
@@ -599,6 +665,20 @@ static void host_handle_request(tr_host_t *host, tailhttp_conn_t *conn,
 
     if (strcmp(req->method, "POST") == 0 && strcmp(req->path, "/api/wake") == 0) {
         tr_host_handle_wake(host, conn, req, is_direct_req, local);
+        return;
+    }
+
+    if (local && strcmp(req->method, "POST") == 0 && strcmp(req->path, "/api/ticket") == 0) {
+        handle_window_ticket(host, conn, req, true);
+        return;
+    }
+
+    if (strcmp(req->method, "POST") == 0 && strcmp(req->path, "/api/settings") == 0) {
+        if (!local) {
+            tailhttp_send_error(conn, 403, "Local access required.", NULL, false);
+            return;
+        }
+        handle_settings(conn, req);
         return;
     }
 

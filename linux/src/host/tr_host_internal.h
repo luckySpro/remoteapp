@@ -137,6 +137,8 @@ struct tr_host {
     bool access_chosen;
     char local_key[65];
     bool local_key_written;
+    char window_ticket[65]; /* opens the local window once */
+    uint64_t window_ticket_until;
     char url[320];
     tr_vdisp_state_t vdisp;
     bool serve_started;

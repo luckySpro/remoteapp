@@ -70,6 +70,8 @@ extension HostController {
             "accessibility": AXIsProcessTrusted(),
             "stylus": true,
             "launchAtLogin": system.launchAtLogin,
+            "remoteUnlock": system.lockScreenAccess,
+            "autoUpdate": HostPreferences.autoUpdate,
             "connections": media.sessionCount, "sessions": sessions,
             "displays": displays.list(),
             "codecs": media.supportedCodecs, "localSettings": req.local,

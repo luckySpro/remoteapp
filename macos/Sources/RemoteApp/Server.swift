@@ -335,6 +335,10 @@ actor HostHTTPServer {
             && origin == remoteOrigin
             && headers["x-forwarded-for"] != nil
             && boundPort.map { tailscaleProxyVerifier(request.clientIP, request.clientPort, $0) } == true
+        // The local window loads its files before it can send the key. They hold nothing private.
+        if !local, host == localAuthority, headers["x-forwarded-for"] == nil, !request.path.hasPrefix("/api/") {
+            return await response(to: request, local: false, direct: false, origin: origin, clientIP: nil, hostHeader: host, inlineStatus: false)
+        }
         guard local || isVerifiedRemote else {
             return .error("Unknown host.", status: 403)
         }
@@ -465,6 +469,7 @@ actor HostHTTPServer {
             return (file, "application/json")
         }
         guard !file.contains("/") else { return nil }
+        if file == "host.html" { return (file, "text/html; charset=utf-8") }
         switch (file as NSString).pathExtension {
         case "js": return (file, "text/javascript")
         case "css": return (file, "text/css")
