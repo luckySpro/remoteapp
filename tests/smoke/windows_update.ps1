@@ -14,7 +14,9 @@ node scripts/generate-latest-json.mjs 0.0.2 "$work/files" $key http://127.0.0.1:
 if ($LASTEXITCODE -ne 0) { throw 'Manifest failed' }
 $server = Start-Process python -ArgumentList '-m', 'http.server', '8899', '--bind', '127.0.0.1', '--directory', "$work/files" -PassThru
 $env:REMOTEAPP_UPDATE_URL = 'http://127.0.0.1:8899/latest.json'
-Start-Process dist/RemoteApp-0.0.1-windows-x64-setup.exe -ArgumentList '/VERYSILENT' -Wait
+# -Wait would also wait for the app that the installer starts.
+$setup = Start-Process dist/RemoteApp-0.0.1-windows-x64-setup.exe -ArgumentList '/VERYSILENT' -PassThru
+if (-not $setup.WaitForExit(120000)) { throw 'The installer did not finish' }
 $folder = foreach ($hive in 'HKLM:', 'HKCU:') { (Get-ItemProperty "$hive\Software\RemoteApp" -ErrorAction SilentlyContinue).InstallLocation }
 $folder = @($folder | Where-Object { $_ })[0]
 Write-Host "installed in $folder"

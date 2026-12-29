@@ -4,9 +4,10 @@
 set -euo pipefail
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
+# Homebrew OpenSSL writes a PKCS#12 format that the keychain cannot read.
 password=$(openssl rand -hex 16)
 keychain="${RUNNER_TEMP:?}/remoteapp-signing.keychain-db"
-openssl pkcs12 -export -in "$1" -inkey "$1" -out "$dir/id.p12" -passout "pass:$password" -name "RemoteApp Release"
+/usr/bin/openssl pkcs12 -export -in "$1" -inkey "$1" -out "$dir/id.p12" -passout "pass:$password" -name "RemoteApp Release"
 {
     security create-keychain -p "$password" "$keychain"
     security set-keychain-settings -lut 21600 "$keychain"

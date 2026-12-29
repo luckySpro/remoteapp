@@ -6,7 +6,7 @@ work="$RUNNER_TEMP/update"
 app="$HOME/Applications/RemoteApp.app"
 api=http://127.0.0.1:17591
 mkdir -p "$work/files" "$HOME/Applications"
-HOME="$work" NO_BROWSER=1 ./scripts/create-signing-key.sh
+HOME="$work" NO_BROWSER=1 PATH=/usr/bin:/bin ./scripts/create-signing-key.sh
 key="$work/Documents/RemoteApp-signing-key.txt"
 REMOTEAPP_UPDATE_KEY=$(openssl pkey -in "$key" -pubout -outform DER | base64)
 SIGN_IDENTITY=$(./macos/import-signing-key.sh "$key")
