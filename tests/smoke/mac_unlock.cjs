@@ -1,4 +1,4 @@
-// Usage: node mac_unlock.cjs <RemoteApp.app>, with the password of this user in UNLOCK_PASSWORD. See mac_unlock.sh.
+// Usage: node mac_unlock.cjs <RemoteApp.app>. See mac_unlock.sh.
 const { spawn, spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -19,44 +19,58 @@ let browser;
   if (!found) throw new Error('No direct URL: ' + run.stdout + run.stderr);
   const [href, origin, token] = found;
   host = spawn(cli, ['--headless'], { stdio: 'inherit' });
-  const status = async () => (await fetch(origin + '/api/status', { headers: { Cookie: 'ra_direct=' + token } })).json();
+  const api = async (route, body) => (await fetch(origin + route, {
+    method: body ? 'POST' : 'GET',
+    body: body && JSON.stringify(body),
+    headers: { Cookie: 'ra_direct=' + token, Origin: origin, 'Content-Type': 'application/json' },
+  })).json();
+  const status = () => api('/api/status');
   let now;
   for (let i = 0; i < 60 && !now?.displays; i += 1) { await sleep(1000); now = await status().catch(() => null); }
   if (!now?.remoteUnlockHelper) throw new Error('The helper does not accept the updated app');
   console.log('helper accepts the updated app');
+  const { apps } = await api('/api/apps');
+  const { windowId } = await api('/api/apps/launch', { id: apps.find((app) => app.name === 'TextEdit').id });
 
   browser = await chromium.launch({ channel: 'chrome' });
   const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'zh-CN' })).newPage();
   page.on('pageerror', (error) => console.log('page error:', error.message));
   const shot = async (name) => { pictures.push(name); await page.screenshot({ path: path.join(OUT, name + '.png') }); };
   await page.goto(href, { waitUntil: 'domcontentloaded' });
-  const card = page.locator('.win:not(.desk)').first();
+  const card = page.locator(`.win[data-key="${windowId}"]`);
   await card.waitFor({ timeout: 20000 });
   await sleep(3000);
   await card.dblclick();
   await page.waitForFunction(() => performance.getEntriesByName('ra-live').length, null, { timeout: 30000 });
   await sleep(1500);
-  const tab = () => page.evaluate(() => document.querySelector('.tab[aria-selected="true"]')?.textContent);
-  const before = await tab();
-
   const locked = lock();
   if (locked.status) throw new Error('Could not lock: ' + locked.stderr);
   await page.waitForSelector('#raLock:not([hidden])', { timeout: 15000 });
   await shot('lock-prompt');
   await page.click('#raLock .btn');
-  await sleep(6000);
-  await shot('lock-screen');
-  await page.keyboard.type(process.env.UNLOCK_PASSWORD, { delay: 80 });
-  await sleep(1000);
-  await shot('lock-typed');
-  await page.keyboard.press('Enter');
-  for (let i = 0; i < 20 && (await status()).screenLocked; i += 1) await sleep(1000);
+  await page.waitForFunction(() => !document.body.classList.contains('ra-wait'), null, { timeout: 30000 });
   await sleep(4000);
-  await shot('unlocked');
-  if ((await status()).screenLocked) throw new Error('The Mac is still locked');
-  const after = await tab();
-  console.log('tab', before, '->', after);
-  if (after !== before) throw new Error('It did not return to the window');
+  // The part of the lock screen that holds the password field.
+  const field = () => page.evaluate(() => {
+    const screen = document.getElementById('screen');
+    const canvas = Object.assign(document.createElement('canvas'), { width: 400, height: 300 });
+    const context = canvas.getContext('2d');
+    const { videoWidth: width, videoHeight: height } = screen;
+    context.drawImage(screen, width * 0.35, height * 0.6, width * 0.3, height * 0.38, 0, 0, 400, 300);
+    return [...context.getImageData(0, 0, 400, 300).data].filter((_, index) => index % 4 === 1);
+  });
+  await page.keyboard.press('Shift');
+  await sleep(3000);
+  await shot('lock-screen');
+  const empty = await field();
+  await page.keyboard.type('remoteapp', { delay: 120 });
+  await sleep(1500);
+  await shot('lock-typed');
+  const typed = await field();
+  const changed = typed.filter((value, index) => Math.abs(value - empty[index]) > 24).length;
+  console.log('changed pixels in the password field', changed);
+  if (!(await status()).screenLocked) throw new Error('The Mac is not locked');
+  if (changed < 100) throw new Error('The typed characters did not reach the lock screen');
 })().then(() => console.log('PASS'), (error) => { console.error('FAIL', error.message); process.exitCode = 1; }).finally(async () => {
   // Small copies in the log, for reviewers who cannot download the artifacts.
   if (browser) {

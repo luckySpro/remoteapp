@@ -1,18 +1,11 @@
 #!/bin/bash
-# Installs the remote unlock helper, replaces the app with a newer build, locks the screen and types the
-# password from a browser. For throwaway Mac runners only: it changes the password of this user.
+# Installs the remote unlock helper, replaces the app with a newer build, locks the screen and types
+# characters into its password field from a browser. The password of a runner is not known, so it stays locked.
+# For throwaway Mac runners only: it edits the system permission database.
 set -euo pipefail
 work="$RUNNER_TEMP/unlock"
 app="$HOME/Applications/RemoteApp.app"
 mkdir -p "$work" "$HOME/Applications"
-
-# macOS asks for the old password of a user with a secure token, so start this one's record afresh.
-password="Remote-$RANDOM-app"
-sudo dscl . -delete "/Users/$USER" AuthenticationAuthority
-sudo dscl . -delete "/Users/$USER" ShadowHashData || true
-sudo dscl . -passwd "/Users/$USER" "$password"
-dscl . -authonly "$USER" "$password"
-echo "test password set"
 
 HOME="$work" NO_BROWSER=1 PATH=/usr/bin:/bin ./scripts/create-signing-key.sh
 key="$work/Documents/RemoteApp-signing-key.txt"
@@ -41,7 +34,7 @@ ditto "$work/0.0.2/RemoteApp.app" "$app"
 sudo launchctl print system/com.mjgroup.remoteapp.unlock | grep -E "state|pid|last exit|LWCR" || true
 
 npm install --prefix "$RUNNER_TEMP/smoke" --no-save playwright@1.56.1 > /dev/null
-UNLOCK_PASSWORD="$password" NODE_PATH="$RUNNER_TEMP/smoke/node_modules" node tests/smoke/mac_unlock.cjs "$app" || {
+NODE_PATH="$RUNNER_TEMP/smoke/node_modules" node tests/smoke/mac_unlock.cjs "$app" || {
     sudo log show --last 5m --style compact --predicate 'eventMessage CONTAINS[c] "remoteapp" AND (process == "tccd" OR process == "RemoteApp" OR process == "launchd")' | tail -40
     exit 1
 }
