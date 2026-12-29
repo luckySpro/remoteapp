@@ -525,6 +525,29 @@ final class PrivilegedInputDaemonTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: sockPath))
     }
 
+    func testDaemonAnswersHello() throws {
+        var fds: [Int32] = [-1, -1]
+        XCTAssertEqual(Darwin.socketpair(AF_UNIX, SOCK_STREAM, 0, &fds), 0)
+        let serverFD = fds[0]
+        let clientFD = fds[1]
+        defer { Darwin.close(clientFD) }
+        DispatchQueue.global().async {
+            PrivilegedInputDaemon.processClientStream(
+                fd: serverFD, peerUID: getuid(), isAuthorized: { _ in true },
+                onRelease: { _ in }, onDispatch: { _, _, _ in }, onReleaseAll: {}
+            )
+        }
+        let hello = Array("{\"action\":\"hello\"}\n".utf8)
+        XCTAssertEqual(Darwin.send(clientFD, hello, hello.count, 0), hello.count)
+        var answer: UInt8 = 0
+        XCTAssertEqual(Darwin.recv(clientFD, &answer, 1, 0), 1)
+        XCTAssertEqual(answer, PrivilegedInputDaemon.accepted)
+    }
+
+    func testClientIsNotAcceptedWithoutHelper() {
+        XCTAssertFalse(PrivilegedInputClient(socketPath: "/tmp/remoteapp-nonexistent-\(UUID().uuidString).sock").isAccepted())
+    }
+
     func testLargeBinaryTextFrameAcceptedOverDaemonSocket() throws {
         var fds: [Int32] = [-1, -1]
         XCTAssertEqual(Darwin.socketpair(AF_UNIX, SOCK_STREAM, 0, &fds), 0)

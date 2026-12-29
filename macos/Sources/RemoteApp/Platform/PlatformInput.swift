@@ -124,6 +124,8 @@ final class PlatformInputSession: NSObject, @unchecked Sendable {
     private let stylus: PlatformStylusState
     let postEvent: (CGEvent) -> Void
     var isSecureEventInputEnabled: () -> Bool = { IsSecureEventInputEnabled() }
+    /// Only the helper reaches the lock screen, also while no password field asks for secure input.
+    var isScreenLocked: () -> Bool = { PlatformPower.isScreenLockedRecently }
     var forwardPrivilegedInput: (String, CGDirectDisplayID, Data, (() -> Void)?) -> Bool = {
         PrivilegedInputClient.shared.forward(sessionID: $0, display: $1, data: $2, willSend: $3)
     }
@@ -225,7 +227,7 @@ final class PlatformInputSession: NSObject, @unchecked Sendable {
                 handleBinary(frame)
                 return
             }
-            if isSecureEventInputEnabled(),
+            if isSecureEventInputEnabled() || isScreenLocked(),
                forwardPrivilegedInput(sessionID, display, Data(bytes), {
                    self.stylus.leaveProximity(
                        fallbackLocation: self.lastPointerLocation,

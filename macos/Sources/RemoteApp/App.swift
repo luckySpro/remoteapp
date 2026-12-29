@@ -6,8 +6,11 @@ import Network
 @MainActor
 enum RemoteAppApp {
     static func main() {
-        if CommandLine.arguments.contains("--daemon") {
+        if CommandLine.arguments.contains(UnlockHelper.argument) {
             PrivilegedInputDaemon.run()
+        }
+        if CommandLine.arguments.contains("--daemon") {
+            while true { pause() } // The helper of version 0.3.2 and earlier, until it is unregistered.
         }
         if RemoteAppCLI.shouldHandle(CommandLine.arguments) {
             RemoteAppCLI.run(CommandLine.arguments)
@@ -141,6 +144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if !loginLaunch { showMainWindow() }
         LoginItemService.configureIfNeeded {}
+        Task.detached(priority: .utility) { UnlockHelper.retireOldService() }
         Task { [weak self] in
             guard let self else { return }
             do {

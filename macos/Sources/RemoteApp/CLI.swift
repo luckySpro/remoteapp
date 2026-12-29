@@ -7,7 +7,7 @@ enum RemoteAppCLI {
     static func shouldHandle(_ args: [String]) -> Bool {
         guard args.count >= 2 else { return false }
         let first = args[1]
-        if ["--headless", "--daemon", "--ui-smoke", "--ui-fuzz"].contains(first) {
+        if ["--headless", "--daemon", UnlockHelper.argument, "--ui-smoke", "--ui-fuzz"].contains(first) {
             return false
         }
         if first.hasPrefix("-psn_") || first.hasPrefix("-Apple") || first.hasPrefix("-NS") {
@@ -34,6 +34,10 @@ enum RemoteAppCLI {
         switch cmd {
         case "--version":
             print(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")
+            code = 0
+        case "--print-unlock-install": // for the test on a throwaway Mac, which has no one to type a password
+            guard let script = try? UnlockHelper.installScript(app: Bundle.main.bundleURL) else { exit(1) }
+            print(script)
             code = 0
         case "help", "--help", "-h":
             printHelp()

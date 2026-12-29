@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import IOKit.pwr_mgt
+import os
 
 /// Wakes sleeping displays on incoming remote connections and prevents idle display sleep while a viewer is connected.
 @MainActor
@@ -65,6 +66,17 @@ final class PlatformPower {
     /// Whether the lock screen covers the desktop of this user.
     nonisolated static var isScreenLocked: Bool {
         (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool ?? false
+    }
+
+    private nonisolated static let lockCheck = OSAllocatedUnfairLock(initialState: (at: TimeInterval(0), locked: false))
+
+    /// The same, asked at most four times a second because it runs for every input event.
+    nonisolated static var isScreenLockedRecently: Bool {
+        let time = ProcessInfo.processInfo.systemUptime
+        return lockCheck.withLock { state in
+            if time - state.at > 0.25 { state = (time, isScreenLocked) }
+            return state.locked
+        }
     }
 
     func wakeDisplay(minInterval: TimeInterval = 0) {

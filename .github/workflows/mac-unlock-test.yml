@@ -1,0 +1,33 @@
+name: Mac Unlock Test
+
+# Locks a real Mac and types its password from a browser, with a helper installed by an older version.
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths:
+      - 'macos/Sources/RemoteApp/Platform/UnlockHelper.swift'
+      - 'macos/Sources/RemoteApp/Platform/PrivilegedInputDaemon.swift'
+      - 'tests/smoke/mac_unlock.*'
+      - '.github/workflows/mac-unlock-test.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-unlock-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install pinned esbuild
+        run: |
+          npm install --prefix "$RUNNER_TEMP/esbuild" --no-save --ignore-scripts esbuild@0.28.2 terser@5.44.1
+          echo "ESBUILD_PATH=$RUNNER_TEMP/esbuild/node_modules/@esbuild/darwin-arm64/bin/esbuild" >> "$GITHUB_ENV"
+          echo "TERSER_PATH=$RUNNER_TEMP/esbuild/node_modules/.bin/terser" >> "$GITHUB_ENV"
+      - run: ./tailrtc/scripts/build_mbedtls_min.sh
+      - run: ./tests/smoke/mac_unlock.sh

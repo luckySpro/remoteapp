@@ -18,6 +18,7 @@ extension AppLanguage {
                     table[key] = value
                 }
             }
+            if code == "zh-Hans" { table.merge(simplifiedChineseStrings) { $1 } }
             result[code] = table
         }
         return result
@@ -34,11 +35,21 @@ extension AppLanguage {
         "alert.remoteUnlockFailed": "Could not update Remote Unlock",
         "alert.launchAtLoginSummary": "macOS could not update the login item for RemoteApp.",
         "alert.remoteUnlockSummary": "macOS could not update the Remote Unlock background service.",
+        "unlock.installPrompt": "RemoteApp installs a background service, so you can type this Mac's password on the lock screen from your other devices.",
+        "unlock.removePrompt": "RemoteApp removes the background service for remote unlock.",
+        "unlock.cancelled": "Cancelled. Remote unlock was not changed.",
         "alert.loginItemRequiresApproval": "Enable RemoteApp under Allow in the Background (or Background App Activity) in System Settings → General → Login Items & Extensions, then try again.",
         "ai.directFailed": "Direct network couldn’t start on this port.",
         "ai.tailscaleFailed": "Tailscale connection hit an unexpected issue.",
         "tailscale.tunRequired": "Tailscale requires TUN mode (userspace unsupported).",
         "ai.updateFailed": "Couldn’t complete the update.",
+    ]
+
+    private static let simplifiedChineseStrings: [String: String] = [
+        "alert.remoteUnlockSummary": "没能更改“远程解锁”。",
+        "unlock.installPrompt": "RemoteApp 要安装一个后台服务，这样锁屏后可以从你的其他设备输入这台 Mac 的密码。",
+        "unlock.removePrompt": "RemoteApp 要删除“远程解锁”的后台服务。",
+        "unlock.cancelled": "已取消，“远程解锁”没有改动。",
     ]
 
     private static let rawKeys = """

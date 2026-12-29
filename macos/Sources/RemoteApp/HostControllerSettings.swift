@@ -43,8 +43,15 @@ extension HostController {
             try Self.check(result, enabled: login, status: SMAppService.mainApp.status, summary: "alert.launchAtLoginSummary")
         }
         if let unlock {
-            let result = await Self.attempt { try PrivilegedDaemonService.setEnabled(unlock) }
-            try Self.check(result, enabled: unlock, status: PrivilegedDaemonService.service.status, summary: "alert.remoteUnlockSummary")
+            let prompt = AppLanguage.t(unlock ? "unlock.installPrompt" : "unlock.removePrompt")
+            let result = await Self.attempt {
+                try await Task.detached { try UnlockHelper.setEnabled(unlock, prompt: prompt) }.value
+            }
+            if result is CancellationError { throw PlatformError(AppLanguage.t("unlock.cancelled"), status: 409) }
+            if let result {
+                NSLog("RemoteApp remote unlock: %@", result.localizedDescription)
+                throw PlatformError("\(AppLanguage.t("alert.remoteUnlockSummary")) \(result.localizedDescription)", status: 500)
+            }
         }
         return ["ok": true]
     }

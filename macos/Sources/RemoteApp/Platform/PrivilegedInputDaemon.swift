@@ -2,28 +2,7 @@ import AppKit
 import Darwin
 import Foundation
 import Security
-import ServiceManagement
 import SystemConfiguration
-
-/// Manages the embedded SMAppService LaunchDaemon used to inject HID events on the macOS Lock Screen.
-@MainActor
-enum PrivilegedDaemonService {
-    nonisolated static let plistName = "com.mjgroup.remoteapp.daemon.plist"
-    nonisolated static let socketDirectory = "/var/run/remoteapp"
-    nonisolated static let socketPath = "/var/run/remoteapp/input.sock"
-
-    nonisolated static var service: SMAppService {
-        SMAppService.daemon(plistName: plistName)
-    }
-
-    static func setEnabled(_ enabled: Bool) throws {
-        if enabled {
-            try service.register()
-        } else {
-            try service.unregister()
-        }
-    }
-}
 
 /// Client that forwards binary input frames to the root LaunchDaemon.
 final class PrivilegedInputClient: @unchecked Sendable {
@@ -32,7 +11,7 @@ final class PrivilegedInputClient: @unchecked Sendable {
     private let lock = NSLock()
     private var fd: Int32 = -1
 
-    init(socketPath: String = PrivilegedDaemonService.socketPath) {
+    init(socketPath: String = UnlockHelper.socketPath) {
         self.socketPath = socketPath
     }
 
@@ -75,6 +54,20 @@ final class PrivilegedInputClient: @unchecked Sendable {
     func release(sessionID: String) {
         guard let line = Self.encodeNDJSONEnvelope(["session": sessionID, "action": "release"]) else { return }
         _ = sendLine(line, connectIfNeeded: false)
+    }
+
+    /// Whether the helper answers and accepts this app. It closes the connection of anyone it does not trust.
+    func isAccepted() -> Bool {
+        lock.withLock {
+            closeConnectionLocked()
+            defer { closeConnectionLocked() }
+            guard connectLocked() else { return false }
+            var timeout = timeval(tv_sec: 1, tv_usec: 0)
+            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+            guard let hello = Self.encodeNDJSONEnvelope(["action": "hello"]), sendBytesLocked(hello) else { return false }
+            var answer: UInt8 = 0
+            return Darwin.recv(fd, &answer, 1, 0) == 1 && answer == PrivilegedInputDaemon.accepted
+        }
     }
 
     private func sendBytesLocked(_ line: String) -> Bool {
@@ -172,8 +165,10 @@ final class PrivilegedInputClient: @unchecked Sendable {
     }
 }
 
-/// Headless root daemon entry point (`RemoteApp --daemon`), registered via SMAppService.daemon.
+/// Entry point of the root helper, started by launchd. See `UnlockHelper`.
 enum PrivilegedInputDaemon {
+    static let accepted = UInt8(ascii: "+")
+
     struct BinaryIdentity: Equatable, Sendable {
         let device: dev_t
         let inode: ino_t
@@ -360,10 +355,10 @@ enum PrivilegedInputDaemon {
         let executablePath = Bundle.main.executablePath ?? CommandLine.arguments.first ?? ""
         let startupIdentity = BinaryIdentity.capture(atPath: executablePath)
         _ = trustedPeerRequirement
-        let dir = PrivilegedDaemonService.socketDirectory
+        let dir = UnlockHelper.socketDirectory
         mkdir(dir, 0o755)
         chmod(dir, 0o755)
-        let path = PrivilegedDaemonService.socketPath
+        let path = UnlockHelper.socketPath
         unlink(path)
 
         let serverFD = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
@@ -604,6 +599,11 @@ enum PrivilegedInputDaemon {
                 }
                 guard !line.isEmpty,
                       let obj = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else {
+                    continue
+                }
+                if (obj["action"] as? String) == "hello" {
+                    var answer = accepted
+                    _ = Darwin.send(fd, &answer, 1, 0)
                     continue
                 }
                 if (obj["action"] as? String) == "release",
