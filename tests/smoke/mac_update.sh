@@ -4,7 +4,6 @@
 set -euo pipefail
 work="$RUNNER_TEMP/update"
 app="$HOME/Applications/RemoteApp.app"
-api=http://127.0.0.1:17591
 mkdir -p "$work/files" "$HOME/Applications"
 HOME="$work" NO_BROWSER=1 PATH=/usr/bin:/bin ./scripts/create-signing-key.sh
 key="$work/Documents/RemoteApp-signing-key.txt"
@@ -33,27 +32,30 @@ for service in kTCCServiceScreenCapture kTCCServiceAccessibility; do
     sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, flags, csreq) VALUES ('$service', 'com.mjgroup.remoteapp', 0, 2, 4, 1, 0, X'$(xxd -p "$work/csreq" | tr -d '\n')');"
 done
 
-status() { curl -s -m 5 "$api/api/status" | python3 -c 'import json,sys; s=json.load(sys.stdin); print(s["update"]["current"], s["screenRecording"], s["accessibility"])' 2>/dev/null || true; }
+cli="$app/Contents/MacOS/RemoteApp"
+status() { "$cli" status 2>&1 || true; }
 wait_for() {
     for _ in $(seq 60); do
         now=$(status)
-        if [[ "$now" == "$1"* ]]; then echo "status: $now"; return; fi
+        if grep -Eq "^Version: +$1( |\$)" <<<"$now"; then echo "$now"; break; fi
         sleep 1
     done
-    echo "Expected $1, got '$now'"; exit 1
+    # The status names each permission that macOS does not grant.
+    if ! grep -Eq "^Version: +$1( |\$)" <<<"$now" || grep -Eiq "screen recording|accessibility" <<<"$now"; then
+        echo "Expected $1 with both permissions, got: $now"; exit 1
+    fi
 }
 open --env REMOTEAPP_UPDATE_URL=http://127.0.0.1:8899/latest.json "$app"
-wait_for "0.0.1 True True"
+wait_for 0.0.1
 
 # A changed manifest must be refused.
 cp "$work/files/latest.json" "$work/good.json"
 sed -i '' 's/0\.0\.2/0.0.3/g' "$work/files/latest.json"
-answer=$(curl -s -X POST "$api/api/update/check"); echo "$answer"
+answer=$("$cli" update 2>&1 || true); echo "$answer"
 grep -q 'not signed by RemoteApp' <<<"$answer"
 cp "$work/good.json" "$work/files/latest.json"
 
-curl -s -X POST "$api/api/update/check"; echo
-curl -s -X POST "$api/api/update/install"; echo
-wait_for "0.0.2 True True"
+"$cli" update
+wait_for 0.0.2
 codesign --verify --deep --strict "$app"
 echo "PASS: updated from 0.0.1 to 0.0.2 and kept both permissions"
