@@ -42,6 +42,31 @@ extension HostController {
                 return .error("The application did not open a window.", status: 504, code: "launch-timeout")
             }
             return try .json(["windowId": "win:\(window)"])
+        case ("POST", "/api/apps/close"):
+            guard let id = try JSONObject.optString(JSONObject.decode(req.body), "id"),
+                  let windowID = AppWindows.parseID(id),
+                  let window = AppWindows.onScreen().first(where: { $0.id == windowID }) else {
+                throw PlatformError("Window not found.", status: 404)
+            }
+            return try .json(["closed": try await InstalledApps.quit(pid: window.pid)])
+        case ("POST", "/api/apps/place"):
+            let body = try JSONObject.decode(req.body)
+            guard let id = try JSONObject.optString(body, "id"), let windowID = AppWindows.parseID(id),
+                  let window = AppWindows.onScreen().first(where: { $0.id == windowID }) else {
+                throw PlatformError("Window not found.", status: 404)
+            }
+            guard let name = try JSONObject.optString(body, "displayId"), let display = displays.resolve(name) else {
+                throw PlatformError("Display not found.", status: 404)
+            }
+            var area = AppWindows.usableArea(of: display)
+            if let width = try JSONObject.optInt(body, "width"), let height = try JSONObject.optInt(body, "height"), width > 0, height > 0 {
+                area.size = CGSize(width: min(area.width, CGFloat(width)), height: min(area.height, CGFloat(height)))
+            }
+            let target = area
+            guard await Task.detached(operation: { AppWindows.place(window, in: target) }).value else {
+                throw PlatformError("This window cannot be moved.", status: 409)
+            }
+            return try .json(["ok": true])
         default:
             throw PlatformError("Unknown endpoint.", status: 404)
         }

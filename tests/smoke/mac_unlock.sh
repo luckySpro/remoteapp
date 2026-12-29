@@ -34,7 +34,12 @@ ditto "$work/0.0.2/RemoteApp.app" "$app"
 sudo launchctl print system/com.mjgroup.remoteapp.unlock | grep -E "state|pid|last exit|LWCR" || true
 
 npm install --prefix "$RUNNER_TEMP/smoke" --no-save playwright@1.56.1 > /dev/null
-NODE_PATH="$RUNNER_TEMP/smoke/node_modules" node tests/smoke/mac_unlock.cjs "$app" || {
+export NODE_PATH="$RUNNER_TEMP/smoke/node_modules"
+fit=0
+node tests/smoke/mac_fit.cjs "$app" || fit=$?
+sleep 3
+node tests/smoke/mac_unlock.cjs "$app" || {
     sudo log show --last 5m --style compact --predicate 'eventMessage CONTAINS[c] "remoteapp" AND (process == "tccd" OR process == "RemoteApp" OR process == "launchd")' | tail -40
     exit 1
 }
+exit $fit

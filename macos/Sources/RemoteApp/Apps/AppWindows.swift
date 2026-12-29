@@ -109,17 +109,49 @@ enum AppWindows {
     static func focus(_ window: AppWindow) {
         let app = AXUIElementCreateApplication(window.pid)
         AXUIElementSetMessagingTimeout(app, 0.4)
-        var value: CFTypeRef?
-        if AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
-           let elements = value as? [AXUIElement],
-           let match = elements.first(where: { frame(of: $0) == window.bounds && ($0.title == window.title || window.title.isEmpty) })
-            ?? elements.first(where: { frame(of: $0) == window.bounds }) {
+        if let match = element(of: window, in: app) {
             AXUIElementSetAttributeValue(match, kAXMainAttribute as CFString, kCFBooleanTrue)
             AXUIElementPerformAction(match, kAXRaiseAction as CFString)
         }
         // Background apps may not activate others through AppKit since macOS 14, so ask Accessibility too.
         AXUIElementSetAttributeValue(app, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
         NSRunningApplication(processIdentifier: window.pid)?.activate(options: [])
+    }
+
+    private static func element(of window: AppWindow, in app: AXUIElement) -> AXUIElement? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
+              let elements = value as? [AXUIElement] else { return nil }
+        return elements.first(where: { frame(of: $0) == window.bounds && ($0.title == window.title || window.title.isEmpty) })
+            ?? elements.first(where: { frame(of: $0) == window.bounds })
+    }
+
+    /// Move a window into an area, in global coordinates. The application decides how closely it follows the size.
+    static func place(_ window: AppWindow, in area: CGRect) -> Bool {
+        let app = AXUIElementCreateApplication(window.pid)
+        AXUIElementSetMessagingTimeout(app, 0.4)
+        guard let match = element(of: window, in: app) else { return false }
+        func set(_ attribute: String, _ type: AXValueType, _ value: UnsafeRawPointer) -> Bool {
+            guard let value = AXValueCreate(type, value) else { return false }
+            return AXUIElementSetAttributeValue(match, attribute as CFString, value) == .success
+        }
+        var origin = area.origin, size = area.size
+        guard set(kAXPositionAttribute, .cgPoint, &origin) else { return false }
+        // The size is limited by the display the window is on, so it is set after the move, and the place once more.
+        _ = set(kAXSizeAttribute, .cgSize, &size)
+        _ = set(kAXPositionAttribute, .cgPoint, &origin)
+        return true
+    }
+
+    /// The part of a display below its menu bar and beside its Dock, in global coordinates.
+    @MainActor
+    static func usableArea(of display: CGDirectDisplayID) -> CGRect {
+        let key = NSDeviceDescriptionKey("NSScreenNumber")
+        guard let screen = NSScreen.screens.first(where: { ($0.deviceDescription[key] as? NSNumber)?.uint32Value == display }) else {
+            return CGDisplayBounds(display)
+        }
+        let visible = screen.visibleFrame
+        return CGRect(x: visible.minX, y: CGDisplayBounds(CGMainDisplayID()).height - visible.maxY, width: visible.width, height: visible.height)
     }
 
     private static func frame(of element: AXUIElement) -> CGRect? {
@@ -215,6 +247,19 @@ enum InstalledApps {
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
         icon.draw(in: NSRect(x: 0, y: 0, width: 96, height: 96))
         return bitmap.representation(using: .png, properties: [:])
+    }
+
+    /// Quits as the application's own menu would. False when it is still open, for example to ask about unsaved work.
+    static func quit(pid: pid_t) async throws -> Bool {
+        guard pid != getpid(), let app = NSRunningApplication(processIdentifier: pid), app.activationPolicy == .regular,
+              app.bundleIdentifier != "com.apple.finder", app.terminate() else {
+            throw PlatformError("This application cannot be closed from here.", status: 403)
+        }
+        for _ in 0..<30 {
+            if app.isTerminated { return true }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        return app.isTerminated
     }
 
     /// Opens the application and waits for one of its windows. Nil when none appears in time.

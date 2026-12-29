@@ -7,7 +7,9 @@ on:
     paths:
       - 'macos/Sources/RemoteApp/Platform/UnlockHelper.swift'
       - 'macos/Sources/RemoteApp/Platform/PrivilegedInputDaemon.swift'
+      - 'macos/Sources/RemoteApp/Apps/**'
       - 'tests/smoke/mac_unlock.*'
+      - 'tests/smoke/mac_fit.cjs'
       - '.github/workflows/mac-unlock-test.yml'
   workflow_dispatch:
 

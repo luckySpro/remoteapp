@@ -28,6 +28,21 @@ const ico = (name) => {
 const osKey = (os) => String(os || '').toLowerCase();
 const osIcon = (os) => ico(OS_ICONS[osKey(os)] || 'server');
 
+const KNOWN_KEY = 'remoteapp.known';
+/** Only names and addresses of private networks: a link must not be able to add a public website to the list. */
+function readKnown(text) {
+  try {
+    const list = JSON.parse(text || '[]');
+    return (Array.isArray(list) ? list : []).slice(0, 64).flatMap((item) => {
+      const origin = parseDeviceAddress(item?.url);
+      const name = String(item?.name || '').slice(0, 80);
+      return origin && name && isPrivateHost(new URL(origin).hostname) ? [{ name, os: String(item.os || ''), url: origin }] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+
 /** Skin and night skin. Every computer serves its own page, so links between them carry the choice along. */
 function readSkin() {
   const parse = (text) => {
@@ -36,7 +51,11 @@ function readSkin() {
   };
   let choice = parse(readStorage('localStorage', SKIN_KEY));
   if (location.hash.startsWith('#skin=')) {
-    choice = parse(location.hash.slice(6)) || choice;
+    const params = new URLSearchParams(location.hash.slice(1));
+    choice = parse(params.get('skin')) || choice;
+    // The computer that opened this page names the others it knows; this one may not be able to find them.
+    const known = readKnown(params.get('devices'));
+    if (known.length) writeStorage('localStorage', KNOWN_KEY, JSON.stringify(known));
     if (choice) writeStorage('localStorage', SKIN_KEY, choice.skin + ',' + choice.night);
     history.replaceState(history.state, '', location.pathname + location.search);
   }
@@ -118,7 +137,16 @@ export function parseDeviceAddress(raw) {
   }
 }
 
-export function installLauncher({ openView, goHome, reload, getStats, setDataSaver, getDataSaver, revealTools, showKeyboard }) {
+/** Tailscale names and addresses, and addresses of local networks. */
+export function isPrivateHost(host) {
+  if (/\.(ts\.net|local|lan)$|^[^.:[\]]+$/i.test(host)) return true;
+  if (/^\[f[cd]|^\[fe[89ab]/i.test(host)) return true;
+  const ip = host.match(/^(\d+)\.(\d+)\.\d+\.\d+$/)?.slice(1).map(Number);
+  return Boolean(ip) && (ip[0] === 10 || ip[0] === 127 || (ip[0] === 192 && ip[1] === 168) || (ip[0] === 169 && ip[1] === 254)
+    || (ip[0] === 172 && ip[1] >= 16 && ip[1] < 32) || (ip[0] === 100 && ip[1] >= 64 && ip[1] < 128));
+}
+
+export function installLauncher({ fitScreen, unfitScreen, isFitted, onFullScreen, openView, goHome, reload, getStats, setDataSaver, getDataSaver, revealTools, showKeyboard }) {
   const root = $('ra');
   const video = $('screen');
   const poster = $('raPoster');
@@ -154,7 +182,11 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
     return node;
   }
   const hostName = () => status?.name || location.hostname;
-  const visit = (origin) => location.assign(origin + '/#skin=' + look.skin + ',' + look.night);
+  const visit = (origin) => {
+    const here = { name: hostName(), os: status?.platform || '', url: location.origin };
+    const devices = [here, ...otherDevices()].map(({ name, os, url }) => ({ name, os, url }));
+    location.assign(origin + '/#' + new URLSearchParams({ skin: look.skin + ',' + look.night, devices: JSON.stringify(devices) }));
+  };
 
   const isHome = () => document.body.classList.contains('ra-home');
   const savedDevices = () => {
@@ -165,6 +197,31 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
       return [];
     }
   };
+
+  /** Computers this one found, then those named by the page before, once each. */
+  const reachable = new Map();
+  function otherDevices() {
+    const byOrigin = new Map();
+    for (const item of [...peers, ...readKnown(readStorage('localStorage', KNOWN_KEY))]) {
+      const origin = parseDeviceAddress(item.url);
+      if (!origin || origin === location.origin || byOrigin.has(origin)) continue;
+      byOrigin.set(origin, 'available' in item ? item : { ...item, available: reachable.get(origin) !== false, latencyMs: null });
+    }
+    return [...byOrigin.values(), ...peers.filter((item) => !parseDeviceAddress(item.url))];
+  }
+
+  /** This computer cannot vouch for the ones it did not find itself, so the viewer asks them. */
+  function probeKnown() {
+    for (const item of readKnown(readStorage('localStorage', KNOWN_KEY))) {
+      if (item.url === location.origin || peers.some((found) => parseDeviceAddress(found.url) === item.url)) continue;
+      fetch(item.url + '/icon.svg', { mode: 'no-cors', cache: 'no-store', signal: AbortSignal.timeout(4000) })
+        .then(() => true, () => false).then((answer) => {
+          if (reachable.get(item.url) === answer) return;
+          reachable.set(item.url, answer);
+          renderDevices();
+        });
+    }
+  }
 
   function toast(text) {
     const node = $('raToast');
@@ -194,8 +251,9 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
         render();
       }));
     }
-    for (const item of peers) {
-      nodes.push(device(item.name, item.available ? delay(item.latencyMs) : tr('offline'), item.os, item.available, peer === item, () => {
+    const others = otherDevices();
+    for (const item of others) {
+      nodes.push(device(item.name, item.available ? delay(item.latencyMs) : tr('offline'), item.os, item.available, Boolean(peer) && peer.url === item.url && peer.name === item.name, () => {
         const target = parseDeviceAddress(item.url);
         if (item.available && target) visit(target);
         else {
@@ -205,7 +263,7 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
       }));
     }
     for (const origin of savedDevices()) {
-      if (origin === location.origin || peers.some((item) => parseDeviceAddress(item.url) === origin)) continue;
+      if (origin === location.origin || others.some((item) => parseDeviceAddress(item.url) === origin)) continue;
       nodes.push(device(new URL(origin).host, tr('lan'), '', true, false, () => visit(origin)));
     }
     $('raDevices').replaceChildren(...nodes);
@@ -267,7 +325,16 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
     cap.append(item.windowId ? appIcon(item.appId, item.app) : badge(osIcon(status?.platform)), el('b', '', item.title), el('small', '', item.windowId ? item.app : tr('remoteDesktop')));
     node.append(preview(item), cap);
     wire(node, item.key, () => open(item, node.querySelector('.shot img:not(.big)')));
-    return node;
+    if (!canQuit(item)) return node;
+    const box = el('div', 'winbox');
+    const quit = el('button', 'quit');
+    quit.type = 'button';
+    quit.append(ico('power'));
+    quit.title = tr('quit', { name: item.app });
+    quit.setAttribute('aria-label', quit.title);
+    quit.onclick = () => askQuit(item);
+    box.append(node, quit);
+    return box;
   }
 
   const desktopItem = () => ({
@@ -651,6 +718,13 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
       node.onkeydown = (event) => event.key === 'Enter' && event.target === node && node.onclick();
       return node;
     }));
+    $('raQuit').hidden = !canQuit(active);
+    if (active?.windowId) $('raQuit').title = tr('quit', { name: active.app });
+    $('raQuit').setAttribute('aria-label', $('raQuit').title);
+    const fits = !active?.windowId || osKey(status?.platform) === 'macos';
+    $('raFit').lastChild.textContent = tr(isFitted() ? 'unfit' : 'fit');
+    $('raFit').title = tr(isFitted() ? 'unfitSub' : 'fitSub');
+    $('raFit').hidden = !active || !fits || status?.virtualDisplays === false || matchMedia('(pointer: coarse)').matches;
     $('raTabs').querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
@@ -780,6 +854,40 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
     if (!dialog.open) dialog.showModal();
   }
 
+  /* ---------- close a program on the remote computer ---------- */
+  /** Finder always runs on a Mac. */
+  const canQuit = (item) => Boolean(item?.windowId) && item.appId !== 'app:com.apple.finder';
+
+  function askQuit(item) {
+    const name = item.app || item.title;
+    // On a Mac programs outlive their windows, so the whole program quits; elsewhere its window closes.
+    const count = osKey(status?.platform) === 'macos' ? list.windows.filter((win) => win.appId === item.appId).length : 1;
+    const go = actions([tr('cancel'), false, () => dialog.close()], [tr('quitOk'), true, () => {
+      dialog.close();
+      quitApp(item, name);
+    }]);
+    dialog.replaceChildren(el('h2', '', tr('quitAsk', { name })), el('p', '', tr(count > 1 ? 'quitMany' : 'quitSub', { n: count })), go);
+    dialog.showModal();
+    go.lastChild.focus();
+  }
+
+  async function quitApp(item, name) {
+    try {
+      const { closed } = await api('/api/apps/close', 'POST', { id: item.windowId });
+      if (!closed) {
+        toast(tr('quitWaits', { name }));
+        if (isHome()) open(item);
+        return;
+      }
+      const gone = tabs.filter((tab) => tab.windowId === item.windowId);
+      for (const tab of gone) closeTab(tab);
+      toast(tr('closed', { name }));
+      refreshList(true);
+    } catch {
+      toast(tr('quitFail', { name }));
+    }
+  }
+
   /* ---------- wiring ---------- */
   function labels() {
     $('raAdd').replaceChildren(ico('plus'), el('span', '', tr('add')));
@@ -790,16 +898,17 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
     $('raQ').placeholder = tr('search');
     $('raQ').setAttribute('aria-label', tr('search'));
     $('raSide').setAttribute('aria-label', tr('devices'));
-    for (const [id, key] of [['raBack', 'back'], ['raKeys', 'keys'], ['raTools', 'tools'], ['raFull', 'full']]) {
+    $('raFit').replaceChildren(ico('fit'), el('span', '', tr('fit')));
+    $('raFit').title = tr('fitSub');
+    for (const [id, key] of [['raBack', 'back'], ['raKeys', 'keys'], ['raTools', 'tools'], ['raFull', full() ? 'unfull' : 'full']]) {
       $(id).title = tr(key);
       $(id).setAttribute('aria-label', tr(key));
     }
   }
-  for (const [id, name] of [['raBack', 'back'], ['raKeys', 'keyboard'], ['raTools', 'tools'], ['raFull', 'full']]) $(id).append(ico(name));
+  for (const [id, name] of [['raBack', 'back'], ['raKeys', 'keyboard'], ['raTools', 'tools'], ['raFull', 'full'], ['raQuit', 'power']]) $(id).append(ico(name));
   $('raSearch').prepend(ico('search'));
   $('raKeys').hidden = !matchMedia('(pointer: coarse)').matches;
   $('raKeys').onclick = showKeyboard;
-  labels();
   onLanguageChange(() => {
     labels();
     render();
@@ -809,12 +918,40 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
   $('raSet').onclick = settings;
   $('raBack').onclick = leave;
   $('raTools').onclick = revealTools;
+  $('raQuit').onclick = () => active && askQuit(active);
+  $('raFit').onclick = async () => {
+    const undo = isFitted();
+    $('raFit').disabled = true;
+    toast(tr(undo ? 'unfitting' : 'fitting'));
+    try {
+      await (undo ? unfitScreen() : fitScreen());
+    } catch (error) {
+      toast(error.message || tr('fitFail'));
+    } finally {
+      $('raFit').disabled = false;
+      renderTabs();
+    }
+  };
   $('raFull').onclick = () => {
     const done = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
     done?.catch?.(() => {});
     $('stage').focus({ preventScroll: true });
   };
-  $('raFull').hidden = !document.fullscreenEnabled;
+  /** Also true for the green button of a Mac window, which the page cannot leave by itself. */
+  const systemFull = matchMedia('(display-mode: fullscreen)');
+  function full() {
+    return Boolean(document.fullscreenElement) || systemFull.matches;
+  }
+  const syncFull = () => {
+    document.body.classList.toggle('ra-full', full());
+    $('raFull').hidden = !document.fullscreenEnabled || (full() && !document.fullscreenElement);
+    $('raFull').replaceChildren(ico(full() ? 'unfull' : 'full'));
+    labels();
+    if (!isHome() && full()) onFullScreen();
+  };
+  document.addEventListener('fullscreenchange', syncFull);
+  systemFull.addEventListener?.('change', syncFull);
+  syncFull();
   $('raQ').oninput = render;
 
   // Keys typed in the launcher must never reach the remote computer.
@@ -846,6 +983,7 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
   return {
     isHome,
     toast,
+    refreshBar: renderTabs,
     /** Host answered: show its windows. */
     setStatus(next) {
       status = next;
@@ -857,6 +995,7 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
         peers = Array.isArray(found) ? found.filter((item) => item?.name) : [];
         renderDevices();
         preconnectPeers();
+        probeKnown();
       }).catch(() => {});
     },
     pair() {

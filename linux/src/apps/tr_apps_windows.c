@@ -164,19 +164,23 @@ bool tr_apps_find_window(const char *id, tr_app_window_t *out) {
     return found;
 }
 
-int tr_apps_focus_window(const char *id) {
+static int window_command(const char *id, const char *sway, const char *hypr) {
     if (!tr_apps_is_window_id(id)) return -1;
     char target[96];
     size_t len;
     char *out;
     if (on_sway()) {
-        snprintf(target, sizeof(target), "[con_id=%llu] focus", strtoull(id + 4, NULL, 16));
+        snprintf(target, sizeof(target), "[con_id=%llu] %s", strtoull(id + 4, NULL, 16), sway);
         out = ipc((const char *const[]){ "swaymsg", target, NULL }, &len);
     } else {
         snprintf(target, sizeof(target), "address:0x%s", id + 4);
-        out = ipc((const char *const[]){ "hyprctl", "dispatch", "focuswindow", target, NULL }, &len);
+        out = ipc((const char *const[]){ "hyprctl", "dispatch", hypr, target, NULL }, &len);
     }
     int rc = out ? 0 : -1;
     free(out);
     return rc;
 }
+
+int tr_apps_focus_window(const char *id) { return window_command(id, "focus", "focuswindow"); }
+
+int tr_apps_close_window(const char *id) { return window_command(id, "kill", "closewindow"); }

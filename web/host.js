@@ -380,7 +380,10 @@ const ACT = {
   open,
   peer: (id) => {
     const peer = peers.find((item) => item.id === id);
-    const url = String(peer?.url).replace(/\/$/, '') + '/#skin=' + skin + ',' + night;
+    const url = String(peer?.url).replace(/\/$/, '') + '/#' + new URLSearchParams({
+      skin: skin + ',' + night,
+      devices: JSON.stringify(peers.filter((item) => item.url).map((item) => ({ name: item.name, os: item.os || '', url: item.url }))),
+    });
     if (!native('peer', { id, name: peer.name, url })) window.open(url, '_blank', 'noopener');
   },
   wake: (id) => during(id, async () => {

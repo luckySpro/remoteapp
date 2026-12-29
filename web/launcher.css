@@ -54,6 +54,9 @@
 .ra .shot img.big{width:60px;height:60px;object-fit:contain}
 .ra .shot>i{width:52px;height:52px}
 .ra .shot>i svg{stroke-width:1.2}
+.ra .winbox{position:relative;display:grid}
+.ra .quit{position:absolute;top:13px;right:13px;display:grid;place-items:center;width:32px;height:32px;border-radius:min(var(--r-btn),16px);background:var(--solid);color:var(--text2);box-shadow:0 0 0 1px var(--rule),0 2px 8px #0003}
+.ra .quit i{width:16px;height:16px}
 .ra .cap{display:grid;grid-template-columns:30px minmax(0,1fr);column-gap:10px;align-items:center;padding:10px 6px 5px}
 .ra .cap>:is(img,.hi,.tile){grid-row:span 2;width:30px;height:30px}
 .ra .cap .hi i{width:16px;height:16px}
@@ -95,6 +98,8 @@
 /* Remote window */
 .ra #raBar{position:fixed;inset:0 0 auto 0;z-index:40;height:52px;display:flex;align-items:center;gap:10px;padding:0 10px;background:var(--bar);border-bottom:1px solid var(--rule)}
 .ra .ib{display:grid;place-items:center;width:36px;height:36px;border-radius:min(var(--r-btn),17px);color:var(--text2);flex:none}
+.ra .ib.wide{display:flex;gap:7px;width:auto;padding:0 12px;font-size:13px;font-weight:600;white-space:nowrap}
+.ra .ib:disabled{opacity:.5}
 .ra .group{display:flex;gap:2px;flex:none}
 .ra #raTabs{display:flex;gap:4px;flex:1;overflow-x:auto;scrollbar-width:none;padding:2px}
 .ra .tab{display:flex;align-items:center;gap:8px;flex:0 1 220px;height:36px;padding:0 2px 0 10px;border-radius:min(var(--r-btn),14px);color:var(--text2);font-size:13px;cursor:pointer}
@@ -120,7 +125,7 @@ body.ra-wait:has(#connection.failed) .ra #raLoad{display:none}
 .ra #raToast.show{opacity:1;translate:-50% 0}
 
 /* Dialogs */
-.ra dialog{width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;padding:22px;border:0;border-radius:var(--r-win);background:var(--solid);color:var(--text);box-shadow:0 0 0 1px var(--win-line),var(--win-shadow)}
+.ra dialog{inset:0;margin:auto;height:fit-content;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;padding:22px;border:0;border-radius:var(--r-win);background:var(--solid);color:var(--text);box-shadow:0 0 0 1px var(--win-line),var(--win-shadow)}
 .ra dialog::backdrop{background:#0f172a5c}
 .ra dialog>h2{font-size:18px;margin-bottom:14px}
 .ra dialog>p{color:var(--text2);margin-bottom:12px}
@@ -143,6 +148,9 @@ body.ra-wait:has(#connection.failed) .ra #raLoad{display:none}
 .ra .skins button[aria-pressed=true]{background:var(--soft);color:var(--on-soft);font-weight:600}
 @media(hover:hover){
 .ra .nav:hover,.ra .ib:hover,.ra .app:not([aria-selected=true]):hover{background:var(--soft);color:var(--on-soft)}
+.ra .winbox .quit{opacity:0;transition:opacity .12s}
+.ra .winbox:hover .quit,.ra .winbox .quit:focus-visible{opacity:1}
+.ra .quit:hover{background:var(--bad);color:#fff}
 .ra .win:not([aria-selected=true]):hover{border-color:var(--field-line)}
 .ra .dev:not([aria-current=true]):hover{background:var(--soft-card)}
 }
@@ -155,6 +163,17 @@ body.ra-open #stage,#raPoster{background:var(--inset)}
 body.ra-home #viewer{visibility:hidden}
 body.ra-wait #connection:not(.failed){display:none}
 body.ra-open #revealBar{display:none}
+/* Full screen: only the picture, with one small handle that brings back the bar and the tools */
+body.ra-full.ra-open::before{background:#000}
+body.ra-full.ra-open #viewer{inset:0;border-radius:0}
+body.ra-full.ra-open #stage,body.ra-full #raPoster{background:#000}
+body.ra-full.ra-open #revealBar{display:block}
+body.ra-full.ra-open #toolbar{top:max(70px,calc(env(safe-area-inset-top) + 66px))}
+body.ra-full #toolbar :is(#full,.divider:has(+#full)){display:none}
+body.ra-full .ra #raLock{inset:0}
+body.ra-full .ra #raTools{display:none}
+body.ra-full .ra #raBar{top:max(10px,env(safe-area-inset-top));left:50%;right:auto;width:max-content;min-width:min(520px,calc(100vw - 20px));max-width:calc(100vw - 20px);translate:-50% 0;padding:0 8px;border:0;border-radius:min(var(--r-card),18px);background:var(--solid);box-shadow:0 0 0 1px var(--rule),0 10px 34px #0005;transition:translate .2s,opacity .2s}
+body.ra-full:has(#toolbar.collapsed) .ra #raBar{translate:-50% -80px;opacity:0;pointer-events:none}
 #raPoster{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;z-index:1}
 #raPoster[hidden]{display:none}
 #connection .connectionCard{border:1px solid var(--rule);border-radius:var(--r-card);padding:28px;background:var(--solid);color:var(--text);box-shadow:0 12px 32px #0003;font:14px/1.5 var(--sans)}

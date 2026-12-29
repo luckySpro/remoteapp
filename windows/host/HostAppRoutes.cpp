@@ -99,5 +99,21 @@ void registerAppRoutes(http::Server& srv, HostState& state) {
         doc.root().set("windowId", appwin::idOf(window));
         reply(res, doc);
     });
+    srv.Post("/api/apps/close", [](const Req& r, Res& res) {
+        const auto body = parseBody(r.body);
+        if (!body || !body.root().isObject()) return replyError(res, "Invalid JSON body", 400);
+        const HWND window = appwin::find(body.root().str("id"));
+        if (!window) return replyError(res, "Window not found", 404);
+        // The same request as the window's own close button; the application may still ask about unsaved work.
+        if (!PostMessageW(window, WM_SYSCOMMAND, SC_CLOSE, 0)) return replyError(res, "The window could not be closed", 403);
+        bool open = true;
+        for (int i = 0; i < 30 && open; ++i) {
+            Sleep(100);
+            open = IsWindow(window) && IsWindowVisible(window);
+        }
+        auto doc = MutJsonDoc::object();
+        doc.root().set("closed", !open);
+        reply(res, doc);
+    });
 }
 } // namespace tv::host_detail

@@ -86,6 +86,7 @@ function startViewer() {
     display = next;
     syncCursorBaked();
     displaySwitcher?.refresh();
+    launcher?.refreshBar();
   };
   const getPrefs = () => prefs;
   let swapCtrlCmd = readStorage('localStorage', 'remoteapp.swapCtrlCmd') === '1';
@@ -258,7 +259,7 @@ function startViewer() {
   syncFullscreenButton();
   $('full').onclick = async () => {
     if (document.fullscreenElement) await document.exitFullscreen();
-    else if (!isMacStandalone() && !isOsFullscreen()) await $('viewer').requestFullscreen();
+    else if (!isMacStandalone() && !isOsFullscreen()) await document.documentElement.requestFullscreen(); // the tab bar is outside the viewer
     stage.focus({ preventScroll: true });
   };
 
@@ -567,6 +568,52 @@ function startViewer() {
     }
   }
 
+  /**
+   * A virtual display on the host with the resolution and sharpness of this screen. A desktop view moves to it;
+   * a single window is placed on it, which is what makes small text sharp when the real display is not.
+   */
+  async function fitScreen() {
+    const wanted = view;
+    host = await api('/api/status');
+    const target = viewerMatchTarget(host.platform, { virtual: true });
+    let next = host.displays.find((item) => item.isVirtual);
+    if (!wanted) {
+      next ??= await api('/api/displays', 'POST', target);
+      await selectDisplay(next, false);
+    } else {
+      if (next) await api('/api/displays/' + encodeURIComponent(next.id) + '/mode', 'POST', target);
+      else next = await api('/api/displays', 'POST', target);
+      const room = stage.getBoundingClientRect();
+      await api('/api/apps/place', 'POST', { id: wanted.id, displayId: next.id, width: Math.round(room.width), height: Math.round(room.height) });
+    }
+    await settle(wanted);
+  }
+
+  /** Back to the real display. Without the virtual one the system returns its windows by itself. */
+  async function unfitScreen() {
+    const wanted = view;
+    host = await api('/api/status');
+    const main = host.displays.find((item) => !item.isVirtual);
+    const virtual = host.displays.find((item) => item.isVirtual);
+    if (!main || !virtual) return;
+    if (wanted) await api('/api/apps/place', 'POST', { id: wanted.id, displayId: main.id });
+    else await selectDisplay(main, false);
+    await settle(wanted);
+    await api('/api/displays/' + encodeURIComponent(virtual.id), 'DELETE');
+    await settle(wanted);
+  }
+
+  async function settle(wanted) {
+    host = await api('/api/status');
+    if (view !== wanted) return;
+    if (wanted) await showView();
+    else {
+      const fresh = host.displays.find((item) => item.id === display?.id);
+      if (fresh) setDisplay(fresh);
+    }
+    displaySwitcher?.refresh();
+  }
+
   let desktopRelease = null;
   function openView(item, release) {
     view = item.windowId ? { id: item.windowId, release } : null;
@@ -626,7 +673,11 @@ function startViewer() {
     onHostText: (text) => {
       if (text.startsWith('window-rect:')) {
         const rect = JSON.parse(text.slice(12));
-        if (view?.id === rect.id) windowMap.set(rect);
+        if (view?.id === rect.id) {
+          windowMap.set(rect);
+          const actual = host.displays.find((item) => item.id === rect.displayId);
+          if (actual && actual !== display) setDisplay(actual);
+        }
         return true;
       }
       if (text === 'screen-locked' || text === 'screen-unlocked') {
@@ -697,6 +748,16 @@ function startViewer() {
   };
   toolbar.onpointerenter = () => clearTimeout(hideTimer);
   toolbar.onpointerleave = () => scheduleHide();
+  // In full screen the tab bar comes and goes together with the tools, from the handle at the top.
+  let hoverTimer;
+  $('revealBar').onpointerenter = (event) => {
+    if (event.pointerType !== 'mouse' || event.buttons) return;
+    clearTimeout(hoverTimer);
+    hoverTimer = setTimeout(reveal, 140);
+  };
+  $('revealBar').onpointerleave = () => clearTimeout(hoverTimer);
+  $('raBar').onpointerenter = () => clearTimeout(hideTimer);
+  $('raBar').onpointerleave = () => scheduleHide(900);
   toolbar.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !panel.open) {
       e.preventDefault();
@@ -724,6 +785,14 @@ function startViewer() {
     revealTools: () => {
       if (toolbar.classList.contains('collapsed')) reveal(6000);
       else collapse();
+    },
+    fitScreen,
+    unfitScreen,
+    isFitted: () => Boolean(display?.isVirtual),
+    onFullScreen: () => {
+      reveal(3000);
+      // The room for the picture is only known now, so a virtual display is matched again.
+      if (display?.isVirtual) setTimeout(() => fitScreen().catch(() => {}), 500);
     },
     showKeyboard: () => $('dockKeyboard').click(),
     getStats: async () => {

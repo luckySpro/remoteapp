@@ -32,6 +32,8 @@ bool tr_apps_is_window_id(const char *id);
 int tr_apps_list_windows(tr_app_window_t *out, int max_out);
 bool tr_apps_find_window(const char *id, tr_app_window_t *out);
 int tr_apps_focus_window(const char *id);
+/* Ask a window to close, as its own close button would. */
+int tr_apps_close_window(const char *id);
 /* Launch an installed desktop entry ("app:<file>.desktop") and wait for its window. */
 int tr_apps_launch(const char *id, char *window_id, size_t cap);
 /* {"supported":..,"windows":[..],"apps":[..]} — caller frees. */

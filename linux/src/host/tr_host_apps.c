@@ -156,5 +156,25 @@ void tr_host_handle_apps(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_
         }
         return;
     }
+    if (strcmp(req->method, "POST") == 0 && strcmp(req->path, "/api/apps/close") == 0) {
+        tr_jv_t *body = tr_json_parse(req->body ? req->body : "", req->body_len);
+        char id[64];
+        snprintf(id, sizeof(id), "%s", tr_jv_str(tr_jv_get(body, "id"), ""));
+        tr_json_free(body);
+        tr_app_window_t window;
+        if (!tr_apps_find_window(id, &window) || tr_apps_close_window(id) != 0) {
+            tailhttp_send_error(conn, 404, "Window not found", NULL, false);
+            return;
+        }
+        /* It stays open when the application asks about unsaved work. */
+        bool open = true;
+        for (int i = 0; i < 15 && open; ++i) {
+            usleep(200 * 1000);
+            open = tr_apps_find_window(id, &window);
+        }
+        const char *out = open ? "{\"closed\":false}" : "{\"closed\":true}";
+        tailhttp_send_json(conn, 200, out, strlen(out), NULL);
+        return;
+    }
     tailhttp_send_error(conn, 404, "Not found", NULL, false);
 }
