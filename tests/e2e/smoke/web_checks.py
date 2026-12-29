@@ -473,17 +473,19 @@ def run_direct_touch_pan_and_drag_check(
             cdp.call("Input.dispatchTouchEvent", {"type": kind, "touchPoints": pts}, session_id=sid)
 
         base_rect = video_rect()
-        touch("touchStart", [{"x": 140, "y": 400, "id": 1}])
-        touch("touchMove", [{"x": 260, "y": 400, "id": 1}])
+        # Pinch around the middle of the picture: off-center zooming ends with a settle animation.
+        mid_y = round(base_rect["top"] + base_rect["height"] / 2)
+        touch("touchStart", [{"x": 140, "y": mid_y, "id": 1}])
+        touch("touchMove", [{"x": 260, "y": mid_y, "id": 1}])
         touch("touchEnd", [])
         unzoomed_rect = video_rect()
         if abs(unzoomed_rect["left"] - base_rect["left"]) >= 1.0 or abs(unzoomed_rect["top"] - base_rect["top"]) >= 1.0:
             raise RuntimeError(f"1x view drifted on swipe: before={base_rect!r} after={unzoomed_rect!r}")
         # Pinch-zoom canvas to >= 1.8x using real 2-finger CDP touch events
-        touch("touchStart", [{"x": 170, "y": 400, "id": 1}, {"x": 230, "y": 400, "id": 2}])
+        touch("touchStart", [{"x": 170, "y": mid_y, "id": 1}, {"x": 230, "y": mid_y, "id": 2}])
         for step in range(1, 7):
             dx = step * 15
-            touch("touchMove", [{"x": 170 - dx, "y": 400, "id": 1}, {"x": 230 + dx, "y": 400, "id": 2}])
+            touch("touchMove", [{"x": 170 - dx, "y": mid_y, "id": 1}, {"x": 230 + dx, "y": mid_y, "id": 2}])
             time.sleep(0.01)
         touch("touchEnd", [])
         zoomed_rect = video_rect()
@@ -493,9 +495,9 @@ def run_direct_touch_pan_and_drag_check(
         # 1) 1-finger swipe without holding: pans canvas, sends 0 mouse down/move/up frames
         cdp.evaluate("window.__directInputEvents = []", sid)
         pan_before = video_rect()
-        touch("touchStart", [{"x": 240, "y": 400, "id": 1}])
+        touch("touchStart", [{"x": 240, "y": mid_y, "id": 1}])
         for step in range(1, 6):
-            touch("touchMove", [{"x": 240 - step * 20, "y": 400, "id": 1}])
+            touch("touchMove", [{"x": 240 - step * 20, "y": mid_y, "id": 1}])
             time.sleep(0.01)
         touch("touchEnd", [])
         pan_after = video_rect()
@@ -511,7 +513,7 @@ def run_direct_touch_pan_and_drag_check(
         )
         # Catch-tap during fast inertia stops glide without emitting a remote click
         cdp.evaluate("window.__directInputEvents = []", sid)
-        touch("touchStart", [{"x": 200, "y": 400, "id": 1}])
+        touch("touchStart", [{"x": 200, "y": mid_y, "id": 1}])
         time.sleep(0.02)
         touch("touchEnd", [])
         braked = video_rect()
@@ -519,12 +521,12 @@ def run_direct_touch_pan_and_drag_check(
         if abs(video_rect()["left"] - braked["left"]) >= 1.5 or cdp.evaluate("window.__directInputEvents", sid):
             raise RuntimeError(f"Catch-tap did not brake inertia cleanly: braked={braked!r} after={video_rect()!r}")
         # Fast drag followed by slow release (< 140 px/s) stops immediately with zero drift
-        touch("touchStart", [{"x": 140, "y": 400, "id": 1}])
+        touch("touchStart", [{"x": 140, "y": mid_y, "id": 1}])
         for step in range(1, 5):
-            touch("touchMove", [{"x": 140 + step * 24, "y": 400, "id": 1}])
+            touch("touchMove", [{"x": 140 + step * 24, "y": mid_y, "id": 1}])
             time.sleep(0.01)
         time.sleep(0.04)
-        touch("touchMove", [{"x": 238, "y": 400, "id": 1}])
+        touch("touchMove", [{"x": 238, "y": mid_y, "id": 1}])
         touch("touchEnd", [])
         slow_end = video_rect()
         time.sleep(0.08)
@@ -533,7 +535,7 @@ def run_direct_touch_pan_and_drag_check(
 
         # 2) 1-finger quick tap (after settled): sends 1 balanced op=2 + op=3 pair
         cdp.evaluate("window.__directInputEvents = []", sid)
-        touch("touchStart", [{"x": 200, "y": 400, "id": 1}])
+        touch("touchStart", [{"x": 200, "y": mid_y, "id": 1}])
         time.sleep(0.02)
         touch("touchEnd", [])
         wait_until(
@@ -548,14 +550,14 @@ def run_direct_touch_pan_and_drag_check(
         # 3) 1-finger long-press (~430ms) + drag: emits down -> move -> up without panning
         cdp.evaluate("window.__directInputEvents = []", sid)
         drag_before = video_rect()
-        touch("touchStart", [{"x": 200, "y": 400, "id": 1}])
+        touch("touchStart", [{"x": 200, "y": mid_y, "id": 1}])
         wait_until(
             lambda: any(e["op"] == 2 for e in cdp.evaluate("window.__directInputEvents", sid)),
             "Timed out waiting for op=2 down after long-press",
             timeout=1.2,
         )
         for step in range(1, 5):
-            touch("touchMove", [{"x": 200 + step * 18, "y": 400 + step * 10, "id": 1}])
+            touch("touchMove", [{"x": 200 + step * 18, "y": mid_y + step * 10, "id": 1}])
             time.sleep(0.02)
         touch("touchEnd", [])
         wait_until(
@@ -600,14 +602,14 @@ def run_direct_touch_pan_and_drag_check(
 
         # 5) Edge auto-pan during long-press drag near right edge
         cdp.evaluate("window.__directInputEvents = []", sid)
-        cdp.call("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": 200, "y": 400, "id": 1}]}, session_id=sid)
+        cdp.call("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": 200, "y": mid_y, "id": 1}]}, session_id=sid)
         wait_until(
             lambda: any(e["op"] == 2 for e in cdp.evaluate("window.__directInputEvents", sid)),
             "Timed out waiting for op=2 before edge auto-pan check",
             timeout=1.2,
         )
         edge_x = int(stage_bounds["right"] - 12)
-        cdp.call("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": edge_x, "y": 400, "id": 1}]}, session_id=sid)
+        cdp.call("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": edge_x, "y": mid_y, "id": 1}]}, session_id=sid)
         edge_before = video_rect()
         cdp.evaluate("window.__directInputEvents = []", sid)
         time.sleep(0.32)

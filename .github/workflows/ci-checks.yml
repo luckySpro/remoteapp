@@ -287,9 +287,11 @@ jobs:
         run: swift test --package-path macos --filter HostHTTPServerTests
 
       - name: Build the app
+        if: '!cancelled()'
         run: ./macos/build.sh
 
       - name: Open one window on a real Mac session
+        if: '!cancelled()'
         run: |
           # Runner only: let the freshly built app record the screen and send input.
           for service in kTCCServiceScreenCapture kTCCServiceAccessibility kTCCServicePostEvent; do

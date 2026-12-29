@@ -65,10 +65,18 @@ let browser;
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'zh-CN' });
   const page = await context.newPage();
   page.on('pageerror', (error) => console.log('page error:', error.message));
-  await page.goto(url.href);
+  const waiting = new Map();
+  page.on('request', (request) => waiting.set(request, Date.now()));
+  for (const event of ['requestfinished', 'requestfailed']) page.on(event, (request) => waiting.delete(request));
+  await page.goto(url.href, { waitUntil: 'domcontentloaded' });
   const card = page.locator(`.win[data-key="${windowId}"]`);
-  await card.waitFor({ timeout: 20000 });
+  await card.waitFor({ timeout: 20000 }).catch(async (error) => {
+    note('unanswered', [...waiting].map(([request, at]) => [request.url().replace(token, '…'), Date.now() - at]));
+    await page.screenshot({ path: path.join(OUT, 'failure.png') });
+    throw error;
+  });
   await sleep(4000);
+  note('unanswered', [...waiting].map(([request, at]) => [request.url().replace(token, '…'), Date.now() - at]));
   await page.screenshot({ path: path.join(OUT, 'home.png') });
   await card.dblclick();
   await page.waitForFunction(() => performance.getEntriesByName('ra-live').length, null, { timeout: 30000 });
@@ -100,6 +108,17 @@ let browser;
   if (shape < 0.9 || shape > 1.1) fail('The picture does not have the shape of the window');
 })().then(() => console.log('PASS'), (error) => { console.error('FAIL', error.message); process.exitCode = 1; }).finally(async () => {
   fs.writeFileSync(path.join(OUT, 'evidence.json'), JSON.stringify(evidence, null, 2));
+  // Small copies in the log, for reviewers who cannot download the artifacts.
+  if (browser) {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    for (const name of ['home.png', 'window.png', 'failure.png']) {
+      const file = path.join(OUT, name);
+      if (!fs.existsSync(file)) continue;
+      await page.setContent(`<body style="margin:0"><img width="1280" src="data:image/png;base64,${fs.readFileSync(file).toString('base64')}">`);
+      const copy = await page.screenshot({ type: 'jpeg', quality: 60 });
+      console.log(`PICTURE ${name} ${copy.toString('base64')}`);
+    }
+  }
   await browser?.close();
   host?.kill();
   process.exit();

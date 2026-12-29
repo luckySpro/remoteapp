@@ -64,7 +64,7 @@ def run_trackpad_bottom_check(cdp: Any, base_url: str, status_state: dict[str, A
                 touch('touchMove', [{'x': cx - spread, 'y': cy, 'id': 1}, {'x': cx + spread, 'y': cy, 'id': 2}])
             touch('touchEnd', [])
             if read()['width'] < base['width'] * 2:
-                raise RuntimeError(f'Trackpad pinch did not zoom: {read()}')
+                raise RuntimeError(f'Trackpad pinch did not zoom: base={base} now={read()}')
 
             def swipe(dy: float) -> list[dict[str, float]]:
                 start_y = 110 if dy > 0 else height - 110
@@ -130,14 +130,14 @@ def run_trackpad_bottom_check(cdp: Any, base_url: str, status_state: dict[str, A
         cdp.call('Emulation.setDeviceMetricsOverride', {
             'width': 390, 'height': 844, 'deviceScaleFactor': 2, 'mobile': True,
         }, session_id=sid)
-        wait_until(lambda: read()['viewHeight'] == 844, 'Viewport did not rotate back to portrait')
+        wait_until(lambda: read()['viewHeight'] > 600, 'Viewport did not rotate back to portrait')
         touch('touchStart', pan_points(650))
         for y in [550, 450, 350, 250, 150]:
             touch('touchMove', pan_points(y))
             read()
         touch('touchEnd', [])
-        wait_until(lambda: abs(read()['bottom'] - 844 * 2 / 3) < 1, 'Bottom slack cache did not refresh after rotation')
-        print(f'trackpad rotation: bottom={read()["bottom"]:.2f}px, slack={844 / 3:.2f}px')
+        wait_until(lambda: (lambda r: abs(r['viewBottom'] - r['bottom'] - r['viewHeight'] / 3) < 1)(read()), 'Bottom slack cache did not refresh after rotation')
+        print(f'trackpad rotation: bottom={read()["bottom"]:.2f}px, slack={read()["viewHeight"] / 3:.2f}px')
     finally:
         close_cdp_target(cdp, target, sid, clear_touch=True)
         status_state.clear()

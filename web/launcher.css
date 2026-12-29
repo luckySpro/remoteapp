@@ -189,7 +189,8 @@ body.ra-wait .ra #raLoad{display:flex}
 body.ra-wait:has(#connection.failed) .ra #raLoad{display:none}
 .ra .fly{z-index:50}
 .ra #raToast{z-index:70}
-body.ra-open{background:var(--m-surface-container)}
+body.ra-open::before{content:"";position:fixed;inset:0;background:var(--m-surface-container)}
+body.ra-open #dockKeyboard{visibility:hidden}
 body.ra-open #viewer{inset:60px 12px 12px;border-radius:20px;overflow:hidden}
 body.ra-open #stage{background:var(--m-surface-container-highest)}
 body.ra-home #viewer{visibility:hidden}
@@ -197,7 +198,18 @@ body.ra-wait #connection:not(.failed){display:none}
 body.ra-open #revealBar{display:none}
 #raPoster{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;z-index:1;background:var(--m-surface-container-highest)}
 #raPoster[hidden]{display:none}
+#connection .connectionCard{border:0;border-radius:28px;padding:28px;background:var(--m-surface-container-high);color:var(--m-on-surface);box-shadow:none;font:400 16px/1.5 "Google Sans Flex","PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif}
+#connection .connectionBrand{color:var(--m-on-surface-variant)}
+#connection #connectionTitle{color:inherit;font-size:20px;font-weight:600}
+#connection .connectionCard button{height:48px;padding:0 24px;border:0;border-radius:24px;background:var(--m-secondary-container);color:var(--m-on-secondary-container);font-size:16px;font-weight:600;box-shadow:none}
+#connection .connectionCard :is(#reconnect,#dataSaverButton,#fallbackH264Button,#switchDirection){background:var(--m-primary);color:var(--m-on-primary)}
 @media(max-width:760px){
 .ra .cap .tile{width:28px;height:28px;border-radius:9px;font-size:15px}
 body.ra-open #viewer{inset:60px 6px 6px;border-radius:16px}
+}
+@media(max-height:480px){
+.ra #raBar{height:44px;padding:4px 8px}
+.ra #raBar .ib,.ra .tab{height:36px}
+.ra .tab button{height:32px}
+body.ra-open #viewer{inset:44px 0 0;border-radius:0}
 }
