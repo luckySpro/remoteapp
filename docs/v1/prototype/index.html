@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>remoteapp</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="home">
+  <nav id="side" aria-label="设备">
+    <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="4" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".45"/><rect x="9" y="9" width="10" height="8" rx="2" fill="currentColor"/></svg><b>remoteapp</b></div>
+    <div id="devices"></div>
+    <button id="addBtn" class="quiet">添加设备</button>
+    <button id="setBtn" class="self"><span id="selfName"></span><small id="selfState"></small></button>
+  </nav>
+  <main id="main">
+    <header>
+      <div><h1 id="devName"></h1><p id="devMeta"></p></div>
+      <input id="q" type="search" placeholder="搜索应用" aria-label="搜索应用" autocomplete="off">
+    </header>
+    <div id="body"></div>
+  </main>
+</div>
+<div id="session" hidden>
+  <div id="bar">
+    <button id="backBtn" class="icon" title="返回应用列表" aria-label="返回应用列表"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <div id="tabs" role="tablist"></div>
+    <div id="stat" aria-live="off"></div>
+    <button id="kbBtn" class="icon" title="屏幕键盘" aria-label="屏幕键盘"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/></svg></button>
+    <button id="popBtn" class="icon" title="放到独立窗口" aria-label="放到独立窗口"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-8 8M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg></button>
+    <button id="fullBtn" class="icon" title="全屏" aria-label="全屏"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  </div>
+  <div id="stage"><div id="frame"></div><textarea id="ime" aria-label="远程键盘输入" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea></div>
+</div>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status"></div>
+<script src="app.js"></script>
+</body>
+</html>

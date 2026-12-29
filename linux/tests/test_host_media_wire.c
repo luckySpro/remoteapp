@@ -225,6 +225,8 @@ static void write_le_f32(uint8_t *p, float v) {
     p[3] = (uint8_t)((u >> 24) & 0xffu);
 }
 
+void tr_host_window_stop(tr_session_t *s) { (void)s; }
+
 int main(void) {
     tr_host_t host = {0};
     pthread_mutex_init(&host.mu, NULL);

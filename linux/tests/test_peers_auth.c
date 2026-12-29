@@ -217,6 +217,12 @@ static void *concurrent_peers(void *arg) {
     return NULL;
 }
 
+void tr_host_handle_apps(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req) {
+    (void)host;
+    (void)conn;
+    (void)req;
+}
+
 int main(void) {
     alarm(20);
     char tmpl[] = "/tmp/tr-peers-auth-XXXXXX";

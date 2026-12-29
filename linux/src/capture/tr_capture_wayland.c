@@ -502,8 +502,17 @@ void tr_capture_start_frame(tr_capture_t *cap) {
     cap->frame_done       = false;
     cap->frame_failed     = false;
 
-    cap->active_frame = zwlr_screencopy_manager_v1_capture_output(
-        cap->screencopy_mgr, atomic_load(&cap->show_cursor) ? 1 : 0, cap->target_output);
+    int cursor = atomic_load(&cap->show_cursor) ? 1 : 0;
+    uint64_t region = atomic_load(&cap->region);
+    if ((region >> 16 & 0xffff) != 0) {
+        cap->active_frame = zwlr_screencopy_manager_v1_capture_output_region(
+            cap->screencopy_mgr, cursor, cap->target_output,
+            (int32_t)(region >> 48), (int32_t)(region >> 32 & 0xffff),
+            (int32_t)(region >> 16 & 0xffff), (int32_t)(region & 0xffff));
+    } else {
+        cap->active_frame = zwlr_screencopy_manager_v1_capture_output(
+            cap->screencopy_mgr, cursor, cap->target_output);
+    }
     if (cap->active_frame) {
         zwlr_screencopy_frame_v1_add_listener(cap->active_frame, &k_frame_listener, cap);
     }

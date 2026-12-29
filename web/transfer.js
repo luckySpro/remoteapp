@@ -96,7 +96,7 @@ async function collectDroppedItems(entries, fallbackFiles) {
   return { items, topLevelNames };
 }
 
-export function installTransfer({ stage, zoom, getCurrent, getDisplay, getHostName, restoreStageFocus }) {
+export function installTransfer({ stage, zoom, getCurrent, getDisplay, getHostName, restoreStageFocus, mapPoint = (point) => point }) {
   let toastTimer = null;
   let toastHideTimer = null;
   let stageInteractionSeq = 0;
@@ -293,7 +293,7 @@ export function installTransfer({ stage, zoom, getCurrent, getDisplay, getHostNa
     const x = (clientX - frame.left) / frame.width;
     const y = (clientY - frame.top) / frame.height;
     if (x < 0 || x > 1 || y < 0 || y > 1) return null;
-    return { x, y };
+    return mapPoint({ x, y });
   }
 
   function formatBadgeLabel(target) {

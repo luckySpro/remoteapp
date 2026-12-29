@@ -313,6 +313,17 @@ void tr_host_handle_session_routes(tr_host_t *host, tailhttp_conn_t *conn,
         const tr_jv_t *sc = tr_jv_get(body, "showCursor");
         bool has_cursor = tr_jv_is_bool(sc);
 
+        const tr_jv_t *pv = tr_jv_get(body, "paused");
+        if (tr_jv_is_bool(pv)) {
+            bool paused = tr_jv_bool(pv, false);
+            if (atomic_exchange(&s->paused, paused) && !paused) {
+                atomic_store(&s->force_idr, true);
+                pthread_mutex_lock(&s->media_mu);
+                tr_capture_request_settle(s->cap);
+                pthread_mutex_unlock(&s->media_mu);
+            }
+        }
+
         bool update_size = tr_jv_bool(tr_jv_get(body, "updateMaxSize"), false);
         const tr_jv_t *mw = tr_jv_get(body, "maxWidth");
         const tr_jv_t *mh = tr_jv_get(body, "maxHeight");
@@ -378,6 +389,18 @@ void tr_host_handle_session_routes(tr_host_t *host, tailhttp_conn_t *conn,
             tailhttp_send_error(conn, 400, "Missing displayId", NULL, false);
             return;
         }
+        char window_id[64] = "", window_display[64] = "", rect_json[160] = "{}";
+        int region[4] = {0};
+        if (strncmp(disp_id, "win:", 4) == 0) {
+            snprintf(window_id, sizeof(window_id), "%s", disp_id);
+            if (tr_host_window_open(window_id, window_display, sizeof(window_display), region,
+                                    rect_json, sizeof(rect_json)) != 0) {
+                tr_json_free(body);
+                tailhttp_send_error(conn, 404, "Window not found", "window-closed", false);
+                return;
+            }
+            disp_id = window_display;
+        }
         pthread_mutex_lock(&host->mu);
         tr_session_t *s = find_session_locked(host, sid, owner);
         if (!s) {
@@ -417,12 +440,33 @@ void tr_host_handle_session_routes(tr_host_t *host, tailhttp_conn_t *conn,
         bool has_bitrate = tr_jv_bool(tr_jv_get(body, "updateBitrate"), false) &&
                            tr_host_parse_bitrate_limit(body, &new_limit);
         const tr_jv_t *cursor = tr_jv_get(body, "showCursor");
+        /* Same output: only the crop changes, so the running capture and input stay as they are. */
+        pthread_mutex_lock(&s->media_mu);
+        bool same_output = s->cap && tr_capture_is_active(s->cap) && strcmp(s->display_id, disp_id) == 0 &&
+                           (window_id[0] || s->window_id[0] || atomic_load(&s->paused));
+        if (same_output) {
+            tr_capture_set_region(s->cap, region[0], region[1], region[2], region[3]);
+            snprintf(s->window_id, sizeof(s->window_id), "%s", window_id);
+            snprintf(s->window_rect, sizeof(s->window_rect), "%s", rect_json);
+            atomic_store(&s->paused, false);
+            atomic_store(&s->force_idr, true);
+            tr_capture_request_settle(s->cap);
+        }
+        pthread_mutex_unlock(&s->media_mu);
+        if (same_output) {
+            if (window_id[0]) tr_host_window_watch(s);
+            pthread_mutex_unlock(&host->mu);
+            tr_json_free(body);
+            tailhttp_send_json(conn, 200, rect_json, strlen(rect_json), NULL);
+            return;
+        }
         char old_display[sizeof(s->display_id)];
         memcpy(old_display, s->display_id, sizeof(old_display));
         snprintf(s->display_id, sizeof(s->display_id), "%s", disp_id);
         tr_capture_t *new_cap = tr_host_create_capture(s);
         memcpy(s->display_id, old_display, sizeof(s->display_id));
         if (new_cap) {
+            tr_capture_set_region(new_cap, region[0], region[1], region[2], region[3]);
             if (has_fps) tr_capture_set_fps(new_cap, new_fps);
             if (tr_jv_is_bool(cursor)) tr_capture_set_show_cursor(new_cap, tr_jv_bool(cursor, false));
         }
@@ -442,6 +486,9 @@ void tr_host_handle_session_routes(tr_host_t *host, tailhttp_conn_t *conn,
         if (old_cap) ++s->captures_draining;
         s->cap = new_cap;
         snprintf(s->display_id, sizeof(s->display_id), "%s", disp_id);
+        snprintf(s->window_id, sizeof(s->window_id), "%s", window_id);
+        snprintf(s->window_rect, sizeof(s->window_rect), "%s", rect_json);
+        atomic_store(&s->paused, false);
         if (has_fps) s->fps = new_fps;
         if (tr_jv_is_bool(cursor)) s->show_cursor = tr_jv_bool(cursor, false);
         if (has_bitrate) {
@@ -462,10 +509,11 @@ void tr_host_handle_session_routes(tr_host_t *host, tailhttp_conn_t *conn,
         if (has_bitrate && s->rtc) tailrtc_set_bitrate_limits(s->rtc, 300000u, new_limit);
         atomic_store(&s->force_idr, true);
         tr_capture_request_settle(new_cap);
+        if (window_id[0]) tr_host_window_watch(s);
         pthread_mutex_unlock(&host->mu);
         drain_inactive_capture(s, old_cap);
         tr_json_free(body);
-        tailhttp_send_json(conn, 200, "{}", 2, NULL);
+        tailhttp_send_json(conn, 200, rect_json, strlen(rect_json), NULL);
         return;
     }
 

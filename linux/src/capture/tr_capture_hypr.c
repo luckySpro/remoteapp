@@ -433,9 +433,26 @@ tr_capture_t *tr_capture_create(const char *display_id, int target_fps,
     atomic_init(&cap->settle_req, false);
     atomic_init(&cap->show_cursor, false);
     atomic_init(&cap->cursor_dirty, false);
+    atomic_init(&cap->region, 0);
     atomic_init(&cap->dmabuf_disabled, false);
     atomic_init(&cap->selected_render_idx, 0);
     return cap;
+}
+
+/* Packed as x:y:w:h, 16 bits each, so the capture thread reads it atomically.
+ * The cursor_dirty path drops the frame in flight and starts an undamaged one. */
+void tr_capture_set_region(tr_capture_t *cap, int x, int y, int w, int h) {
+    if (!cap) return;
+    uint64_t packed = 0;
+    if (w > 0 && h > 0 && x >= 0 && y >= 0 && (x | y | w | h) <= 0xffff)
+        packed = (uint64_t)x << 48 | (uint64_t)y << 32 | (uint64_t)w << 16 | (uint64_t)h;
+    if (atomic_exchange(&cap->region, packed) == packed) return;
+    atomic_store(&cap->cursor_dirty, true);
+    if (cap->wake_fd >= 0) {
+        uint64_t one = 1;
+        ssize_t ign = write(cap->wake_fd, &one, sizeof(one));
+        (void)ign;
+    }
 }
 
 void tr_capture_set_hdr(tr_capture_t *cap, bool hdr) {

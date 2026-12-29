@@ -63,6 +63,8 @@ static void on_capture_frame(const tr_frame_t *frame, void *userdata) {
     if (!s || !frame || frame->width == 0 || frame->height == 0) return;
     if (atomic_load(&s->tearing_down) || atomic_load(&s->startup_failed)) return;
 
+    if (atomic_load(&s->paused)) return;
+
     pthread_mutex_lock(&s->media_mu);
     if (frame->source_cap != s->cap || !s->cap || atomic_load(&s->tearing_down) ||
         (frame->hdr && !s->hdr_requested)) {
@@ -437,6 +439,7 @@ void tr_host_teardown_session_resources(tr_session_t *s) {
     atomic_store(&s->tearing_down, true);
     atomic_store(&s->connected, false);
     tr_host_focus_stop(s);
+    tr_host_window_stop(s);
     if (s->startup_started) pthread_join(s->startup_thread, NULL);
     pthread_mutex_lock(&s->media_mu);
     while (s->captures_draining > 0) pthread_cond_wait(&s->capture_idle, &s->media_mu);

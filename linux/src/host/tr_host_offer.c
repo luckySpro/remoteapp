@@ -144,6 +144,7 @@ void tr_host_handle_offer(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
     bool want_hdr = tr_jv_bool(tr_jv_get(body, "hdr"), false);
     bool want_audio = tr_jv_bool(tr_jv_get(body, "audio"), false);
     bool show_cursor = tr_jv_bool(tr_jv_get(body, "showCursor"), false);
+    bool paused = tr_jv_bool(tr_jv_get(body, "paused"), false);
     bool switch_direction = tr_jv_bool(tr_jv_get(body, "switchDirection"), false);
     char client_id[65] = {0};
     const char *raw_cid = tr_jv_str(tr_jv_get(body, "clientId"), NULL);
@@ -347,6 +348,7 @@ void tr_host_handle_offer(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
     s->max_bitrate_bps = max_bps;
     s->target_bitrate_bps = max_bps > 12000000u ? 12000000u : max_bps;
     s->show_cursor = show_cursor;
+    atomic_init(&s->paused, paused);
     s->audio_enabled = want_audio;
     s->host = host;
     s->created_ms = tr_host_now_ms();

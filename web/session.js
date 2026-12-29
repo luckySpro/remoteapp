@@ -36,6 +36,9 @@ export function initSession({
   getTransfer,
   getOverlay,
   overlay,
+  startPaused = () => false,
+  isIdle = () => false,
+  onHostText,
 }) {
   const ov = () => overlay || getOverlay?.();
   const video = $('screen');
@@ -349,6 +352,7 @@ export function initSession({
           await onDisplayConfigChanged();
           return;
         }
+        if (typeof data === 'string' && onHostText?.(data)) return;
         if (data === 'session-locked') { stopSession(); ov()?.showLocked(); return; }
         if (data === 'direction-switched' || data === 'session-replaced') directionSwitched(data === 'session-replaced' ? t('conn.lost') : t('conn.directionSwitched'));
       };
@@ -367,11 +371,11 @@ export function initSession({
         if (video.srcObject === stream && video.videoWidth > 0) markFirstFrameReady();
       };
       const scheduleFirstFrameWatchdog = () => {
-        if (firstFrameReady || session.firstFrameTimer || current !== session ||
+        if (isIdle() || firstFrameReady || session.firstFrameTimer || current !== session ||
             document.visibilityState !== 'visible' || ov()?.hostUpdating || suppressAutoReconnect) return;
         session.firstFrameTimer = setTimeout(async () => {
           session.firstFrameTimer = null;
-          if (current !== session || firstFrameReady || document.visibilityState !== 'visible' || ov()?.hostUpdating || suppressAutoReconnect) return;
+          if (isIdle() || current !== session || firstFrameReady || document.visibilityState !== 'visible' || ov()?.hostUpdating || suppressAutoReconnect) return;
           if (isStreamReady()) {
             markFirstFrameReady();
             ensureVideoPlaying();
@@ -390,7 +394,7 @@ export function initSession({
           const retryWaitMs = 2500 + startupRecoveryAttempts * 2000;
           session.firstFrameTimer = setTimeout(async () => {
             session.firstFrameTimer = null;
-            if (current !== session || firstFrameReady || document.visibilityState !== 'visible' || ov()?.hostUpdating || suppressAutoReconnect) return;
+            if (isIdle() || current !== session || firstFrameReady || document.visibilityState !== 'visible' || ov()?.hostUpdating || suppressAutoReconnect) return;
             if (isStreamReady()) {
               markFirstFrameReady();
               ensureVideoPlaying();
@@ -498,7 +502,7 @@ export function initSession({
       const presentationWatchdog = createPresentationWatchdog({
         video,
         isSessionActive: () => current === session && session.pc?.connectionState === 'connected',
-        isSuppressed: () => Boolean(ov()?.hostUpdating || suppressAutoReconnect),
+        isSuppressed: () => Boolean(isIdle() || ov()?.hostUpdating || suppressAutoReconnect),
         readDiag: () => readSessionVideoDiag(pc),
         onResumeVideo: () => session.resumeVideo?.(),
         onRequestKeyframe: () => session.sendRaw('request-keyframe'),
@@ -607,6 +611,7 @@ export function initSession({
       else if (hevcAutoFallback && prefs.codec === 'auto') request.preferredCodec = 'H264';
       if (offerMeta?.hevcLevel) request.hevcLevel = offerMeta.hevcLevel;
       if (switchDirection) request.switchDirection = true;
+      if (startPaused()) request.paused = session.offeredPaused = session.wasPaused = true;
       const maxSize = resolveOfferMaxSize(touchViewer, streamGeometry, Boolean(prefs.dataSaver));
       if (maxSize) {
         request.maxWidth = maxSize.maxWidth;
@@ -740,7 +745,7 @@ export function initSession({
         readSessionVideoDiag(session.pc).then((before) => {
           if (before?.framesDecoded == null || current !== session) return;
           foregroundWatchdog = setTimeout(async () => {
-            if (current !== session || document.visibilityState !== 'visible' || ov()?.hostUpdating || suppressAutoReconnect) return;
+            if (isIdle() || current !== session || document.visibilityState !== 'visible' || ov()?.hostUpdating || suppressAutoReconnect) return;
             const after = await readSessionVideoDiag(session.pc);
             if (current !== session || document.visibilityState !== 'visible') return;
             if (after?.framesDecoded != null && after.framesDecoded <= before.framesDecoded) {

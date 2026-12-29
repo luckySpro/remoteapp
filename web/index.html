@@ -5,12 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#09090b" />
-    <meta name="apple-itunes-app" content="app-id=6843180609" />
-    <title>TailRemote</title>
+    <title>remoteapp</title>
     <link rel="manifest" href="/viewer.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="apple-touch-icon" href="/icon-180.png" />
     <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/launcher.css" />
     <link rel="modulepreload" href="/app.js" />
     <link rel="modulepreload" href="/api.js" />
     <link rel="modulepreload" href="/codec.js" />
@@ -21,6 +21,9 @@
     <link rel="modulepreload" href="/input-sender.js" />
     <link rel="modulepreload" href="/input-soft-keyboard.js" />
     <link rel="modulepreload" href="/input-touch.js" />
+    <link rel="modulepreload" href="/launcher.js" />
+    <link rel="modulepreload" href="/launcher-text.js" />
+    <link rel="modulepreload" href="/window-map.js" />
     <link rel="modulepreload" href="/mobile-ui.js" />
     <link rel="modulepreload" href="/overlay.js" />
     <link rel="modulepreload" href="/panel-stream.js" />
@@ -41,15 +44,44 @@
       if (!window.__trInitialStatus) {
         window.__trStatusFetch = fetch('/api/status', { cache: 'no-store' });
         window.__trStatusFetch.catch(() => {});
+        window.__raAppsFetch = fetch('/api/apps', { cache: 'no-store' });
+        window.__raAppsFetch.catch(() => {});
       }
     </script>
     <script type="module" src="/app.js"></script>
   </head>
-  <body class="view-mode">
+  <body class="view-mode ra-home">
+    <div id="ra" class="ra">
+      <div id="raHome">
+        <nav id="raSide">
+          <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="4" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".45" /><rect x="9" y="9" width="10" height="8" rx="2" fill="currentColor" /></svg><b>remoteapp</b></div>
+          <div id="raDevices"></div>
+          <button id="raAdd" class="quiet" type="button"></button>
+          <button id="raSet" class="self" type="button"><span id="raSetName"></span><small id="raSetSub"></small></button>
+        </nav>
+        <main id="raMain">
+          <header>
+            <div><h1 id="raName"></h1><p id="raMeta"></p></div>
+            <input id="raQ" type="search" autocomplete="off" hidden />
+          </header>
+          <div id="raBody"></div>
+        </main>
+      </div>
+      <div id="raBar" hidden>
+        <button id="raBack" class="icon" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
+        <div id="raTabs" role="tablist"></div>
+        <div id="raStat"></div>
+        <button id="raTools" class="icon" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" /></svg></button>
+        <button id="raFull" class="icon" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg></button>
+      </div>
+      <dialog id="raDialog" class="ra"></dialog>
+      <div id="raToast" role="status"></div>
+    </div>
     <main id="viewer" class="booting">
       <div id="stage" tabindex="0" aria-label="Remote desktop" data-i18n-aria="stage.aria">
         <div id="desktopExtent" aria-hidden="true" hidden></div>
         <video id="screen" autoplay muted playsinline></video>
+        <img id="raPoster" alt="" hidden />
         <div id="touchCursor" aria-hidden="true" hidden>
           <svg viewBox="0 0 24 24" width="24" height="24">
             <path
@@ -138,7 +170,7 @@
         <div class="connectionCard">
           <div class="connectionBrand">
             <img src="/icon.svg" alt="" width="24" height="24" />
-            <span>TailRemote</span>
+            <span>remoteapp</span>
           </div>
           <div class="connectionBadge" aria-hidden="true">
             <div class="spinner"></div>

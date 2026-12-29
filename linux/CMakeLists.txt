@@ -148,6 +148,9 @@ set(TR_LINUX_SOURCES
   src/host/tr_host_offer.c
   src/host/tr_host_sessions.c
   src/host/tr_host_transfer.c
+  src/host/tr_host_apps.c
+  src/apps/tr_apps_windows.c
+  src/apps/tr_apps_desktop.c
   src/host/tr_update.c
   src/capture/tr_capture_hypr.c
   src/capture/tr_capture_displays.c
@@ -612,6 +615,27 @@ if(BUILD_TESTING)
   )
   target_link_libraries(test_sway_displays PRIVATE pthread)
   add_test(NAME test_sway_displays COMMAND test_sway_displays)
+
+  add_executable(test_apps
+    tests/test_apps.c
+    src/apps/tr_apps_windows.c
+    src/apps/tr_apps_desktop.c
+    src/util/tr_hypr.c
+    src/tr_proc.c
+    src/util/tr_proc_spawn.c
+    src/tr_json.c
+  )
+  target_include_directories(test_apps PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+  )
+  target_compile_definitions(test_apps PRIVATE _GNU_SOURCE)
+  target_compile_options(test_apps PRIVATE
+    -Wall -Wextra -Werror
+    $<$<C_COMPILER_ID:GNU>:-Wno-format-truncation>
+  )
+  target_link_libraries(test_apps PRIVATE pthread)
+  add_test(NAME test_apps COMMAND test_apps)
 
   add_executable(test_peers_auth
     tests/test_peers_auth.c

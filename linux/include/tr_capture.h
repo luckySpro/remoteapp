@@ -101,6 +101,8 @@ void tr_capture_set_show_cursor(tr_capture_t *cap, bool show);
 void tr_capture_set_hdr(tr_capture_t *cap, bool hdr);
 void tr_capture_set_fps(tr_capture_t *cap, int fps);
 void tr_capture_disable_dmabuf(tr_capture_t *cap);
+/* Restrict capture to a region in logical output pixels; w == 0 restores the whole output. */
+void tr_capture_set_region(tr_capture_t *cap, int x, int y, int w, int h);
 void tr_capture_request_settle(tr_capture_t *cap);
 int tr_capture_get_drm_render_idx(const tr_capture_t *cap);
 struct tr_portal_session *tr_capture_get_portal_session(tr_capture_t *cap);

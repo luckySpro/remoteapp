@@ -48,6 +48,11 @@ typedef struct tr_session {
     char owner[64];
     char client_id[65];
     char display_id[64];
+    char window_id[64]; /* "win:…" while a single window is shown (media_mu) */
+    char window_rect[160];
+    pthread_t window_thread;
+    bool window_thread_started;
+    atomic_bool paused; /* connected and warm, nothing on screen */
     char host_ips[8][64];
     size_t host_ip_count;
     bool direct;
@@ -102,6 +107,12 @@ typedef struct tr_session {
     uint32_t last_pointer_seq;
     tr_stylus_uinput_t stylus;
 } tr_session_t;
+
+int tr_host_window_open(const char *window_id, char *display_id, size_t cap, int region[4],
+                        char *rect_json, size_t rect_cap);
+void tr_host_window_watch(tr_session_t *s);
+void tr_host_window_stop(tr_session_t *s);
+void tr_host_handle_apps(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req);
 
 struct tr_host_lock;
 void tr_host_lock_start(tr_host_t *host);

@@ -10,6 +10,8 @@ import { installMobileUI } from './mobile-ui.js';
 import { installPanels } from './panels.js';
 import { $, initOverlay } from './overlay.js';
 import { initSession } from './session.js';
+import { installLauncher } from './launcher.js';
+import { createWindowMap } from './window-map.js';
 
 function measureViewerHz() {
   return new Promise((resolve) => {
@@ -71,6 +73,9 @@ function startViewer() {
   let viewerHz = 60;
   let viewerHzPending = true;
   let selectionGeneration = 0;
+  let launcher;
+  let view = null; // { id, release } while one application window is on screen
+  const windowMap = createWindowMap();
 
   const getHost = () => host;
   const getDisplay = () => display;
@@ -329,10 +334,10 @@ function startViewer() {
       if (overlay.hostUpdating) return;
       if (host.sessionLocked) { overlay.showLocked(); return; }
       if (host.sameDevice) {
-        overlay.showConnection(t('conn.sameDevice'), true);
-        $('reconnect').hidden = true;
+        launcher.setStatus(host);
         return;
       }
+      launcher.setStatus(host);
       const routeID =
         location.pathname.split('/')[1] === 'display'
           ? decodeURIComponent(location.pathname.split('/')[2] || '')
@@ -341,22 +346,27 @@ function startViewer() {
       let next = host.displays.find((d) => d.id === id);
       const fellBackFromRoute = Boolean(routeID && !next);
       next ??= host.displays.find((d) => d.primary) || host.displays[0];
-      if (!host.screenRecording && host.platform === 'macos')
+      if (!host.screenRecording && host.platform === 'macos') {
+        launcher.fail('noScreen');
         throw new Error(t('conn.needScreenPerm'));
+      }
       if (!next) {
+        launcher.fail('noScreen');
         showNoDisplay(host);
         return;
       }
       if (fellBackFromRoute) {
         history.replaceState(null, '', '/display/' + encodeURIComponent(next.id));
       }
+      if (routeID) launcher.openDesktop();
       await selectDisplay(next, false, generation);
     } catch (error) {
       if (!isSelectionCurrent(generation)) return;
       if (error.status === 401 || error.authRequired) {
-        overlay.showAuth();
+        launcher.pair();
         return;
       }
+      if (!host) launcher.fail('unreachable');
       const isPrereq = error.message === t('conn.needScreenPerm') || error.message === t('conn.displayGone');
       if (isPrereq) overlay.showConnection(error.message, true);
       else overlay.showConnection(t('conn.failed'), true, { context: 'Web Viewer status', error: error.detail || error.message || String(error) });
@@ -403,12 +413,13 @@ function startViewer() {
     save();
     writeStorage('localStorage', 'tailremote.lastDisplay', display.id);
     const path = '/display/' + encodeURIComponent(display.id) + location.search;
-    if (push) history.pushState(null, '', path);
+    if (launcher.isHome() || view) { /* the address stays on the launcher */ }
+    else if (push) history.pushState(null, '', path);
     else if (location.pathname !== path) history.replaceState(null, '', path);
     document.title =
       host.displays.length > 1
-        ? host.name + ' · ' + display.name + ' · TailRemote'
-        : host.name + ' · TailRemote';
+        ? host.name + ' · ' + display.name + ' · remoteapp'
+        : host.name + ' · remoteapp';
     if (!touchViewer) zoom.setViewMode(prefs.view);
     setLabel('displayButton', display.name);
     $('displayButton').title = t('toolbar.displayTitle');
@@ -469,6 +480,10 @@ function startViewer() {
         const status = await api('/api/status');
         if (getCurrent() !== activeSession || !isSelectionCurrent(gen)) return;
         host = status;
+        if (launcher.isHome() || view) {
+          if (view) await showView();
+          return;
+        }
         const next = display ? status.displays.find((d) => d.id === display.id) : null;
         if (next) {
           await selectDisplay(next, false, beginSelection(), false);
@@ -496,6 +511,87 @@ function startViewer() {
     };
   }
 
+  const sessionPath = (cur, sub) => '/api/sessions/' + encodeURIComponent(cur.id) + sub;
+
+  /** Point the running session at `view`, or at the whole desktop when it is null. One round trip. */
+  async function showView() {
+    const cur = getCurrent();
+    const wanted = view;
+    if (!cur?.id || !display || !prefs) return;
+    while (cur.switching) await cur.switching;
+    if (cur !== getCurrent() || wanted !== view || launcher.isHome()) return;
+    const mode = streamMode(prefs);
+    const target = wanted?.id || display.id;
+    const request = api(sessionPath(cur, '/display'), 'POST', {
+      displayId: target,
+      fps: mode.fps,
+      maxBitrateMbps: mode.maxBitrateMbps,
+      updateBitrate: true,
+      showCursor: touchViewer && prefs.touch === 'touch',
+    });
+    const settled = request.catch(() => {});
+    cur.switching = settled;
+    // Paused hosts send nothing, so the next frame that reaches the screen is the new window.
+    let answered = false;
+    const onFrame = () => {
+      if (view !== wanted || getCurrent() !== cur || launcher.isHome()) return;
+      if (cur.wasPaused || answered) return finish();
+      video.requestVideoFrameCallback?.(onFrame);
+    };
+    const finish = () => {
+      wanted?.release?.();
+      desktopRelease?.();
+      desktopRelease = null;
+    };
+    if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(onFrame);
+    try {
+      const rect = await request;
+      if (view !== wanted || getCurrent() !== cur) return;
+      cur.wasPaused = false;
+      answered = true;
+      windowMap.set(wanted ? rect : null);
+      const actual = wanted && host.displays.find((d) => d.id === rect.displayId);
+      if (actual) setDisplay(actual);
+      if (!video.requestVideoFrameCallback) setTimeout(finish, 400);
+      cur.armFirstFrameWatchdog?.();
+      cur.applyAudio?.();
+    } catch (error) {
+      if (view !== wanted || getCurrent() !== cur) return;
+      if (error.code === 'window-closed') launcher.windowClosed(target);
+      else session.connect();
+    } finally {
+      if (cur.switching === settled) cur.switching = null;
+    }
+  }
+
+  let desktopRelease = null;
+  function openView(item, release) {
+    view = item.windowId ? { id: item.windowId, release } : null;
+    desktopRelease = view ? null : release;
+    windowMap.set(null);
+    session.setSuppressAutoReconnect(false);
+    const cur = getCurrent();
+    if (cur?.id) showView();
+    else if (!cur && display) session.connect();
+  }
+
+  function pauseView() {
+    view = null;
+    desktopRelease = null;
+    windowMap.set(null);
+    input?.releaseAll?.();
+    const cur = getCurrent();
+    if (!cur?.id) return;
+    cur.wasPaused = true;
+    api(sessionPath(cur, '/stream'), 'POST', { paused: true }).catch(() => {});
+  }
+
+  function leaveWindow(then) {
+    view = null;
+    windowMap.set(null);
+    return then();
+  }
+
   session = initSession({
     getOfferFps: () => Math.min(hostRefreshTier(), viewerHzPending ? 120 : viewerHz),
     touchViewer,
@@ -514,7 +610,24 @@ function startViewer() {
       }
     },
     onDisplayChange: createDisplayConfigHandler,
-    onSessionReady: applyViewerFps,
+    onSessionReady: () => {
+      applyViewerFps();
+      if (!launcher.isHome() && (view || getCurrent()?.offeredPaused)) showView();
+    },
+    startPaused: () => launcher.isHome() || Boolean(view),
+    isIdle: () => launcher.isHome(),
+    onHostText: (text) => {
+      if (text.startsWith('window-rect:')) {
+        const rect = JSON.parse(text.slice(12));
+        if (view?.id === rect.id) windowMap.set(rect);
+        return true;
+      }
+      if (text.startsWith('window-closed:')) {
+        launcher.windowClosed(text.slice(14));
+        return true;
+      }
+      return false;
+    },
     getInput: () => input,
     getTransfer: () => transfer,
     getOverlay: () => overlay,
@@ -583,6 +696,34 @@ function startViewer() {
     if (!toolbar.classList.contains('collapsed') && !panel.open) collapse();
   });
 
+  launcher = installLauncher({
+    openView,
+    goHome: pauseView,
+    reload: () => load(),
+    getDataSaver: () => Boolean(prefs?.dataSaver),
+    setDataSaver: (on) => {
+      if (!prefs || prefs.dataSaver === on) return;
+      prefs.dataSaver = on;
+      prefs.fps = streamMode(prefs).fps;
+      save();
+      refreshBadges();
+      session.connect();
+    },
+    revealTools: () => {
+      if (toolbar.classList.contains('collapsed')) reveal(6000);
+      else collapse();
+    },
+    getStats: async () => {
+      const pc = getCurrent()?.pc;
+      if (pc?.connectionState !== 'connected') return null;
+      const stats = { rtt: null, bytes: 0 };
+      for (const item of (await pc.getStats()).values()) {
+        if (item.type === 'candidate-pair' && item.nominated && item.currentRoundTripTime != null) stats.rtt = Math.round(item.currentRoundTripTime * 1000);
+        if (item.type === 'transport') stats.bytes += item.bytesReceived || 0;
+      }
+      return stats;
+    },
+  });
   const zoom = touchViewer ? createZoom(stage, video) : createDesktopView(stage, video, $('desktopExtent'), () => (
     display && display.width > 0 ? display.pixelWidth / display.width : 1
   ));
@@ -591,6 +732,7 @@ function startViewer() {
     zoom,
     getCurrent,
     getDisplay,
+    mapPoint: windowMap.point,
     getHostName: () => host?.name || 'host',
     restoreStageFocus,
   });
@@ -603,7 +745,7 @@ function startViewer() {
     mode: () => (prefs?.touch === 'direct' ? 'direct' : 'mouse'),
     getHost,
     getSwapCtrlCmd,
-    send: (data) => getCurrent()?.sendInput(data) ?? false,
+    send: (data) => (launcher.isHome() ? false : getCurrent()?.sendInput(windowMap.event(data)) ?? false),
     cancelPending: () => getCurrent()?.sendInput.cancelPending?.(),
     onBeforePaste: transfer.syncClipboardBeforePaste,
     onRemoteClipboardAction: transfer.noteRemoteClipboardAction,
@@ -653,7 +795,7 @@ function startViewer() {
     getHost,
     getDisplay,
     phoneViewer,
-    onSelectDisplay: (nextDisplay) => selectDisplay(nextDisplay, true),
+    onSelectDisplay: (nextDisplay) => leaveWindow(() => selectDisplay(nextDisplay, true)),
     onOpenPanel: (trigger) => panels.openDisplayPanel(trigger),
     onClosePanel: () => panels.closePanel(),
     restoreStageFocus,
@@ -670,7 +812,7 @@ function startViewer() {
     restoreStageFocus,
   });
 
-  window.addEventListener('popstate', load);
+  window.addEventListener('popstate', () => (launcher.isHome() ? load() : launcher.showHome()));
   window.addEventListener('pagehide', () => {
     beginSelection();
     session.retireOnPageHide();

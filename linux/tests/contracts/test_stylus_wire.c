@@ -180,6 +180,8 @@ static bool find_ev_val(const struct input_event *evs, size_t n, uint16_t type, 
     return false;
 }
 
+void tr_host_window_stop(tr_session_t *s) { (void)s; }
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     uint8_t pkt[20];

@@ -569,6 +569,11 @@ static void host_handle_request(tr_host_t *host, tailhttp_conn_t *conn,
         return;
     }
 
+    if (strcmp(req->path, "/api/apps") == 0 || strncmp(req->path, "/api/apps/", 10) == 0) {
+        tr_host_handle_apps(host, conn, req);
+        return;
+    }
+
     if (strcmp(req->path, "/api/displays") == 0 || strncmp(req->path, "/api/displays/", 14) == 0) {
         tr_host_handle_displays(host, conn, req);
         return;
