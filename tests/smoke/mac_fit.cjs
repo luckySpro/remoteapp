@@ -64,13 +64,20 @@ let browser;
   if (!(await displays()).some((item) => item.isVirtual && item.pixelWidth === item.width * 2)) throw new Error('No sharp virtual display');
   if (fitted.video.width < fitted.window.width * 1.8) throw new Error('The picture does not have twice the pixels of the window');
 
-  await page.click('#raFull');
+  // Headless Chrome on a Mac has no full screen, so the page is only told that it is in it.
+  const full = (on) => page.evaluate((value) => {
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => (value ? document.documentElement : null) });
+    document.dispatchEvent(new Event('fullscreenchange'));
+  }, on);
+  await full(true);
   await sleep(9000);
   await shot('fit-full');
-  await state('full screen');
+  const large = await state('full screen');
+  if (large.window.height <= fitted.window.height) throw new Error('The window did not grow in full screen');
   await page.mouse.move(640, 8);
-  await sleep(800);
-  await page.click('#raFull');
+  await sleep(1000);
+  await shot('fit-full-bar');
+  await full(false);
   await sleep(1500);
 
   await page.click('#raFit');
