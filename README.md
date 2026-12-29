@@ -63,7 +63,7 @@ remoteapp 基于 [TailRemote](https://github.com/LewisOrton/tailremote)（作者
 
 ## 安装
 
-还没有发布正式版。安装包由 [GitHub Actions](https://github.com/luckySpro/remoteapp/actions) 生成，登录 GitHub 后，打开最近一次成功的构建，在页面底部下载。安装包没有签名，Windows 和 macOS 第一次打开时会提示。
+从[发布页](https://github.com/luckySpro/remoteapp/releases)下载，里面有各系统的安装步骤。目前是测试版，安装包没有签名，Windows 和 macOS 第一次打开时会拦一下。
 
 也可以自己编译：
 
