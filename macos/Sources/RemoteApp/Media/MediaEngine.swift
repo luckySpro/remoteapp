@@ -195,6 +195,10 @@ final class MediaEngine {
         for id in ids { close(sessionID: id) }
     }
 
+    func endTailnetViewers() {
+        for id in sessions.filter({ !$0.value.direct }).map(\.key) { close(sessionID: id) }
+    }
+
     func endViewers(address: String?) {
         guard let address else { return }
         for (id, session) in sessions where session.viewer?.TailscaleIPs?.contains(address) == true {

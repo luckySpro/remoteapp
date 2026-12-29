@@ -90,6 +90,9 @@ void printHelp() {
         "  remoteapp update                  Check for updates and install if available\n"
         "  remoteapp direct on [--port N]    Enable Direct Network (LAN / VPN) listener\n"
         "  remoteapp direct off              Disable Direct Network listener\n"
+        "  remoteapp direct password         Set the password other devices use to connect\n"
+        "  remoteapp direct tailscale open|password\n"
+        "                                    Let Tailscale devices in without a password, or ask them for it\n"
         "  remoteapp direct rotate-token     Generate a new Direct Network passcode\n"
         "  remoteapp display add [--width W] [--height H] [--hidpi]\n"
         "                                     Create or resize the virtual display\n"
@@ -190,16 +193,48 @@ std::optional<int> intFlag(const std::string& name, const std::vector<std::strin
     return std::nullopt;
 }
 
+// Read a password without showing it; piped input works too.
+std::string readPassword() {
+    HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD mode = 0;
+    const bool console = GetConsoleMode(input, &mode) != FALSE;
+    std::string line;
+    if (console) {
+        std::fputs("New password (at least 8 characters): ", stderr);
+        SetConsoleMode(input, mode & ~static_cast<DWORD>(ENABLE_ECHO_INPUT));
+        wchar_t buf[256]{};
+        DWORD read = 0;
+        if (ReadConsoleW(input, buf, 255, &read, nullptr)) line = utf8(std::wstring(buf, read));
+        SetConsoleMode(input, mode);
+        std::fputs("\n", stderr);
+    } else {
+        char buf[256]{};
+        if (std::fgets(buf, sizeof(buf), stdin)) line = buf;
+    }
+    line.erase(std::min(line.find_first_of("\r\n"), line.size()));
+    return line;
+}
+
 int runDirect(const std::vector<std::string>& args) {
     if (args.size() < 3) {
-        return fail("Usage: remoteapp direct on [--port N] | off | rotate-token");
+        return fail("Usage: remoteapp direct on [--port N] | off | password | tailscale open|password | rotate-token");
     }
     const std::string& action = args[2];
     auto payloadDoc = MutJsonDoc::object();
     std::optional<bool> setEnabled;
     std::optional<int> setPort;
     bool rotateToken = false;
-    if (action == "on") {
+    std::string password;
+    std::optional<bool> tailnetOpen;
+    if (action == "password") {
+        password = readPassword();
+        if (password.size() < 8 || password.size() > 128) return fail("The password must be 8 to 128 characters.");
+        setEnabled = true;
+        payloadDoc.root().set("enabled", true).set("password", password);
+    } else if (action == "tailscale" && args.size() == 4 && (args[3] == "open" || args[3] == "password")) {
+        tailnetOpen = args[3] == "open";
+        payloadDoc.root().set("tailnetOpen", *tailnetOpen);
+    } else if (action == "on") {
         setEnabled = true;
         payloadDoc.root().set("enabled", true);
         if (auto port = intFlag("--port", args)) {
@@ -231,9 +266,19 @@ int runDirect(const std::vector<std::string>& args) {
                 return fail("Direct port must be between 1024 and 65535 (excluding 7543 and 17591).");
             cfg.port = static_cast<uint16_t>(*setPort);
         }
-        if (rotateToken || (cfg.enabled && cfg.token.empty())) {
+        if (!password.empty()) {
+            cfg.password = makePasswordRecord(password);
+            if (cfg.password.empty()) return fail("Could not save the password.");
+            cfg.chosen = true;
+        }
+        if (tailnetOpen) {
+            if (!*tailnetOpen && cfg.password.empty()) return fail("Set a password first.");
+            cfg.tailnetOpen = *tailnetOpen;
+            cfg.chosen = true;
+        }
+        if (rotateToken || !password.empty() || (cfg.enabled && cfg.token.empty())) {
             std::string tokErr;
-            cfg.token = generateDirectToken(&tokErr);
+            cfg.token = newDirectSecret(cfg, &tokErr);
             if (cfg.token.empty()) return fail(tokErr.empty() ? "Failed to generate random token" : tokErr);
         }
         std::string saveErr;

@@ -78,6 +78,9 @@ enum RemoteAppCLI {
           remoteapp display remove          Remove the virtual display
           remoteapp direct on [--port N]    Enable Direct Network (LAN / VPN) listener
           remoteapp direct off              Disable Direct Network listener
+          remoteapp direct password         Set the password other devices use to connect
+          remoteapp direct tailscale open|password
+                                            Let Tailscale devices in without a password, or ask them for it
           remoteapp direct rotate-token     Generate a new Direct Network access token
           remoteapp wake <peer|mac>         Send Wake-on-LAN packet to an offline peer or MAC
           remoteapp --help                  Show this help message
@@ -282,11 +285,13 @@ enum RemoteAppCLI {
     @inline(never)
     private static func runDirect(args: [String]) -> Int32 {
         guard let action = args.first else {
-            return failC("Usage: remoteapp direct on [--port N] | off | rotate-token")
+            return failC("Usage: remoteapp direct on [--port N] | off | password | tailscale open|password | rotate-token")
         }
         var setEnabled: Bool?
         var setPort: Int?
         var rotateToken = false
+        var passwordRecord: String?
+        var tailnetOpen: Bool?
         let json: String
         switch action {
         case "on":
@@ -300,6 +305,20 @@ enum RemoteAppCLI {
         case "off":
             setEnabled = false
             json = "{\"enabled\":false}"
+        case "password":
+            let typed = isatty(STDIN_FILENO) == 1
+                ? String(cString: getpass("New password (at least 8 characters): "))
+                : (readLine() ?? "")
+            guard let record = DirectNetworkConfig.passwordRecord(typed),
+                  let data = try? JSONSerialization.data(withJSONObject: ["enabled": true, "password": typed] as [String: Any]) else {
+                return failC("The password must be 8 to 128 characters.")
+            }
+            setEnabled = true
+            passwordRecord = record
+            json = String(decoding: data, as: UTF8.self)
+        case "tailscale" where args.count == 2 && (args[1] == "open" || args[1] == "password"):
+            tailnetOpen = args[1] == "open"
+            json = "{\"tailnetOpen\":" + (tailnetOpen == true ? "true}" : "false}")
         case "rotate-token":
             rotateToken = true
             json = "{\"rotateToken\":true}"
@@ -318,8 +337,14 @@ enum RemoteAppCLI {
                 }
                 cfg.port = UInt16(port)
             }
-            if rotateToken || (cfg.enabled && cfg.token.isEmpty) {
-                cfg.token = DirectNetworkConfig.generateToken()
+            if let passwordRecord { cfg.password = passwordRecord }
+            if let tailnetOpen {
+                guard tailnetOpen || !cfg.password.isEmpty else { return failC("Set a password first.") }
+                cfg.tailnetOpen = tailnetOpen
+            }
+            if passwordRecord != nil || tailnetOpen != nil { cfg.chosen = true }
+            if rotateToken || passwordRecord != nil || (cfg.enabled && cfg.token.isEmpty) {
+                cfg.renewToken()
             }
             do {
                 try SettingsStore.saveDirectNetwork(cfg)

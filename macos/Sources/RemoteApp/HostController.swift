@@ -88,7 +88,7 @@ final class HostController {
     }
 
     @inline(never)
-    private func buildNextDirectConfig(enabled: Bool?, port: UInt16?, rotateToken: Bool) throws -> DirectNetworkConfig {
+    private func buildNextDirectConfig(enabled: Bool?, port: UInt16?, rotateToken: Bool, password: String?, tailnetOpen: Bool?) throws -> DirectNetworkConfig {
         var next = directConfig
         if let enabled { next.enabled = enabled }
         if let port {
@@ -97,8 +97,19 @@ final class HostController {
             }
             next.port = port
         }
-        if rotateToken || (next.enabled && next.token.isEmpty) {
-            next.token = DirectNetworkConfig.generateToken()
+        if let password {
+            guard let record = DirectNetworkConfig.passwordRecord(password) else {
+                throw PlatformError("The password must be 8 to 128 characters.", status: 400)
+            }
+            next.password = record
+        }
+        if let tailnetOpen { next.tailnetOpen = tailnetOpen }
+        guard next.tailnetOpen || !next.password.isEmpty else {
+            throw PlatformError("Set a password first.", status: 400)
+        }
+        if password != nil || tailnetOpen != nil { next.chosen = true }
+        if rotateToken || password != nil || (next.enabled && next.token.isEmpty) {
+            next.renewToken()
         }
         return next
     }
@@ -107,6 +118,8 @@ final class HostController {
         enabled: Bool? = nil,
         port: UInt16? = nil,
         rotateToken: Bool = false,
+        password: String? = nil,
+        tailnetOpen: Bool? = nil,
         completion: @escaping @MainActor (Result<DirectNetworkConfig, Error>) -> Void
     ) {
         if directUpdating {
@@ -115,12 +128,12 @@ final class HostController {
                     completion(.failure(PlatformError("Host unavailable.", status: 500)))
                     return
                 }
-                self.runUpdateDirect(enabled: enabled, port: port, rotateToken: rotateToken, completion: completion)
+                self.runUpdateDirect(enabled: enabled, port: port, rotateToken: rotateToken, password: password, tailnetOpen: tailnetOpen, completion: completion)
             }
             return
         }
         directUpdating = true
-        runUpdateDirect(enabled: enabled, port: port, rotateToken: rotateToken, completion: completion)
+        runUpdateDirect(enabled: enabled, port: port, rotateToken: rotateToken, password: password, tailnetOpen: tailnetOpen, completion: completion)
     }
 
     private func finishDirectUpdate() {
@@ -136,11 +149,13 @@ final class HostController {
         enabled: Bool?,
         port: UInt16?,
         rotateToken: Bool,
+        password: String?,
+        tailnetOpen: Bool?,
         completion: @escaping @MainActor (Result<DirectNetworkConfig, Error>) -> Void
     ) {
         let next: DirectNetworkConfig
         do {
-            next = try buildNextDirectConfig(enabled: enabled, port: port, rotateToken: rotateToken)
+            next = try buildNextDirectConfig(enabled: enabled, port: port, rotateToken: rotateToken, password: password, tailnetOpen: tailnetOpen)
         } catch {
             directError = error.localizedDescription
             finishDirectUpdate()
@@ -162,6 +177,10 @@ final class HostController {
                 try SettingsStore.saveDirectNetwork(next)
                 if !next.enabled || next.token != self.directConfig.token {
                     self.media.endDirectViewers()
+                }
+                // Whoever got in under the old rules signs in again.
+                if !next.tailnetOpen, self.directConfig.tailnetOpen || next.token != self.directConfig.token {
+                    self.media.endTailnetViewers()
                 }
                 self.directListening = next.enabled
                 self.directConfig = next
@@ -211,6 +230,11 @@ final class HostController {
             "addresses": addresses
         ]
         if let directError { payload["error"] = directError }
+        if includeToken {
+            payload["tailnetOpen"] = directConfig.tailnetOpen
+            payload["passwordSet"] = !directConfig.password.isEmpty
+            payload["chosen"] = directConfig.chosen
+        }
         if includeToken && !directConfig.token.isEmpty {
             payload["token"] = directConfig.token
             payload["urls"] = ifaces.map { DirectNetwork.shareURL(ip: $0.address, port: directConfig.port, token: directConfig.token) }
@@ -267,7 +291,10 @@ final class HostController {
             case ("POST", "/api/direct"):
                 let parsed = try parseDirectPost(req)
                 _ = try await withCheckedThrowingContinuation { (cont: CheckedContinuation<DirectNetworkConfig, Error>) in
-                    updateDirect(enabled: parsed.enabled, port: parsed.port, rotateToken: parsed.rotateToken) { cont.resume(with: $0) }
+                    updateDirect(
+                        enabled: parsed.enabled, port: parsed.port, rotateToken: parsed.rotateToken,
+                        password: parsed.password, tailnetOpen: parsed.tailnetOpen
+                    ) { cont.resume(with: $0) }
                 }
                 response = directStatusPayload(includeToken: true)
             case ("POST", "/api/offer"):

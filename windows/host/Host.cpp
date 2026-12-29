@@ -109,7 +109,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
     state.web = std::move(web);
     state.directCfg = test ? DirectConfig{} : loadDirectConfig();
     if (!test && state.directCfg.enabled && state.directCfg.token.empty()) {
-        state.directCfg.token = generateDirectToken();
+        state.directCfg.token = newDirectSecret(state.directCfg);
         if (!state.directCfg.token.empty()) saveDirectConfig(state.directCfg);
     }
     state.restorePending = state.physicalModes;
@@ -457,19 +457,30 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                     return replyError(res, "Direct port must be between 1024 and 65535 (excluding 7543 and 17591).", 400);
                 next.port = static_cast<uint16_t>(p);
             }
-            if (body.boolean("rotateToken", false) || (next.enabled && next.token.empty())) {
+            const auto password = body["password"];
+            if (password.isString()) {
+                next.password = makePasswordRecord(body.str("password"));
+                if (next.password.empty())
+                    return replyError(res, "The password must be 8 to 128 characters.", 400);
+            }
+            if (body["tailnetOpen"].isBool()) next.tailnetOpen = body.boolean("tailnetOpen");
+            if (!next.tailnetOpen && next.password.empty()) return replyError(res, "Set a password first.", 400);
+            next.chosen = prev.chosen || password.isString() || body["tailnetOpen"].isBool();
+            if (body.boolean("rotateToken", false) || password.isString() || (next.enabled && next.token.empty())) {
                 std::string tokErr;
-                next.token = generateDirectToken(&tokErr);
+                next.token = newDirectSecret(next, &tokErr);
                 if (next.token.empty()) return replyError(res, tokErr.empty() ? "Failed to generate random token" : tokErr, 500);
             }
             const bool revokeDirect = (!next.enabled && prev.enabled) || (next.token != prev.token);
+            // Whoever got in under the old rules signs in again.
+            const bool revokeTailnet = !next.tailnetOpen && (prev.tailnetOpen || next.token != prev.token);
             std::string applyErr;
             bool applied = false;
             const bool ok = applyDirectConfigLocked(next, !test, &applyErr, &applied);
-            if (applied && revokeDirect) {
+            if (applied && (revokeDirect || revokeTailnet)) {
                 std::lock_guard lock(mutex);
                 for (auto it = sessions.begin(); it != sessions.end(); ) {
-                    if (it->second.direct) {
+                    if (it->second.direct ? revokeDirect : revokeTailnet) {
                         revoked.push_back(std::move(it->second.session));
                         it = sessions.erase(it);
                     } else {

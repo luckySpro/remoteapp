@@ -405,6 +405,24 @@ int main() {
         CHECK(explicitTrueWithTS.token == "B4M7N9");
     }
 
+    {
+        const auto record = makePasswordRecord("correct horse");
+        CHECK(passwordMatches("correct horse", record));
+        CHECK(!passwordMatches("Correct horse", record));
+        CHECK(!passwordMatches("correct horse", ""));
+        CHECK(makePasswordRecord("short").empty());
+        CHECK(record.find("correct") == std::string::npos);
+        // Same record format on every system: made with Python's hashlib.pbkdf2_hmac.
+        CHECK(passwordMatches("correct horse",
+            "1000$00112233445566778899aabbccddeeff$c225953d65bfe30ec3edd9dc67879b82882f3706a5f9bde4230f3efc0de39e27"));
+
+        CHECK(parseDirectConfig(JsonDoc::parse(R"({"directNetwork":{"enabled":true}})").root(), true).tailnetOpen);
+        auto closed = parseDirectConfig(JsonDoc::parse(
+            R"({"directNetwork":{"enabled":true,"tailnetOpen":false,"password":"x"}})").root(), true);
+        CHECK(closed.chosen && !closed.tailnetOpen);
+        CHECK(newDirectSecret(closed).size() == 32);
+    }
+
     std::puts("test_direct_network: ALL PASSED");
     return 0;
 }

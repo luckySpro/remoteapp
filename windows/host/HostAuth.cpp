@@ -235,7 +235,7 @@ DirectAuthResult attemptDirectTokenAuth(std::mutex& mutex, const DirectConfig& d
     std::lock_guard lock(mutex);
     retryAfterOut = rateLimitRetryAfterLocked(authFailures, peer, now);
     if (retryAfterOut > 0) return DirectAuthResult::RateLimited;
-    if (directTokenMatches(candidate, directCfg.token)) {
+    if (directTokenMatches(trim(candidate), directCfg.token) || passwordMatches(candidate, directCfg.password)) {
         clearAuthFailuresLocked(authFailures, peer);
         matchedTokenOut = directCfg.token;
         return DirectAuthResult::Ok;
@@ -244,6 +244,199 @@ DirectAuthResult attemptDirectTokenAuth(std::mutex& mutex, const DirectConfig& d
     return DirectAuthResult::Wrong;
 }
 } // namespace
+
+// Tailscale computers find and wake each other through these; they show no screen and accept no input.
+static bool isDeviceExchange(const Req& r) {
+    return (r.method == "GET" && r.path == "/api/device") || (r.method == "POST" && r.path == "/api/wake") ||
+           r.path == "/api/control-state";
+}
+
+// Password check: always for Direct Network, and for Tailscale once password-free access is off.
+static http::Server::HandlerResponse requirePassword(HostState& state, const Req& r, Res& res, bool direct) {
+    auto& mutex = state.mutex;
+    auto& directCfg = state.directCfg;
+    auto& authFailures = state.authFailures;
+    DirectConfig cfgCopy;
+    {
+        std::lock_guard lock(mutex);
+        cfgCopy = directCfg;
+    }
+    if (direct && (!cfgCopy.enabled || cfgCopy.token.empty())) {
+        replyError(res, "Direct Network is disabled.", 403);
+        return http::Server::HandlerResponse::Handled;
+    }
+    auto host = r.get_header_value("Host");
+    if (r.has_header("Tailscale-Funnel-Request") || host.empty()) {
+        replyError(res, "Direct connection required.", 403);
+        return http::Server::HandlerResponse::Handled;
+    }
+    const bool isHTTPS = !direct;
+    const std::string origin = (direct ? "http://" : "https://") + host;
+    const std::string peer = direct ? directPeerIP(r) : peerIP(r);
+
+    if (r.method == "GET" && (r.path.starts_with("/T/") || r.path.starts_with("/t/"))) {
+        const std::string pathToken = r.path.substr(3);
+        if (!pathToken.empty() && pathToken.find('/') == std::string::npos) {
+            int retryAfter = 0;
+            std::string matchedToken;
+            const auto outcome =
+                attemptDirectTokenAuth(mutex, directCfg, authFailures, peer, pathToken, retryAfter, matchedToken);
+            if (outcome == DirectAuthResult::RateLimited) {
+                replyAuthError(res, "Too many failed attempts. Try again in a minute.", 429, retryAfter);
+                return http::Server::HandlerResponse::Handled;
+            }
+            res.status = 302;
+            res.set_header("Location", "/");
+            res.set_header("Cache-Control", "no-store");
+            res.set_header("X-Frame-Options", "DENY");
+            res.set_header("X-Content-Type-Options", "nosniff");
+            if (outcome == DirectAuthResult::Ok) {
+                res.set_header("Referrer-Policy", "no-referrer");
+                res.set_header("Set-Cookie", makeDirectCookie(matchedToken, isHTTPS));
+            }
+            res.set_content("", "text/plain");
+            return http::Server::HandlerResponse::Handled;
+        }
+    }
+
+    if (r.method == "GET" && !r.path.starts_with("/api/") && r.has_param("token")) {
+        int retryAfter = 0;
+        std::string matchedToken;
+        const auto outcome = attemptDirectTokenAuth(mutex, directCfg, authFailures, peer,
+                                                    r.get_param_value("token"), retryAfter, matchedToken);
+        if (outcome == DirectAuthResult::RateLimited) {
+            replyAuthError(res, "Too many failed attempts. Try again in a minute.", 429, retryAfter);
+            return http::Server::HandlerResponse::Handled;
+        }
+        if (outcome == DirectAuthResult::Ok) {
+            if (r.path == "/" || r.path == "/index.html" || r.path.starts_with("/display/")) {
+                res.set_header("Cache-Control", "no-store");
+                res.set_header("Set-Cookie", makeDirectCookie(matchedToken, isHTTPS));
+                res.set_header("Referrer-Policy", "no-referrer");
+                return http::Server::HandlerResponse::Unhandled;
+            }
+            std::string safeLoc = "/";
+            if (r.path.size() > 1 && r.path.starts_with("/") && !r.path.starts_with("//") &&
+                r.path.find('\\') == std::string::npos) {
+                safeLoc = r.path;
+            }
+            res.status = 302;
+            res.set_header("Location", safeLoc);
+            res.set_header("Cache-Control", "no-store");
+            res.set_header("Set-Cookie", makeDirectCookie(matchedToken, isHTTPS));
+            res.set_header("X-Frame-Options", "DENY");
+            res.set_content("", "text/plain");
+            return http::Server::HandlerResponse::Handled;
+        }
+    }
+
+    if (r.path == "/api/auth" && r.method == "POST") {
+        if (!originMatches(r.get_header_value("Origin"), origin)) {
+            replyError(res, "Open this action from RemoteApp.", 403);
+            return http::Server::HandlerResponse::Handled;
+        }
+        if (!checkBodyLimit(r, res)) {
+            return http::Server::HandlerResponse::Handled;
+        }
+        return http::Server::HandlerResponse::Unhandled;
+    }
+
+    if (r.path == "/api/direct" || r.path == "/api/settings" || (direct && r.path == "/api/peers")) {
+        replyError(res, "Local access required.", 403);
+        return http::Server::HandlerResponse::Handled;
+    }
+
+    bool cookieAuth = false;
+    std::string cookieVal;
+    if (extractDirectCookie(r, cookieVal)) {
+        const auto now = Clock::now();
+        int retryAfter = 0;
+        bool invalidCookie = false;
+        {
+            std::lock_guard lock(mutex);
+            retryAfter = rateLimitRetryAfterLocked(authFailures, peer, now);
+            if (retryAfter == 0) {
+                if (!directCfg.token.empty() && constantTimeEqual(cookieVal, directCfg.token)) {
+                    cookieAuth = true;
+                } else {
+                    invalidCookie = true;
+                    recordAuthFailureLocked(authFailures, peer, now);
+                    retryAfter = rateLimitRetryAfterLocked(authFailures, peer, now);
+                }
+            }
+        }
+        if (invalidCookie) {
+            res.set_header("Set-Cookie", makeClearDirectCookie(isHTTPS));
+        }
+        if (retryAfter > 0) {
+            replyAuthError(res, "Too many failed attempts. Try again in a minute.", 429, retryAfter);
+            return http::Server::HandlerResponse::Handled;
+        }
+    }
+
+    if (r.path.starts_with("/api/")) {
+        if (!cookieAuth && (direct || !isDeviceExchange(r))) {
+            replyAuthError(res, "Authentication required.", 401);
+            return http::Server::HandlerResponse::Handled;
+        }
+        if (r.method != "GET" && r.method != "HEAD") {
+            if (!originMatches(r.get_header_value("Origin"), origin)) {
+                replyError(res, "Open this action from RemoteApp.", 403);
+                return http::Server::HandlerResponse::Handled;
+            }
+            if (!checkBodyLimit(r, res)) {
+                return http::Server::HandlerResponse::Handled;
+            }
+        }
+    }
+    return http::Server::HandlerResponse::Unhandled;
+}
+
+static void registerAuthRoute(http::Server& srv, HostState& state, bool direct) {
+    auto& mutex = state.mutex;
+    auto& directCfg = state.directCfg;
+    auto& authFailures = state.authFailures;
+    srv.Post("/api/auth", [&mutex, &directCfg, &authFailures, direct](const Req& r, Res& res) {
+        const std::string peer = direct ? directPeerIP(r) : peerIP(r);
+        auto bodyDoc = JsonDoc::parse(r.body);
+        auto body = bodyDoc.root();
+        const bool validBody = body.isObject() && body["token"].isString();
+        if (!validBody) {
+            int retryAfter = 0;
+            {
+                std::lock_guard lock(mutex);
+                retryAfter = rateLimitRetryAfterLocked(authFailures, peer, Clock::now());
+            }
+            if (retryAfter > 0) {
+                replyAuthError(res, "Too many failed attempts. Try again in a minute.", 429, retryAfter);
+                return;
+            }
+            replyAuthError(res, "Enter the passcode to connect.", 400);
+            return;
+        }
+        int retryAfter = 0;
+        std::string matchedToken;
+        const auto outcome = attemptDirectTokenAuth(mutex, directCfg, authFailures, peer, body.str("token"),
+                                                    retryAfter, matchedToken);
+        if (outcome == DirectAuthResult::RateLimited) {
+            replyAuthError(res, "Too many failed attempts. Try again in a minute.", 429, retryAfter);
+            return;
+        }
+        if (outcome == DirectAuthResult::Wrong) {
+            replyAuthError(res, "Incorrect passcode.", 401);
+            return;
+        }
+        res.set_header("Set-Cookie", makeDirectCookie(matchedToken, !direct));
+        auto okDoc = MutJsonDoc::object();
+        okDoc.root().set("ok", true);
+        reply(res, okDoc, 200);
+    });
+}
+
+void registerDirectAuth(http::Server& srv, HostState& state) {
+    srv.set_pre_routing_handler([&state](const Req& r, Res& res) { return requirePassword(state, r, res, true); });
+    registerAuthRoute(srv, state, true);
+}
 
 void registerTailnetAuth(http::Server& server, HostState& state) {
     server.set_pre_routing_handler([&state](const Req& r, Res& res) {
@@ -277,186 +470,17 @@ void registerTailnetAuth(http::Server& server, HostState& state) {
         if (!checkBodyLimit(r, res)) {
             return http::Server::HandlerResponse::Handled;
         }
-        return http::Server::HandlerResponse::Unhandled;
-    });
-}
-
-void registerDirectAuth(http::Server& srv, HostState& state) {
-    auto& mutex = state.mutex;
-    auto& directCfg = state.directCfg;
-    auto& authFailures = state.authFailures;
-    srv.set_pre_routing_handler([&](const Req& r, Res& res) {
-        DirectConfig cfgCopy;
-        {
-            std::lock_guard lock(mutex);
-            cfgCopy = directCfg;
-        }
-        if (!cfgCopy.enabled || cfgCopy.token.empty()) {
-            replyError(res, "Direct Network is disabled.", 403);
-            return http::Server::HandlerResponse::Handled;
-        }
-        auto host = r.get_header_value("Host");
-        if (r.has_header("Tailscale-Funnel-Request") || host.empty()) {
-            replyError(res, "Direct connection required.", 403);
-            return http::Server::HandlerResponse::Handled;
-        }
-        const bool isHTTPS = false;
-        const std::string origin = "http://" + host;
-        const std::string peer = directPeerIP(r);
-
-        if (r.method == "GET" && (r.path.starts_with("/T/") || r.path.starts_with("/t/"))) {
-            const std::string pathToken = r.path.substr(3);
-            if (!pathToken.empty() && pathToken.find('/') == std::string::npos) {
-                int retryAfter = 0;
-                std::string matchedToken;
-                const auto outcome =
-                    attemptDirectTokenAuth(mutex, directCfg, authFailures, peer, pathToken, retryAfter, matchedToken);
-                if (outcome == DirectAuthResult::RateLimited) {
-                    replyAuthError(res, "Too many failed attempts. Try again in a minute.", 429, retryAfter);
-                    return http::Server::HandlerResponse::Handled;
-                }
-                res.status = 302;
-                res.set_header("Location", "/");
-                res.set_header("Cache-Control", "no-store");
-                res.set_header("X-Frame-Options", "DENY");
-                res.set_header("X-Content-Type-Options", "nosniff");
-                if (outcome == DirectAuthResult::Ok) {
-                    res.set_header("Referrer-Policy", "no-referrer");
-                    res.set_header("Set-Cookie", makeDirectCookie(matchedToken, isHTTPS));
-                }
-                res.set_content("", "text/plain");
-                return http::Server::HandlerResponse::Handled;
-            }
-        }
-
-        if (r.method == "GET" && !r.path.starts_with("/api/") && r.has_param("token")) {
-            int retryAfter = 0;
-            std::string matchedToken;
-            const auto outcome = attemptDirectTokenAuth(mutex, directCfg, authFailures, peer,
-                                                        r.get_param_value("token"), retryAfter, matchedToken);
-            if (outcome == DirectAuthResult::RateLimited) {
-                replyAuthError(res, "Too many failed attempts. Try again in a minute.", 429, retryAfter);
-                return http::Server::HandlerResponse::Handled;
-            }
-            if (outcome == DirectAuthResult::Ok) {
-                if (r.path == "/" || r.path == "/index.html" || r.path.starts_with("/display/")) {
-                    res.set_header("Cache-Control", "no-store");
-                    res.set_header("Set-Cookie", makeDirectCookie(matchedToken, isHTTPS));
-                    res.set_header("Referrer-Policy", "no-referrer");
-                    return http::Server::HandlerResponse::Unhandled;
-                }
-                std::string safeLoc = "/";
-                if (r.path.size() > 1 && r.path.starts_with("/") && !r.path.starts_with("//") &&
-                    r.path.find('\\') == std::string::npos) {
-                    safeLoc = r.path;
-                }
-                res.status = 302;
-                res.set_header("Location", safeLoc);
-                res.set_header("Cache-Control", "no-store");
-                res.set_header("Set-Cookie", makeDirectCookie(matchedToken, isHTTPS));
-                res.set_header("X-Frame-Options", "DENY");
-                res.set_content("", "text/plain");
-                return http::Server::HandlerResponse::Handled;
-            }
-        }
-
-        if (r.path == "/api/auth" && r.method == "POST") {
-            if (!originMatches(r.get_header_value("Origin"), origin)) {
-                replyError(res, "Open this action from RemoteApp.", 403);
-                return http::Server::HandlerResponse::Handled;
-            }
-            if (!checkBodyLimit(r, res)) {
-                return http::Server::HandlerResponse::Handled;
-            }
-            return http::Server::HandlerResponse::Unhandled;
-        }
-
-        if (r.path == "/api/direct" || r.path == "/api/settings" || r.path == "/api/peers") {
-            replyError(res, "Local access required.", 403);
-            return http::Server::HandlerResponse::Handled;
-        }
-
-        bool cookieAuth = false;
-        std::string cookieVal;
-        if (extractDirectCookie(r, cookieVal)) {
-            const auto now = Clock::now();
-            int retryAfter = 0;
-            bool invalidCookie = false;
+        if (!hostLocal) {
+            bool open = false;
             {
-                std::lock_guard lock(mutex);
-                retryAfter = rateLimitRetryAfterLocked(authFailures, peer, now);
-                if (retryAfter == 0) {
-                    if (!directCfg.token.empty() && constantTimeEqual(cookieVal, directCfg.token)) {
-                        cookieAuth = true;
-                    } else {
-                        invalidCookie = true;
-                        recordAuthFailureLocked(authFailures, peer, now);
-                        retryAfter = rateLimitRetryAfterLocked(authFailures, peer, now);
-                    }
-                }
+                std::lock_guard lock(state.mutex);
+                open = state.directCfg.tailnetOpen;
             }
-            if (invalidCookie) {
-                res.set_header("Set-Cookie", makeClearDirectCookie(isHTTPS));
-            }
-            if (retryAfter > 0) {
-                replyAuthError(res, "Too many failed attempts. Try again in a minute.", 429, retryAfter);
-                return http::Server::HandlerResponse::Handled;
-            }
-        }
-
-        if (r.path.starts_with("/api/")) {
-            if (!cookieAuth) {
-                replyAuthError(res, "Authentication required.", 401);
-                return http::Server::HandlerResponse::Handled;
-            }
-            if (r.method != "GET" && r.method != "HEAD") {
-                if (!originMatches(r.get_header_value("Origin"), origin)) {
-                    replyError(res, "Open this action from RemoteApp.", 403);
-                    return http::Server::HandlerResponse::Handled;
-                }
-                if (!checkBodyLimit(r, res)) {
-                    return http::Server::HandlerResponse::Handled;
-                }
-            }
+            if (!open) return requirePassword(state, r, res, false);
         }
         return http::Server::HandlerResponse::Unhandled;
     });
-
-    srv.Post("/api/auth", [&](const Req& r, Res& res) {
-        const std::string peer = directPeerIP(r);
-        auto bodyDoc = JsonDoc::parse(r.body);
-        auto body = bodyDoc.root();
-        const bool validBody = body.isObject() && body["token"].isString();
-        if (!validBody) {
-            int retryAfter = 0;
-            {
-                std::lock_guard lock(mutex);
-                retryAfter = rateLimitRetryAfterLocked(authFailures, peer, Clock::now());
-            }
-            if (retryAfter > 0) {
-                replyAuthError(res, "Too many failed attempts. Try again in a minute.", 429, retryAfter);
-                return;
-            }
-            replyAuthError(res, "Enter the passcode to connect.", 400);
-            return;
-        }
-        int retryAfter = 0;
-        std::string matchedToken;
-        const auto outcome = attemptDirectTokenAuth(mutex, directCfg, authFailures, peer, trim(body.str("token")),
-                                                    retryAfter, matchedToken);
-        if (outcome == DirectAuthResult::RateLimited) {
-            replyAuthError(res, "Too many failed attempts. Try again in a minute.", 429, retryAfter);
-            return;
-        }
-        if (outcome == DirectAuthResult::Wrong) {
-            replyAuthError(res, "Incorrect passcode.", 401);
-            return;
-        }
-        res.set_header("Set-Cookie", makeDirectCookie(matchedToken, false));
-        auto okDoc = MutJsonDoc::object();
-        okDoc.root().set("ok", true);
-        reply(res, okDoc, 200);
-    });
+    registerAuthRoute(server, state, false);
 }
 
 void expireAuthFailures(HostState& state) {

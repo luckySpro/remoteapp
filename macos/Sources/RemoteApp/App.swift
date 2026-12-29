@@ -123,7 +123,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     return (entry.url, entry.name)
                 }
             },
-            localKeyURL: localKeyURL
+            localKeyURL: localKeyURL,
+            access: host.directConfig
         )
         host.onDirectConfigChanged = { [server] config, done in
             guard let server else { done(nil); return }

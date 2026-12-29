@@ -158,8 +158,12 @@ actor HostHTTPServer {
             TailscaleProxyPeer.isTrustedLoopbackProxy(clientIP: $0, clientPort: $1, serverPort: $2)
         },
         localKey: String = LocalKeyStore.generateKey(),
-        localKeyURL: URL? = nil
+        localKeyURL: URL? = nil,
+        access: DirectNetworkConfig = DirectNetworkConfig()
     ) {
+        // Password rules apply from the first request; the listener itself starts in configureDirect.
+        self.directConfig = access
+        self.directConfig.enabled = false
         self.pacer = pacer
         self.listener = TailHTTPServer(host: "127.0.0.1", port: port, pacer: pacer)
         self.webRoot = webRoot
@@ -348,6 +352,9 @@ actor HostHTTPServer {
 
         let clientIP = headers["x-forwarded-for"]?.split(separator: ",").last?
             .trimmingCharacters(in: .whitespaces)
+        if !local, !directConfig.tailnetOpen {
+            return await responseWithPassword(to: request, direct: false, origin: origin, peerIP: clientIP ?? "", host: host)
+        }
         return await response(to: request, local: local, direct: false, origin: origin, clientIP: clientIP, hostHeader: host)
     }
 

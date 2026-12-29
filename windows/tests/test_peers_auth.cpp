@@ -297,6 +297,36 @@ int main() {
             break;
         }
 
+        // Tailscale devices need the password once password-free access is off
+        {
+            const std::string tailnetHost = "win.ts.net:7543", origin = "https://win.ts.net:7543";
+            const std::string xff = "100.64.0.99";
+            {
+                std::lock_guard lock(state.mutex);
+                state.directCfg.password = makePasswordRecord("correct-horse");
+                state.directCfg.tailnetOpen = false;
+            }
+            const auto closed = rawRequest(mainPort, "GET", "/api/peers", tailnetHost, {{"X-Forwarded-For", xff}});
+            const auto device = rawRequest(mainPort, "GET", "/api/device", tailnetHost, {{"X-Forwarded-For", xff}});
+            const auto cookie = rawRequest(mainPort, "GET", "/api/peers", tailnetHost,
+                                           {{"X-Forwarded-For", xff}, {"Cookie", "ra_direct=A3K9M7"}});
+            const auto self = rawRequest(mainPort, "GET", "/api/peers", state.localHost,
+                                         {{"X-RemoteApp-Local", state.localKey}});
+            const auto link = rawRequest(mainPort, "GET", "/t/correct-horse", tailnetHost, {{"X-Forwarded-For", xff}});
+            {
+                std::lock_guard lock(state.mutex);
+                state.directCfg.password.clear();
+                state.directCfg.tailnetOpen = true;
+            }
+            if (closed.status != 401 || device.status == 401 || cookie.status != 200 || self.status != 200 ||
+                link.status != 302) {
+                std::fprintf(stderr, "FAIL: password access %d %d %d %d %d\n", closed.status, device.status,
+                             cookie.status, self.status, link.status);
+                rc = 1;
+                break;
+            }
+        }
+
         // 6. Local-only admin route remains 403 for Tailscale remote viewer
         auto rRemoteSettings = rawRequest(mainPort, "POST", "/api/settings", "win.ts.net:7543",
                                           {{"X-Forwarded-For", "100.64.0.99"},

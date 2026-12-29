@@ -145,6 +145,63 @@ bool directTokenMatches(std::string_view candidate, std::string_view expected) {
     return constantTimeEqual(candidate, expected);
 }
 
+static std::string toHex(const uint8_t* data, size_t size) {
+    static constexpr char digits[] = "0123456789abcdef";
+    std::string out;
+    for (size_t i = 0; i < size; ++i) {
+        out.push_back(digits[data[i] >> 4]);
+        out.push_back(digits[data[i] & 15]);
+    }
+    return out;
+}
+
+static std::string randomHex() {
+    uint8_t raw[16]{};
+    if (BCryptGenRandom(nullptr, raw, sizeof(raw), BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) return {};
+    return toHex(raw, sizeof(raw));
+}
+
+// The salt goes in as its hex text, like on the other systems.
+static std::string passwordHash(std::string_view password, const std::string& salt, int rounds) {
+    BCRYPT_ALG_HANDLE alg = nullptr;
+    if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, BCRYPT_ALG_HANDLE_HMAC_FLAG) != 0) return {};
+    uint8_t key[32]{};
+    const auto status = BCryptDeriveKeyPBKDF2(
+        alg, reinterpret_cast<PUCHAR>(const_cast<char*>(password.data())), static_cast<ULONG>(password.size()),
+        reinterpret_cast<PUCHAR>(const_cast<char*>(salt.data())), static_cast<ULONG>(salt.size()),
+        static_cast<ULONGLONG>(rounds), key, sizeof(key), 0);
+    BCryptCloseAlgorithmProvider(alg, 0);
+    return status == 0 ? toHex(key, sizeof(key)) : std::string{};
+}
+
+static bool validPasswordLength(std::string_view password) {
+    return password.size() >= 8 && password.size() <= 128;
+}
+
+std::string makePasswordRecord(std::string_view password) {
+    constexpr int kRounds = 100000;
+    if (!validPasswordLength(password)) return {};
+    const auto salt = randomHex();
+    const auto hash = salt.empty() ? std::string{} : passwordHash(password, salt, kRounds);
+    return hash.empty() ? std::string{} : std::to_string(kRounds) + "$" + salt + "$" + hash;
+}
+
+bool passwordMatches(std::string_view password, const std::string& record) {
+    const auto a = record.find('$');
+    const auto b = a == std::string::npos ? a : record.find('$', a + 1);
+    if (b == std::string::npos || !validPasswordLength(password)) return false;
+    const int rounds = std::atoi(record.c_str());
+    if (rounds < 1000 || rounds > 10000000) return false;
+    return constantTimeEqual(passwordHash(password, record.substr(a + 1, b - a - 1), rounds), record.substr(b + 1));
+}
+
+std::string newDirectSecret(const DirectConfig& cfg, std::string* err) {
+    if (cfg.password.empty()) return generateDirectToken(err);
+    auto secret = randomHex();
+    if (secret.empty() && err) *err = "Failed to generate random token";
+    return secret;
+}
+
 bool constantTimeEqual(std::string_view a, std::string_view b) {
     if (a.empty() || a.size() != b.size()) return false;
     unsigned char diff = 0;
@@ -164,6 +221,10 @@ DirectConfig parseDirectConfig(JsonVal root, bool tailscaleInstalled) {
     int port = sub.i32("port", int(DirectConfig::kDefaultPort));
     cfg.port = isValidDirectPort(port) ? static_cast<uint16_t>(port) : DirectConfig::kDefaultPort;
     cfg.token = sub.str("token");
+    cfg.password = sub.str("password");
+    cfg.chosen = sub["tailnetOpen"].isBool();
+    // Without a password nothing else could let a Tailscale device in.
+    cfg.tailnetOpen = cfg.password.empty() || sub.boolean("tailnetOpen", true);
     return cfg;
 }
 
@@ -178,6 +239,8 @@ bool saveDirectConfig(const DirectConfig& cfg, std::string* err) {
         sub.set("enabled", cfg.enabled)
            .set("port", cfg.port)
            .set("token", cfg.token);
+        if (cfg.chosen) sub.set("tailnetOpen", cfg.tailnetOpen);
+        if (!cfg.password.empty()) sub.set("password", cfg.password);
     }, err);
 }
 
@@ -377,6 +440,11 @@ void writeDirectStatus(MutJsonVal payload, const DirectConfig& cfg, const std::s
         }
     }
     if (!error.empty()) payload.set("error", error);
+    if (includeToken) {
+        payload.set("tailnetOpen", cfg.tailnetOpen)
+               .set("passwordSet", !cfg.password.empty())
+               .set("chosen", cfg.chosen);
+    }
     if (includeToken && !cfg.token.empty()) {
         payload.set("token", cfg.token);
         auto urls = payload.addArr("urls");

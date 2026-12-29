@@ -1,3 +1,4 @@
+import CommonCrypto
 import Darwin
 import Foundation
 import Security
@@ -15,16 +16,40 @@ struct DirectNetworkConfig: Equatable, Sendable {
 
     var enabled: Bool = false
     var port: UInt16 = defaultPort
+    /// What a signed-in browser keeps in its cookie; also in the QR link.
     var token: String = ""
+    /// Tailscale devices connect without a password.
+    var tailnetOpen = true
+    /// The user has picked a password or password-free access.
+    var chosen = false
+    /// Salted hash, empty when no password is set.
+    var password = ""
 
     var dictionary: [String: Any] {
-        ["enabled": enabled, "port": Int(port), "token": token]
+        var dict: [String: Any] = ["enabled": enabled, "port": Int(port), "token": token]
+        if chosen { dict["tailnetOpen"] = tailnetOpen }
+        if !password.isEmpty { dict["password"] = password }
+        return dict
     }
 
-    init(enabled: Bool = false, port: UInt16 = defaultPort, token: String = "") {
+    init(
+        enabled: Bool = false, port: UInt16 = defaultPort, token: String = "",
+        tailnetOpen: Bool = true, chosen: Bool = false, password: String = ""
+    ) {
         self.enabled = enabled
         self.port = port
         self.token = token
+        self.tailnetOpen = tailnetOpen
+        self.chosen = chosen
+        self.password = password
+    }
+
+    fileprivate mutating func readAccess(_ dict: [String: Any]) {
+        password = dict["password"] as? String ?? ""
+        let open = JSONObject.bool(dict, "tailnetOpen")
+        chosen = open != nil
+        // Without a password nothing else could let a Tailscale device in.
+        tailnetOpen = password.isEmpty || open != false
     }
 
     init?(dictionary dict: [String: Any]) {
@@ -34,6 +59,58 @@ struct DirectNetworkConfig: Equatable, Sendable {
         self.enabled = enabled
         self.port = UInt16(port)
         self.token = token
+        readAccess(dict)
+    }
+
+    /// New cookie secret: long once a password is set, otherwise the short code that people type.
+    mutating func renewToken() {
+        token = password.isEmpty ? Self.generateToken() : Self.randomHex()
+    }
+
+    private static func hex(_ bytes: [UInt8]) -> String {
+        let digits = Array("0123456789abcdef".utf8)
+        return String(decoding: bytes.flatMap { [digits[Int($0 >> 4)], digits[Int($0 & 15)]] }, as: UTF8.self)
+    }
+
+    private static func randomHex() -> String {
+        var bytes = [UInt8](repeating: 0, count: 16)
+        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else { return "" }
+        return hex(bytes)
+    }
+
+    /// The salt goes in as its hex text, like on the other systems.
+    private static func passwordHash(_ password: String, salt: String, rounds: UInt32) -> String {
+        var key = [UInt8](repeating: 0, count: 32)
+        let saltBytes = Array(salt.utf8)
+        let status = CCKeyDerivationPBKDF(
+            CCPBKDFAlgorithm(kCCPBKDF2), password, password.utf8.count, saltBytes, saltBytes.count,
+            CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256), rounds, &key, key.count
+        )
+        return status == Int32(kCCSuccess) ? hex(key) : ""
+    }
+
+    static let passwordLength = 8...128
+
+    /// Nil when the length is outside 8...128 bytes.
+    static func passwordRecord(_ password: String) -> String? {
+        guard passwordLength.contains(password.utf8.count) else { return nil }
+        let rounds: UInt32 = 100_000
+        let salt = randomHex()
+        let hash = salt.isEmpty ? "" : passwordHash(password, salt: salt, rounds: rounds)
+        return hash.isEmpty ? nil : "\(rounds)$\(salt)$\(hash)"
+    }
+
+    static func passwordMatches(_ password: String, record: String) -> Bool {
+        let parts = record.split(separator: "$").map(String.init)
+        guard parts.count == 3, let rounds = UInt32(parts[0]), (1_000...10_000_000).contains(rounds),
+              passwordLength.contains(password.utf8.count) else { return false }
+        return constantTimeEqual(passwordHash(password, salt: parts[1], rounds: rounds), parts[2])
+    }
+
+    /// What the user types: the password, or the code from an installation without one.
+    func accepts(_ candidate: String) -> Bool {
+        Self.tokenMatches(candidate.trimmingCharacters(in: .whitespacesAndNewlines), expected: token)
+            || Self.passwordMatches(candidate, record: password)
     }
 
     private static let crockfordAlphabet = Array("0123456789ABCDEFGHJKMNPQRSTVWXYZ".utf8)
@@ -539,7 +616,9 @@ enum SettingsStore {
                 let port = JSONObject.int(sub, "port").flatMap { (1...65535).contains($0) ? UInt16($0) : nil }
                     ?? DirectNetworkConfig.defaultPort
                 let token = (sub["token"] as? String) ?? ""
-                return DirectNetworkConfig(enabled: enabled, port: port, token: token)
+                var partial = DirectNetworkConfig(enabled: enabled, port: port, token: token)
+                partial.readAccess(sub)
+                return partial
             }
         }
         return DirectNetworkConfig(enabled: !tailscaleInstalled())

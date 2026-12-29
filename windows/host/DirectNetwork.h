@@ -11,7 +11,10 @@ struct DirectConfig {
     static constexpr uint16_t kDefaultPort = 7544;
     bool enabled = false;
     uint16_t port = kDefaultPort;
-    std::string token;
+    std::string token;       // what a signed-in browser keeps in its cookie; also in the QR link
+    bool tailnetOpen = true; // Tailscale devices connect without a password
+    bool chosen = false;     // the user has picked a password or password-free access
+    std::string password;    // salted hash, empty when no password is set
 };
 
 struct DirectInterface {
@@ -25,6 +28,11 @@ std::string generateDirectToken(std::string* err = nullptr);
 bool isShortDirectToken(std::string_view token);
 std::string normalizeShortDirectCandidate(std::string_view candidate);
 bool directTokenMatches(std::string_view candidate, std::string_view expected);
+// Salted PBKDF2-SHA256 record, empty when the length is outside 8..128 bytes.
+std::string makePasswordRecord(std::string_view password);
+bool passwordMatches(std::string_view password, const std::string& record);
+// New cookie secret: long once a password is set, otherwise the short code that people type.
+std::string newDirectSecret(const DirectConfig& cfg, std::string* err = nullptr);
 bool constantTimeEqual(std::string_view a, std::string_view b);
 
 DirectConfig parseDirectConfig(JsonVal root, bool tailscaleInstalled);

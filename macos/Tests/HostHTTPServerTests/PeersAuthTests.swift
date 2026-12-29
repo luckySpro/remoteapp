@@ -268,6 +268,50 @@ final class PeersAuthTests: XCTestCase {
             on: mainPort
         )
         XCTAssertEqual(remoteDirectPost.status, 403)
+
+        // 7. Tailscale with a password: same sign-in as Direct Network, device exchange stays open.
+        let record = try XCTUnwrap(DirectNetworkConfig.passwordRecord("correct-horse"))
+        try await srv.configureDirect(DirectNetworkConfig(
+            enabled: false, port: directPort, token: "secret-cookie", tailnetOpen: false, chosen: true, password: record
+        ))
+        func tailnet(_ path: String, _ headers: [String: String] = [:], method: String = "GET", body: String = "") throws -> WireResponse {
+            var all = ["X-Forwarded-For": "100.64.0.99"]
+            for (key, value) in headers { all[key] = value }
+            return try request(path, method: method, hostHeader: "mac.ts.net:7543", headers: all, body: Data(body.utf8), on: mainPort)
+        }
+        let post = ["Origin": "https://mac.ts.net:7543", "Content-Type": "application/json"]
+        XCTAssertEqual(try tailnet("/api/peers").status, 401)
+        XCTAssertEqual(try tailnet("/api/device").status, 200)
+        XCTAssertEqual(try tailnet("/api/auth", post, method: "POST", body: "{\"token\":\"wrong-horse\"}").status, 401)
+        XCTAssertEqual(try tailnet("/api/auth", post, method: "POST", body: "{\"token\":\"correct-horse\"}").status, 200)
+        XCTAssertEqual(try tailnet("/t/correct-horse").status, 302)
+        XCTAssertEqual(try tailnet("/api/peers", ["Cookie": "ra_direct=secret-cookie"]).status, 200)
+    }
+
+    func testPasswordRecordsMatchTheOtherSystems() throws {
+        // Same vector as windows/tests/test_direct_network.cpp and linux/tests/test_peers_auth.c.
+        let shared = "1000$00112233445566778899aabbccddeeff$c225953d65bfe30ec3edd9dc67879b82882f3706a5f9bde4230f3efc0de39e27"
+        XCTAssertTrue(DirectNetworkConfig.passwordMatches("correct horse", record: shared))
+        XCTAssertFalse(DirectNetworkConfig.passwordMatches("correct horsf", record: shared))
+        XCTAssertFalse(DirectNetworkConfig.passwordMatches("correct horse", record: ""))
+        XCTAssertNil(DirectNetworkConfig.passwordRecord("short"))
+
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("RemoteApp-password-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let file = root.appendingPathComponent("settings.json")
+        var config = DirectNetworkConfig(enabled: true, tailnetOpen: false, chosen: true, password: shared)
+        config.renewToken()
+        XCTAssertEqual(config.token.count, 32)
+        try SettingsStore.saveDirectNetwork(config, to: file)
+        let loaded = SettingsStore.loadDirectNetwork(from: file, tailscaleInstalled: { true })
+        XCTAssertFalse(loaded.tailnetOpen)
+        XCTAssertTrue(loaded.chosen)
+        XCTAssertTrue(loaded.accepts("correct horse"))
+        XCTAssertTrue(loaded.accepts(config.token))
+
+        // Without a password the gate can never close.
+        try Data("{\"directNetwork\":{\"enabled\":true,\"port\":7544,\"token\":\"A3K9M7\",\"tailnetOpen\":false}}".utf8).write(to: file)
+        XCTAssertTrue(SettingsStore.loadDirectNetwork(from: file, tailscaleInstalled: { true }).tailnetOpen)
     }
 
     func testConcurrentDiscoveryPreservesEachCallersRecentPeersAndNodes() async throws {

@@ -727,10 +727,14 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
         res.set_header("Cache-Control", "public, max-age=86400");
     });
     auto serveIndexHtml = [&, web, isDirect, buildStatusDoc](const Req& r, Res& res) {
-        bool allowInline = !isDirect;
-        if (isDirect) {
-            std::string tok;
-            { std::lock_guard lock(mutex); tok = directCfg.token; }
+        std::string tok;
+        bool allowInline = false;
+        {
+            std::lock_guard lock(mutex);
+            tok = directCfg.token;
+            allowInline = !isDirect && (directCfg.tailnetOpen || state.local(r));
+        }
+        if (!allowInline) {
             auto sc = res.headers.find("Set-Cookie");
             bool bootstrapped = (sc != res.headers.end() && sc->second.find("Max-Age=0") == std::string::npos);
             allowInline = bootstrapped || isDirectCookieValid(r, tok);
