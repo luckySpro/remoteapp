@@ -324,13 +324,14 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
   async function refreshList(force = false) {
     if (mode !== 'apps') return;
     try {
-      const next = await (window.__raAppsFetch
-        ? window.__raAppsFetch.then((r) => (r.ok ? r.json() : Promise.reject(new Error())))
-        : api('/api/apps'));
+      const prefetch = window.__raAppsFetch;
       window.__raAppsFetch = null;
+      const early = prefetch && (await prefetch.then((r) => (r.ok ? r.json() : null)).catch(() => null));
+      const next = early || (await api('/api/apps'));
       list = { windows: [], apps: [], ...next, loaded: true };
+      // Hosts list windows front to back; a fixed order keeps cards from moving under the pointer.
+      list.windows.sort((a, b) => (a.app || '').localeCompare(b.app || '') || a.id.length - b.id.length || (a.id < b.id ? -1 : 1));
     } catch {
-      window.__raAppsFetch = null;
       list = { ...list, loaded: true };
     }
     const now = JSON.stringify([list.windows.map((w) => [w.id, w.title]), list.apps.length]);
@@ -409,6 +410,8 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
         poster.hidden = true;
         document.body.classList.remove('ra-wait');
         performance.mark('ra-live');
+        if (latency != null) $('raStat').textContent = tr('stat', { ms: latency, kb: 0 });
+        pollStats();
         if (!item.windowId) return;
         setTimeout(() => {
           if (active === item) remember(item);

@@ -547,6 +547,8 @@ function startViewer() {
     try {
       const rect = await request;
       if (view !== wanted || getCurrent() !== cur) return;
+      // The new picture may have overtaken this answer; on a still window no other would follow.
+      if (!cur.wasPaused) cur.sendRaw?.('request-keyframe');
       cur.wasPaused = false;
       answered = true;
       windowMap.set(wanted ? rect : null);
@@ -604,7 +606,7 @@ function startViewer() {
       if (!hasPlayedFirstFrame) {
         hasPlayedFirstFrame = true;
         initialHideUntil = performance.now() + 2800;
-        reveal(2800);
+        collapse(); // the launcher bar opens the tools on demand
       } else {
         scheduleHide();
       }

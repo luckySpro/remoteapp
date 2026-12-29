@@ -149,3 +149,4 @@ body.ra-wait #connection:not(.failed) { display: none; }
 .ra .code span { text-transform: uppercase; }
 .ra .btn, .ra .dev, .ra .win, .ra .app { cursor: default; }
 @media (max-width: 720px) { .ra .win[aria-selected] .shot { padding: 8px; } }
+body.ra-open #revealBar { display: none; }
