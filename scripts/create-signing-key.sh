@@ -15,7 +15,6 @@ x509_extensions = usage
 prompt = no
 [name]
 CN = RemoteApp Release
-O = M&J Group
 [usage]
 basicConstraints = critical, CA:false
 keyUsage = critical, digitalSignature
