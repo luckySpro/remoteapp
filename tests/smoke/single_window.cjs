@@ -1,5 +1,5 @@
 // Runs the built host on a real desktop session and opens one application window in a browser.
-// Usage: node single_window.cjs macos <TailRemote.app> | windows <build-output-dir>
+// Usage: node single_window.cjs macos <RemoteApp.app> | windows <build-output-dir>
 const { spawn, spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -17,7 +17,7 @@ const fail = (message) => { throw new Error(message); };
 fs.mkdirSync(OUT, { recursive: true });
 
 function direct() {
-  const cli = mac ? path.join(target, 'Contents/MacOS/TailRemote') : path.join(target, 'tailremote.com');
+  const cli = mac ? path.join(target, 'Contents/MacOS/RemoteApp') : path.join(target, 'remoteapp.com');
   const run = spawnSync(cli, ['direct', 'on', '--port', String(PORT)], { encoding: 'utf8', timeout: 60000 });
   const text = `${run.stdout || ''}${run.stderr || ''}`;
   const found = text.match(/(https?:\/\/[^/\s]+)\/(?:t\/|\?token=)(\w+)/) || fail('No direct URL: ' + text);
@@ -31,10 +31,10 @@ let browser;
   const { token } = url;
   const log = fs.openSync(path.join(OUT, 'host.log'), 'w');
   host = mac
-    ? spawn(path.join(target, 'Contents/MacOS/TailRemote'), ['--headless'], { stdio: ['ignore', log, log] })
-    : spawn(path.join(target, 'TailRemote.exe'), ['--tray'], { stdio: ['ignore', log, log] });
+    ? spawn(path.join(target, 'Contents/MacOS/RemoteApp'), ['--headless'], { stdio: ['ignore', log, log] })
+    : spawn(path.join(target, 'RemoteApp.exe'), ['--tray'], { stdio: ['ignore', log, log] });
   const api = (route, options = {}) => fetch(url.origin + route, {
-    ...options, headers: { Cookie: 'tr_direct=' + token, Origin: url.origin, 'Content-Type': 'application/json' },
+    ...options, headers: { Cookie: 'ra_direct=' + token, Origin: url.origin, 'Content-Type': 'application/json' },
   });
   let list;
   for (let i = 0; i < 60 && !list; i += 1) {

@@ -16,11 +16,11 @@
 #include <time.h>
 #include <unistd.h>
 
-#ifndef TAILREMOTE_VERSION
-#define TAILREMOTE_VERSION "2.0.0"
+#ifndef REMOTEAPP_VERSION
+#define REMOTEAPP_VERSION "2.0.0"
 #endif
 
-static const char *const k_service_name = "tailremote-host.service";
+static const char *const k_service_name = "remoteapp-host.service";
 
 static void sleep_ms(int ms) {
     struct timespec ts = { ms / 1000, (long)(ms % 1000) * 1000000L };
@@ -48,7 +48,7 @@ int tr_cli_cmd_start(int argc, char **argv) {
     uint16_t port = tr_cli_host_port();
     for (int i = 0; i < argc; ++i) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
-            printf("Usage: tailremote start\n");
+            printf("Usage: remoteapp start\n");
             return 0;
         }
         char msg[160];
@@ -64,7 +64,7 @@ int tr_cli_cmd_start(int argc, char **argv) {
     }
 
     if (!tr_proc_find_in_path("systemctl")) {
-        return tr_cli_fail("systemctl is not available. Start the host directly with `tailremote up`.");
+        return tr_cli_fail("systemctl is not available. Start the host directly with `remoteapp up`.");
     }
 
     const char *sd_argv[] = { "systemctl", "--user", "start", k_service_name, NULL };
@@ -106,7 +106,7 @@ int tr_cli_cmd_start(int argc, char **argv) {
     }
 
     char msg[128];
-    snprintf(msg, sizeof(msg), "Timed out waiting for TailRemote host on 127.0.0.1:%u.", (unsigned)port);
+    snprintf(msg, sizeof(msg), "Timed out waiting for RemoteApp host on 127.0.0.1:%u.", (unsigned)port);
     return tr_cli_fail(msg);
 }
 
@@ -129,7 +129,7 @@ static bool systemd_service_is_active(void) {
     return active;
 }
 
-static bool pid_matches_tailremote_exe(int pid_num, const struct stat *self_exe_st,
+static bool pid_matches_remoteapp_exe(int pid_num, const struct stat *self_exe_st,
                                        bool has_self_exe) {
     char exe_path[96];
     snprintf(exe_path, sizeof(exe_path), "/proc/%d/exe", pid_num);
@@ -148,8 +148,8 @@ static bool pid_matches_tailremote_exe(int pid_num, const struct stat *self_exe_
 
     const char *slash = strrchr(link_buf, '/');
     const char *base = slash ? slash + 1 : link_buf;
-    return strcmp(base, "tailremote") == 0 ||
-           strcmp(base, "tailremote (deleted)") == 0;
+    return strcmp(base, "remoteapp") == 0 ||
+           strcmp(base, "remoteapp (deleted)") == 0;
 }
 
 static bool proc_has_wayland_display(int pid_num) {
@@ -191,7 +191,7 @@ static bool proc_has_wayland_display(int pid_num) {
     return has_wl;
 }
 
-static bool match_tailremote_host_cmdline(int pid_num, const char *buf, size_t len,
+static bool match_remoteapp_host_cmdline(int pid_num, const char *buf, size_t len,
                                           uint16_t target_port) {
     const char *argv[64];
     size_t argc = 0;
@@ -205,12 +205,12 @@ static bool match_tailremote_host_cmdline(int pid_num, const char *buf, size_t l
     if (argc < 1) return false;
 
     if (argc == 1) {
-        return target_port == 7442 && !proc_has_wayland_display(pid_num);
+        return target_port == 7542 && !proc_has_wayland_display(pid_num);
     }
 
     if (strcmp(argv[1], "up") != 0) return false;
 
-    uint16_t proc_port = 7442;
+    uint16_t proc_port = 7542;
     for (size_t i = 2; i + 1 < argc; ++i) {
         if (strcmp(argv[i], "--port") == 0) {
             int p = 0;
@@ -246,7 +246,7 @@ static bool stop_running_up_instances(uint16_t target_port) {
         struct stat st;
         if (stat(pdir, &st) != 0 || st.st_uid != my_uid) continue;
 
-        if (!pid_matches_tailremote_exe(pid_num, &self_exe_st, has_self_exe)) continue;
+        if (!pid_matches_remoteapp_exe(pid_num, &self_exe_st, has_self_exe)) continue;
 
         char cmd_path[96];
         snprintf(cmd_path, sizeof(cmd_path), "/proc/%d/cmdline", pid_num);
@@ -259,7 +259,7 @@ static bool stop_running_up_instances(uint16_t target_port) {
         if (n <= 0) continue;
         buf[n] = '\0';
 
-        if (match_tailremote_host_cmdline(pid_num, buf, (size_t)n, target_port)) {
+        if (match_remoteapp_host_cmdline(pid_num, buf, (size_t)n, target_port)) {
             if (kill(pid, SIGTERM) == 0) {
                 pids[pid_count++] = pid;
             }
@@ -287,7 +287,7 @@ int tr_cli_cmd_stop(int argc, char **argv) {
     uint16_t port = tr_cli_host_port();
     for (int i = 0; i < argc; ++i) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
-            printf("Usage: tailremote stop [--port <N>]\n");
+            printf("Usage: remoteapp stop [--port <N>]\n");
             return 0;
         }
         if (strcmp(argv[i], "--port") == 0) {
@@ -328,7 +328,7 @@ int tr_cli_cmd_stop(int argc, char **argv) {
         stopped = true;
     }
 
-    printf("%s\n", stopped ? "Stopped TailRemote." : "TailRemote is not running.");
+    printf("%s\n", stopped ? "Stopped RemoteApp." : "RemoteApp is not running.");
     return 0;
 }
 
@@ -352,7 +352,7 @@ int tr_cli_cmd_update(int argc, char **argv) {
     bool check_only = false;
     for (int i = 0; i < argc; ++i) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
-            printf("Usage: tailremote update [--check]\n");
+            printf("Usage: remoteapp update [--check]\n");
             return 0;
         }
         if (strcmp(argv[i], "--check") == 0) {
@@ -365,12 +365,12 @@ int tr_cli_cmd_update(int argc, char **argv) {
     }
 
     tr_update_info_t info;
-    if (!tr_update_fetch(TAILREMOTE_VERSION, NULL, &info)) {
+    if (!tr_update_fetch(REMOTEAPP_VERSION, NULL, &info)) {
         return tr_cli_fail("Could not check for updates.");
     }
 
     if (!info.available || !info.latest[0]) {
-        printf("Up to date (%s).\n", info.current[0] ? info.current : TAILREMOTE_VERSION);
+        printf("Up to date (%s).\n", info.current[0] ? info.current : REMOTEAPP_VERSION);
         return 0;
     }
 
@@ -378,7 +378,7 @@ int tr_cli_cmd_update(int argc, char **argv) {
     bool has_cmd = tr_update_format_command(info.latest, info.pkg_url, info.sha256, cmd, sizeof(cmd));
 
     if (check_only) {
-        printf("Current:  %s\n", info.current[0] ? info.current : TAILREMOTE_VERSION);
+        printf("Current:  %s\n", info.current[0] ? info.current : REMOTEAPP_VERSION);
         printf("Latest:   %s\n", info.latest);
         if (info.release_url[0]) {
             printf("Release:  %s\n", info.release_url);
@@ -402,7 +402,7 @@ int tr_cli_cmd_update(int argc, char **argv) {
     }
 
     printf("Updating %s -> %s...\n",
-           info.current[0] ? info.current : TAILREMOTE_VERSION,
+           info.current[0] ? info.current : REMOTEAPP_VERSION,
            info.latest);
     fflush(stdout);
 

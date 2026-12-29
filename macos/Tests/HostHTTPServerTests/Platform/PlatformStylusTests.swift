@@ -2,7 +2,7 @@ import AppKit
 import CoreGraphics
 import Foundation
 import XCTest
-@testable import TailRemote
+@testable import RemoteApp
 
 final class PlatformStylusTests: XCTestCase {
     private static func makePenFrame(
@@ -118,7 +118,7 @@ final class PlatformStylusTests: XCTestCase {
             direct: false,
             directToken: nil,
             clientIP: "127.0.0.1",
-            hostHeader: "127.0.0.1:17581"
+            hostHeader: "127.0.0.1:17591"
         ))
         XCTAssertEqual(resp.status, 200)
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: resp.body) as? [String: Any])
@@ -369,7 +369,7 @@ final class PlatformStylusTests: XCTestCase {
         XCTAssertTrue(daemonForwarded.isEmpty)
 
         // Also test real PrivilegedInputClient against non-existent socket does not invoke willSend
-        let missingClient = PrivilegedInputClient(socketPath: "/tmp/tailremote-nonexistent-\(UUID().uuidString).sock")
+        let missingClient = PrivilegedInputClient(socketPath: "/tmp/remoteapp-nonexistent-\(UUID().uuidString).sock")
         var willSendCalled = false
         XCTAssertFalse(missingClient.forward(
             sessionID: "s-none",

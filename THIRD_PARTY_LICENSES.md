@@ -1,6 +1,6 @@
 # Third-Party Licenses
 
-remoteapp is a modified version of [TailRemote](https://github.com/LewisOrton/tailremote) v2.5.1 by LewisOrton, first modified on 2026-12-29, under the same AGPL-3.0 license.
+RemoteApp is a modified version of [TailRemote](https://github.com/LewisOrton/tailremote) v2.5.1 by LewisOrton, first modified on 2026-12-29, under the same AGPL-3.0 license.
 
 The web page includes:
 

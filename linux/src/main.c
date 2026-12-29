@@ -25,8 +25,8 @@
 #include <time.h>
 #include <unistd.h>
 
-#ifndef TAILREMOTE_VERSION
-#define TAILREMOTE_VERSION "2.0.0"
+#ifndef REMOTEAPP_VERSION
+#define REMOTEAPP_VERSION "2.0.0"
 #endif
 
 static volatile sig_atomic_t g_stop = 0;
@@ -49,8 +49,8 @@ static void resolve_default_web_dir(char *out, size_t cap) {
     const char *candidates[] = {
         "web",
         "../web",
-        "/usr/share/tailremote/web",
-        "/usr/local/share/tailremote/web",
+        "/usr/share/remoteapp/web",
+        "/usr/local/share/remoteapp/web",
     };
     for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); ++i) {
         if (dir_has_index(candidates[i])) {
@@ -63,41 +63,41 @@ static void resolve_default_web_dir(char *out, size_t cap) {
 
 static void print_help(void) {
     printf(
-        "TailRemote %s (Linux / Omarchy native host)\n\n"
+        "RemoteApp %s (Linux / Omarchy native host)\n\n"
         "Usage:\n"
-        "  tailremote                         Open the native Wayland Hub UI (or 'up' when headless)\n"
-        "  tailremote start                   Start tailremote-host.service and wait until ready\n"
-        "  tailremote stop                    Stop the running TailRemote host\n"
-        "  tailremote status                  Show host status, URL, displays, and diagnostics\n"
-        "  tailremote direct on [--port N]    Enable Direct Network (LAN / VPN) listener\n"
-        "  tailremote direct off              Disable Direct Network listener\n"
-        "  tailremote direct rotate-token     Generate a new Direct Network access token\n"
-        "  tailremote direct port <N>         Set Direct Network listener port\n"
-        "  tailremote direct status           Show Direct Network status and share URLs\n"
-        "  tailremote direct token            Print the Direct Network access token\n"
-        "  tailremote update [--check]        Check for updates and install if available\n"
-        "  tailremote wake <peer|mac> [--broadcast <ip>]\n"
+        "  remoteapp                         Open the native Wayland Hub UI (or 'up' when headless)\n"
+        "  remoteapp start                   Start remoteapp-host.service and wait until ready\n"
+        "  remoteapp stop                    Stop the running RemoteApp host\n"
+        "  remoteapp status                  Show host status, URL, displays, and diagnostics\n"
+        "  remoteapp direct on [--port N]    Enable Direct Network (LAN / VPN) listener\n"
+        "  remoteapp direct off              Disable Direct Network listener\n"
+        "  remoteapp direct rotate-token     Generate a new Direct Network access token\n"
+        "  remoteapp direct port <N>         Set Direct Network listener port\n"
+        "  remoteapp direct status           Show Direct Network status and share URLs\n"
+        "  remoteapp direct token            Print the Direct Network access token\n"
+        "  remoteapp update [--check]        Check for updates and install if available\n"
+        "  remoteapp wake <peer|mac> [--broadcast <ip>]\n"
         "                                     Send Wake-on-LAN packet to an offline peer or MAC\n"
-        "  tailremote panel [options]         Open the native Wayland / Omarchy Hub UI\n"
-        "  tailremote up [options]            Run the TailRemote host server in the foreground\n"
-        "  tailremote --version, -v           Print version\n"
-        "  tailremote --help, -h              Show this help\n\n"
+        "  remoteapp panel [options]         Open the native Wayland / Omarchy Hub UI\n"
+        "  remoteapp up [options]            Run the RemoteApp host server in the foreground\n"
+        "  remoteapp --version, -v           Print version\n"
+        "  remoteapp --help, -h              Show this help\n\n"
         "Options for 'panel':\n"
-        "  --port <N>                         Local host HTTP port to query (default: 7442)\n"
+        "  --port <N>                         Local host HTTP port to query (default: 7542)\n"
         "  --theme <colors.toml>              Override Omarchy theme palette file\n"
         "  --render-preview <out.png>         Render headless 2x HiDPI PNG screenshot and exit\n"
         "  --scale <1..4>                     Scale factor for --render-preview (default: 2)\n\n"
         "Options for 'up':\n"
-        "  --port <N>                         Local HTTP listen port (default: 7442)\n"
-        "  --https-port <N>                   Tailscale Serve HTTPS port (default: 7443)\n"
+        "  --port <N>                         Local HTTP listen port (default: 7542)\n"
+        "  --https-port <N>                   Tailscale Serve HTTPS port (default: 7543)\n"
         "  --web-dir <DIR>                    Path to web/ static assets\n"
         "  --headless                         Create a headless Hyprland output if no display exists\n"
         "  --direct                           Direct Network mode (0.0.0.0 + session token auth)\n"
         "  --token <TOKEN>                    Custom token for --direct mode\n"
         "  --no-serve                         Do not run 'tailscale serve --bg'\n"
         "  --allow-local                      Allow WebRTC offers from 127.0.0.1 (testing)\n\n"
-        "Troubleshooting & agent guide: https://tailremote.com/SKILL.md\n",
-        TAILREMOTE_VERSION);
+        "Troubleshooting & agent guide: https://raw.githubusercontent.com/luckySpro/remoteapp/HEAD/SKILL.md\n",
+        REMOTEAPP_VERSION);
 }
 
 typedef enum {
@@ -230,7 +230,7 @@ static bool has_executable_in_path(const char *name) {
 }
 
 static const char *probe_pipewire_state(void) {
-#ifndef TAILREMOTE_HAS_PIPEWIRE
+#ifndef REMOTEAPP_HAS_PIPEWIRE
     return "disabled";
 #else
     const char *remote = getenv("PIPEWIRE_REMOTE");
@@ -304,7 +304,7 @@ static void print_local_diagnostics(void) {
     const char *portal_state = tr_diag_probe_portal();
     printf("Subsystems: pipewire=%s, portal=%s, wl-clipboard=%s\n",
            pw_state, portal_state, has_wl_clip ? "ok" : "missing");
-    printf("Logs:       journalctl --user -u tailremote-host.service -n 50 --no-pager\n");
+    printf("Logs:       journalctl --user -u remoteapp-host.service -n 50 --no-pager\n");
 }
 
 static void append_meta(char *buf, size_t cap, size_t *len, const char *part) {
@@ -334,7 +334,7 @@ static const char *detect_platform_tag(const tr_jv_t *status_root) {
 }
 
 static int cmd_status(int argc, char **argv) {
-    uint16_t port = 7442;
+    uint16_t port = 7542;
     for (int i = 0; i < argc; ++i) {
         if (strcmp(argv[i], "--port") == 0 && i + 1 < argc) {
             int v = atoi(argv[++i]);
@@ -345,11 +345,11 @@ static int cmd_status(int argc, char **argv) {
     status_query_err_t qerr = STATUS_Q_OK;
     tr_jv_t *root = query_local_status(port, &qerr);
 
-    printf("TailRemote %s (%s)\n", TAILREMOTE_VERSION, detect_platform_tag(root));
+    printf("RemoteApp %s (%s)\n", REMOTEAPP_VERSION, detect_platform_tag(root));
 
     if (!root) {
         if (qerr == STATUS_Q_NOT_RUNNING) {
-            printf("Status:     Not running (start with: systemctl --user start tailremote-host.service)\n");
+            printf("Status:     Not running (start with: systemctl --user start remoteapp-host.service)\n");
         } else if (qerr == STATUS_Q_TIMEOUT) {
             printf("Status:     Unresponsive (timed out querying 127.0.0.1:%u/api/status)\n", (unsigned)port);
         } else {
@@ -366,7 +366,7 @@ static int cmd_status(int argc, char **argv) {
 
     const tr_jv_t *direct = tr_jv_get(root, "direct");
     bool direct_enabled = tr_jv_bool(tr_jv_get(direct, "enabled"), false);
-    int64_t direct_port = tr_jv_i64(tr_jv_get(direct, "port"), 7444);
+    int64_t direct_port = tr_jv_i64(tr_jv_get(direct, "port"), 7544);
     if (direct_enabled) {
         printf("Direct:     enabled (port %lld)\n", (long long)direct_port);
     } else {
@@ -512,7 +512,7 @@ static int cmd_status(int argc, char **argv) {
 static int cmd_up(int argc, char **argv) {
     tr_host_config_t cfg;
     memset(&cfg, 0, sizeof(cfg));
-    cfg.port = 7442;
+    cfg.port = 7542;
     cfg.https_port = TR_TS_DEFAULT_HTTPS_PORT;
 
     char default_web[PATH_MAX];
@@ -564,7 +564,7 @@ static int cmd_up(int argc, char **argv) {
 
     tr_host_t *host = tr_host_create(&cfg);
     if (!host) {
-        fprintf(stderr, "Failed to initialize TailRemote host\n");
+        fprintf(stderr, "Failed to initialize RemoteApp host\n");
         return 1;
     }
     if (tr_host_start(host) != 0) {
@@ -573,7 +573,7 @@ static int cmd_up(int argc, char **argv) {
         return 1;
     }
 
-    printf("TailRemote %s running\n", TAILREMOTE_VERSION);
+    printf("RemoteApp %s running\n", REMOTEAPP_VERSION);
     printf("  Local HTTP: http://%s:%u\n",
            cfg.direct_mode ? "0.0.0.0" : "127.0.0.1",
            (unsigned)tr_host_http_port(host));
@@ -589,7 +589,7 @@ static int cmd_up(int argc, char **argv) {
         nanosleep(&ts, NULL);
     }
 
-    printf("\nShutting down TailRemote...\n");
+    printf("\nShutting down RemoteApp...\n");
     tr_host_destroy(host);
     return 0;
 }
@@ -597,7 +597,7 @@ static int cmd_up(int argc, char **argv) {
 static int cmd_panel(int argc, char **argv) {
     tr_panel_config_t cfg;
     memset(&cfg, 0, sizeof(cfg));
-    cfg.host_port = 7442;
+    cfg.host_port = 7542;
     cfg.preview_scale = 2;
 
     for (int i = 0; i < argc; ++i) {
@@ -673,7 +673,7 @@ int main(int argc, char **argv) {
         return cmd_up(0, NULL);
     }
     if (strcmp(argv[1], "--version") == 0 || strcmp(argv[1], "-v") == 0) {
-        printf("tailremote %s (%s)\n", TAILREMOTE_VERSION, detect_platform_tag(NULL));
+        printf("remoteapp %s (%s)\n", REMOTEAPP_VERSION, detect_platform_tag(NULL));
         return 0;
     }
     if (strcmp(argv[1], "help") == 0 || strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0) {

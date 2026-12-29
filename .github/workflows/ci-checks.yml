@@ -215,7 +215,7 @@ jobs:
             -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
             -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
           cmake --build build-linux-asan --parallel --target \
-            tailremote test_proc test_tailhttp_guards test_wol test_input_xkb test_update_check test_local_auth test_serve_error_log test_tailscale test_tailscale_proxy_peer test_transfer_sanitize test_vaapi_hevc_geom test_vaapi_dmabuf_import test_encoder_sw test_portal_pipewire test_direct_token_persistence test_sway_displays test_peers_auth test_mdns test_media_clock test_cursor_hash test_host_media_wire test_stylus_wire test_transfer_export test_cli_subcommands
+            remoteapp test_proc test_tailhttp_guards test_wol test_input_xkb test_update_check test_local_auth test_serve_error_log test_tailscale test_tailscale_proxy_peer test_transfer_sanitize test_vaapi_hevc_geom test_vaapi_dmabuf_import test_encoder_sw test_portal_pipewire test_direct_token_persistence test_sway_displays test_peers_auth test_mdns test_media_clock test_cursor_hash test_host_media_wire test_stylus_wire test_transfer_export test_cli_subcommands
           ctest --test-dir build-linux-asan --output-on-failure \
             -R "^(test_proc|test_tailhttp_guards|test_wol|test_input_xkb|test_update_check|test_local_auth|test_serve_error_log|test_tailscale|test_tailscale_proxy_peer|test_transfer_sanitize|test_vaapi_hevc_geom|test_vaapi_dmabuf_import|test_encoder_sw|test_portal_pipewire|test_portal_gnome|test_direct_token_persistence|test_sway_displays|test_peers_auth|test_mdns|test_media_clock|test_cursor_hash|test_host_media_wire|test_stylus_wire|test_transfer_export|test_cli_subcommands)$"
 
@@ -253,13 +253,13 @@ jobs:
 
       - name: Package and verify .deb
         run: |
-          ldd build-linux/tailremote
+          ldd build-linux/remoteapp
           ./linux/packaging/deb/build-deb.sh \
-            --binary build-linux/tailremote \
+            --binary build-linux/remoteapp \
             --version 0.0.0-ci \
             --arch "${{ matrix.arch }}" \
             --out-dir dist
-          DEB="dist/tailremote_0.0.0-ci_${{ matrix.arch }}.deb"
+          DEB="dist/remoteapp_0.0.0-ci_${{ matrix.arch }}.deb"
           dpkg-deb --info "$DEB"
           dpkg-deb --contents "$DEB"
 
@@ -297,20 +297,20 @@ jobs:
         run: |
           ./macos/build.sh
           # A plain artifact upload drops the executable bit, so keep the app in its own archive.
-          ditto -c -k --keepParent macos/.build/TailRemote.app macos/.build/TailRemote.zip
+          ditto -c -k --keepParent macos/.build/RemoteApp.app macos/.build/RemoteApp.zip
 
       - name: Open one window on a real Mac session
         if: '!cancelled()'
         run: |
           # Runner only: let the freshly built app record the screen and send input.
           for service in kTCCServiceScreenCapture kTCCServiceAccessibility kTCCServicePostEvent; do
-            for client in "com.reddawn.tailremote|0" "$PWD/macos/.build/TailRemote.app/Contents/MacOS/TailRemote|1"; do
+            for client in "com.mjgroup.remoteapp|0" "$PWD/macos/.build/RemoteApp.app/Contents/MacOS/RemoteApp|1"; do
               sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" \
                 "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, flags) VALUES ('$service', '${client%|*}', ${client#*|}, 2, 4, 1, 0);"
             done
           done
           npm install --prefix "$RUNNER_TEMP/smoke" --no-save playwright@1.56.1
-          NODE_PATH="$RUNNER_TEMP/smoke/node_modules" node tests/smoke/single_window.cjs macos macos/.build/TailRemote.app
+          NODE_PATH="$RUNNER_TEMP/smoke/node_modules" node tests/smoke/single_window.cjs macos macos/.build/RemoteApp.app
 
       - name: Upload app and smoke evidence
         if: always()
@@ -318,5 +318,5 @@ jobs:
         with:
           name: macos-app
           path: |
-            macos/.build/TailRemote.zip
+            macos/.build/RemoteApp.zip
             smoke-out

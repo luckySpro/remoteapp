@@ -2,7 +2,7 @@ import CoreImage.CIFilterBuiltins
 import Darwin
 import Foundation
 import XCTest
-@testable import TailRemote
+@testable import RemoteApp
 
 final class DirectShortTokenTests: XCTestCase {
     private var root: URL!
@@ -11,7 +11,7 @@ final class DirectShortTokenTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
-        root = FileManager.default.temporaryDirectory.appendingPathComponent("TailRemote-short-qr-\(UUID())")
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("RemoteApp-short-qr-\(UUID())")
         let webRoot = root.appendingPathComponent("web")
         try FileManager.default.createDirectory(at: webRoot, withIntermediateDirectories: true)
         try Data("<!doctype html><html><body>ok</body></html>".utf8).write(to: webRoot.appendingPathComponent("index.html"))
@@ -96,28 +96,28 @@ final class DirectShortTokenTests: XCTestCase {
         }
 
         XCTAssertEqual(
-            DirectNetwork.shareURL(ip: "192.168.100.100", port: 7444, token: "A3K9M7"),
-            "http://192.168.100.100:7444/t/A3K9M7"
+            DirectNetwork.shareURL(ip: "192.168.100.100", port: 7544, token: "A3K9M7"),
+            "http://192.168.100.100:7544/t/A3K9M7"
         )
         XCTAssertEqual(
-            DirectNetwork.qrURL(ip: "192.168.100.100", port: 7444, token: "A3K9M7"),
-            "HTTP://192.168.100.100:7444/T/A3K9M7"
+            DirectNetwork.qrURL(ip: "192.168.100.100", port: 7544, token: "A3K9M7"),
+            "HTTP://192.168.100.100:7544/T/A3K9M7"
         )
 
         let legacy = "0123456789abcdef0123456789abcdef"
         XCTAssertFalse(DirectNetworkConfig.isShortToken(legacy))
         XCTAssertEqual(
-            DirectNetwork.shareURL(ip: "192.168.1.42", port: 7444, token: legacy),
-            "http://192.168.1.42:7444/?token=\(legacy)"
+            DirectNetwork.shareURL(ip: "192.168.1.42", port: 7544, token: legacy),
+            "http://192.168.1.42:7544/?token=\(legacy)"
         )
         XCTAssertEqual(
-            DirectNetwork.qrURL(ip: "192.168.1.42", port: 7444, token: legacy),
-            "http://192.168.1.42:7444/?token=\(legacy)"
+            DirectNetwork.qrURL(ip: "192.168.1.42", port: 7544, token: legacy),
+            "http://192.168.1.42:7544/?token=\(legacy)"
         )
     }
 
     func testCoreImageQRProducesVersion2ForShortLANURL() {
-        let qrURL = DirectNetwork.qrURL(ip: "192.168.100.100", port: 7444, token: "A3K9M7")
+        let qrURL = DirectNetwork.qrURL(ip: "192.168.100.100", port: 7544, token: "A3K9M7")
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(qrURL.utf8)
         filter.correctionLevel = "L"
@@ -141,7 +141,7 @@ final class DirectShortTokenTests: XCTestCase {
         XCTAssertEqual(upper.headers["location"], "/")
         XCTAssertEqual(upper.headers["referrer-policy"], "no-referrer")
         let upperCookie = upper.headers["set-cookie"] ?? ""
-        XCTAssertTrue(upperCookie.contains("tr_direct=\(token)"))
+        XCTAssertTrue(upperCookie.contains("ra_direct=\(token)"))
         XCTAssertTrue(upperCookie.contains("Max-Age=31536000"))
         XCTAssertTrue(upperCookie.contains("HttpOnly"))
 
@@ -149,7 +149,7 @@ final class DirectShortTokenTests: XCTestCase {
         let lower = try request("/t/ao-klm7", on: directPort)
         XCTAssertEqual(lower.status, 302)
         XCTAssertEqual(lower.headers["location"], "/")
-        XCTAssertTrue((lower.headers["set-cookie"] ?? "").contains("tr_direct=\(token)"))
+        XCTAssertTrue((lower.headers["set-cookie"] ?? "").contains("ra_direct=\(token)"))
 
         // POST /api/auth accepts normalized Crockford input (spaces, hyphen, o->0, i/l->1)
         for variant in ["a0k-1m7", " aok im7 ", "AOKLM7", "a0k1m7"] {
@@ -161,11 +161,11 @@ final class DirectShortTokenTests: XCTestCase {
                 on: directPort
             )
             XCTAssertEqual(auth.status, 200, "variant \(variant) should authenticate")
-            XCTAssertTrue((auth.headers["set-cookie"] ?? "").contains("tr_direct=\(token)"))
+            XCTAssertTrue((auth.headers["set-cookie"] ?? "").contains("ra_direct=\(token)"))
         }
 
         // Resulting cookie authenticates /api/state
-        let state = try request("/api/state", headers: ["Cookie": "tr_direct=\(token)"], on: directPort)
+        let state = try request("/api/state", headers: ["Cookie": "ra_direct=\(token)"], on: directPort)
         XCTAssertEqual(state.status, 200)
         XCTAssertEqual(state.json["direct"] as? Bool, true)
     }
@@ -178,7 +178,7 @@ final class DirectShortTokenTests: XCTestCase {
 
         let bootstrap = try request("/?token=\(legacy)", on: directPort)
         XCTAssertEqual(bootstrap.status, 200)
-        XCTAssertTrue((bootstrap.headers["set-cookie"] ?? "").contains("tr_direct=\(legacy)"))
+        XCTAssertTrue((bootstrap.headers["set-cookie"] ?? "").contains("ra_direct=\(legacy)"))
 
         // Legacy tokens must NOT be Crockford-normalized (uppercase/hyphenated should fail).
         let wrong = try request(
@@ -255,7 +255,7 @@ final class DirectShortTokenTests: XCTestCase {
         try await server.configureDirect(DirectNetworkConfig(enabled: true, port: directPort, token: rotated))
         let afterRotate = try request("/T/\(rotated)", on: directPort)
         XCTAssertEqual(afterRotate.status, 302)
-        XCTAssertTrue((afterRotate.headers["set-cookie"] ?? "").contains("tr_direct=\(rotated)"))
+        XCTAssertTrue((afterRotate.headers["set-cookie"] ?? "").contains("ra_direct=\(rotated)"))
     }
 
     func testPerIPRateLimitIsolationAcrossDistinctClientIPs() async throws {
@@ -279,15 +279,15 @@ final class DirectShortTokenTests: XCTestCase {
         XCTAssertTrue((1...60).contains(retryAfter))
 
         // Offending IP is also blocked during cooldown even with the valid cookie.
-        let limitedSelfCookie = try request("/api/state", host: "127.0.0.1", headers: ["Cookie": "tr_direct=\(token)"], on: directPort)
+        let limitedSelfCookie = try request("/api/state", host: "127.0.0.1", headers: ["Cookie": "ra_direct=\(token)"], on: directPort)
         XCTAssertEqual(limitedSelfCookie.status, 429)
 
         // Distinct client IP with a valid cookie or fresh login is unaffected.
-        let okAltCookie = try request("/api/state", host: altIP, headers: ["Cookie": "tr_direct=\(token)"], on: directPort)
+        let okAltCookie = try request("/api/state", host: altIP, headers: ["Cookie": "ra_direct=\(token)"], on: directPort)
         XCTAssertEqual(okAltCookie.status, 200)
         let okAlt = try request("/T/\(token)", host: altIP, on: directPort)
         XCTAssertEqual(okAlt.status, 302)
-        XCTAssertTrue((okAlt.headers["set-cookie"] ?? "").contains("tr_direct=\(token)"))
+        XCTAssertTrue((okAlt.headers["set-cookie"] ?? "").contains("ra_direct=\(token)"))
     }
 
     func testCookieGuessesTriggerRateLimitAndBlockEvenValidCookieDuringCooldown() async throws {
@@ -297,22 +297,22 @@ final class DirectShortTokenTests: XCTestCase {
 
         // First 4 wrong cookie guesses return 401 and clear the stale cookie.
         for i in 1...4 {
-            let r = try request("/api/status", headers: ["Cookie": "tr_direct=BAD00\(i)"], on: directPort)
+            let r = try request("/api/status", headers: ["Cookie": "ra_direct=BAD00\(i)"], on: directPort)
             XCTAssertEqual(r.status, 401)
             let sc = r.headers["set-cookie"] ?? ""
-            XCTAssertTrue(sc.contains("tr_direct=;"), "stale cookie should be cleared on 401, got: \(sc)")
+            XCTAssertTrue(sc.contains("ra_direct=;"), "stale cookie should be cleared on 401, got: \(sc)")
             XCTAssertTrue(sc.contains("Max-Age=0"), "stale cookie clear should include Max-Age=0, got: \(sc)")
         }
 
         // 5th wrong cookie guess trips the threshold and returns 429 with Retry-After + cookie clear.
-        let fifth = try request("/api/status", headers: ["Cookie": "tr_direct=BAD005"], on: directPort)
+        let fifth = try request("/api/status", headers: ["Cookie": "ra_direct=BAD005"], on: directPort)
         XCTAssertEqual(fifth.status, 429)
         let retryFifth = Int(fifth.headers["retry-after"] ?? "") ?? 0
         XCTAssertTrue((1...60).contains(retryFifth))
         XCTAssertTrue((fifth.headers["set-cookie"] ?? "").contains("Max-Age=0"))
 
         // 6th request from the same IP carrying the valid cookie is also rejected with 429 during cooldown.
-        let validDuringCooldown = try request("/api/status", headers: ["Cookie": "tr_direct=\(token)"], on: directPort)
+        let validDuringCooldown = try request("/api/status", headers: ["Cookie": "ra_direct=\(token)"], on: directPort)
         XCTAssertEqual(validDuringCooldown.status, 429)
         let retrySixth = Int(validDuringCooldown.headers["retry-after"] ?? "") ?? 0
         XCTAssertTrue((1...60).contains(retrySixth))
@@ -325,7 +325,7 @@ final class DirectShortTokenTests: XCTestCase {
     func testSettingsStoreEnforcesAndRepairsPrivatePermissions() throws {
         let dir = root.appendingPathComponent("settings-acl", isDirectory: true)
         let file = dir.appendingPathComponent("settings.json")
-        try SettingsStore.saveDirectNetwork(DirectNetworkConfig(enabled: true, port: 7444, token: "A3K9M7"), to: file)
+        try SettingsStore.saveDirectNetwork(DirectNetworkConfig(enabled: true, port: 7544, token: "A3K9M7"), to: file)
 
         var dst = stat()
         var fst = stat()
@@ -361,60 +361,60 @@ final class DirectShortTokenTests: XCTestCase {
 
         // Explicit local 169.254.x.x Host header matches active local link-local interface
         XCTAssertEqual(
-            DirectNetwork.resolveHostIP(hostHeader: "169.254.10.20:7444", clientIP: "169.254.42.9", active: [lan], linkLocal: [llPrimary, llAlt]),
+            DirectNetwork.resolveHostIP(hostHeader: "169.254.10.20:7544", clientIP: "169.254.42.9", active: [lan], linkLocal: [llPrimary, llAlt]),
             "169.254.10.20"
         )
         XCTAssertEqual(
-            DirectNetwork.resolveHostIP(hostHeader: "[::ffff:169.254.10.20]:7444", clientIP: "::ffff:169.254.42.9", active: [lan], linkLocal: [llPrimary, llAlt]),
+            DirectNetwork.resolveHostIP(hostHeader: "[::ffff:169.254.10.20]:7544", clientIP: "::ffff:169.254.42.9", active: [lan], linkLocal: [llPrimary, llAlt]),
             "169.254.10.20"
         )
         XCTAssertEqual(
-            DirectNetwork.resolveHostIP(hostHeader: "169.254.88.5:7444", clientIP: "169.254.42.9", active: [lan], linkLocal: [llPrimary, llAlt]),
+            DirectNetwork.resolveHostIP(hostHeader: "169.254.88.5:7544", clientIP: "169.254.42.9", active: [lan], linkLocal: [llPrimary, llAlt]),
             "169.254.88.5"
         )
         XCTAssertEqual(
-            DirectNetwork.resolveHostIP(hostHeader: "169.254.10.20:7444", clientIP: "169.254.42.9", active: [], linkLocal: [llPrimary, llAlt]),
+            DirectNetwork.resolveHostIP(hostHeader: "169.254.10.20:7544", clientIP: "169.254.42.9", active: [], linkLocal: [llPrimary, llAlt]),
             "169.254.10.20"
         )
 
         // Link-local peer with non-IP Host header resolves to local link-local interface (/24 preferred, then /16)
         XCTAssertEqual(
-            DirectNetwork.resolveHostIP(hostHeader: "mac.local:7444", clientIP: "169.254.88.99", active: [lan], linkLocal: [llPrimary, llAlt]),
+            DirectNetwork.resolveHostIP(hostHeader: "mac.local:7544", clientIP: "169.254.88.99", active: [lan], linkLocal: [llPrimary, llAlt]),
             "169.254.88.5"
         )
         XCTAssertEqual(
-            DirectNetwork.resolveHostIP(hostHeader: "mac.local:7444", clientIP: "::ffff:169.254.88.99", active: [lan], linkLocal: [llPrimary, llAlt]),
+            DirectNetwork.resolveHostIP(hostHeader: "mac.local:7544", clientIP: "::ffff:169.254.88.99", active: [lan], linkLocal: [llPrimary, llAlt]),
             "169.254.88.5"
         )
         XCTAssertEqual(
-            DirectNetwork.resolveHostIP(hostHeader: "mac.local:7444", clientIP: "169.254.42.9", active: [lan], linkLocal: [llPrimary, llAlt]),
+            DirectNetwork.resolveHostIP(hostHeader: "mac.local:7544", clientIP: "169.254.42.9", active: [lan], linkLocal: [llPrimary, llAlt]),
             "169.254.10.20"
         )
         XCTAssertEqual(
-            DirectNetwork.resolveHostIP(hostHeader: "mac.local:7444", clientIP: "169.254.42.9", active: [], linkLocal: [llPrimary, llAlt]),
+            DirectNetwork.resolveHostIP(hostHeader: "mac.local:7544", clientIP: "169.254.42.9", active: [], linkLocal: [llPrimary, llAlt]),
             "169.254.10.20"
         )
 
         // Spoofed/non-local 169.254.x.x Host header is rejected
         XCTAssertEqual(
-            DirectNetwork.resolveHostIP(hostHeader: "169.254.99.99:7444", clientIP: "192.168.1.55", active: [lan], linkLocal: [llPrimary, llAlt]),
+            DirectNetwork.resolveHostIP(hostHeader: "169.254.99.99:7544", clientIP: "192.168.1.55", active: [lan], linkLocal: [llPrimary, llAlt]),
             "192.168.1.20"
         )
         XCTAssertNil(
-            DirectNetwork.resolveHostIP(hostHeader: "169.254.99.99:7444", clientIP: "192.168.1.55", active: [], linkLocal: [llPrimary, llAlt])
+            DirectNetwork.resolveHostIP(hostHeader: "169.254.99.99:7544", clientIP: "192.168.1.55", active: [], linkLocal: [llPrimary, llAlt])
         )
         XCTAssertEqual(
-            DirectNetwork.resolveHostIP(hostHeader: "169.254.10.20:7444", clientIP: "192.168.1.55", active: [lan], linkLocal: []),
+            DirectNetwork.resolveHostIP(hostHeader: "169.254.10.20:7544", clientIP: "192.168.1.55", active: [lan], linkLocal: []),
             "192.168.1.20"
         )
 
         // Normal non-link-local requests never fall back to link-local interfaces
         XCTAssertEqual(
-            DirectNetwork.resolveHostIP(hostHeader: "192.168.1.20:7444", clientIP: "192.168.1.55", active: [lan], linkLocal: [llPrimary, llAlt]),
+            DirectNetwork.resolveHostIP(hostHeader: "192.168.1.20:7544", clientIP: "192.168.1.55", active: [lan], linkLocal: [llPrimary, llAlt]),
             "192.168.1.20"
         )
         XCTAssertNil(
-            DirectNetwork.resolveHostIP(hostHeader: "mac.local:7444", clientIP: "192.168.1.55", active: [], linkLocal: [llPrimary, llAlt])
+            DirectNetwork.resolveHostIP(hostHeader: "mac.local:7544", clientIP: "192.168.1.55", active: [], linkLocal: [llPrimary, llAlt])
         )
     }
 
@@ -453,7 +453,7 @@ final class DirectShortTokenTests: XCTestCase {
         XCTAssertFalse(unsetWithTS.enabled)
         XCTAssertEqual(unsetWithTS.port, DirectNetworkConfig.defaultPort)
 
-        try SettingsStore.saveDirectNetwork(DirectNetworkConfig(enabled: false, port: 7444, token: "A3K9M7"), to: file)
+        try SettingsStore.saveDirectNetwork(DirectNetworkConfig(enabled: false, port: 7544, token: "A3K9M7"), to: file)
         let explicitFalseNoTS = SettingsStore.loadDirectNetwork(from: file, tailscaleInstalled: { false })
         XCTAssertFalse(explicitFalseNoTS.enabled)
         XCTAssertEqual(explicitFalseNoTS.token, "A3K9M7")

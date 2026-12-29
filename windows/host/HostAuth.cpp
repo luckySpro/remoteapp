@@ -37,7 +37,7 @@ static bool extractDirectCookie(const Req& req, std::string& out) {
         size_t semi = header.find(';', pos);
         std::string part = trim(header.substr(pos, semi == std::string::npos ? std::string::npos : semi - pos));
         auto eq = part.find('=');
-        if (eq != std::string::npos && part.substr(0, eq) == "tr_direct") {
+        if (eq != std::string::npos && part.substr(0, eq) == "ra_direct") {
             out = part.substr(eq + 1);
             return true;
         }
@@ -109,12 +109,12 @@ bool originMatches(const std::string& actual, const std::string& expected) {
     return !actual.empty() && toLowerCopy(actual) == toLowerCopy(expected);
 }
 std::string makeDirectCookie(const std::string& token, bool secure) {
-    std::string c = "tr_direct=" + token + "; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000";
+    std::string c = "ra_direct=" + token + "; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000";
     if (secure) c += "; Secure";
     return c;
 }
 std::string makeClearDirectCookie(bool secure) {
-    std::string c = "tr_direct=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0";
+    std::string c = "ra_direct=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0";
     if (secure) c += "; Secure";
     return c;
 }
@@ -362,7 +362,7 @@ void registerDirectAuth(http::Server& srv, HostState& state) {
 
         if (r.path == "/api/auth" && r.method == "POST") {
             if (!originMatches(r.get_header_value("Origin"), origin)) {
-                replyError(res, "Open this action from TailRemote.", 403);
+                replyError(res, "Open this action from RemoteApp.", 403);
                 return http::Server::HandlerResponse::Handled;
             }
             if (!checkBodyLimit(r, res)) {
@@ -411,7 +411,7 @@ void registerDirectAuth(http::Server& srv, HostState& state) {
             }
             if (r.method != "GET" && r.method != "HEAD") {
                 if (!originMatches(r.get_header_value("Origin"), origin)) {
-                    replyError(res, "Open this action from TailRemote.", 403);
+                    replyError(res, "Open this action from RemoteApp.", 403);
                     return http::Server::HandlerResponse::Handled;
                 }
                 if (!checkBodyLimit(r, res)) {

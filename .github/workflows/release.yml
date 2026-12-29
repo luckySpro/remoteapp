@@ -48,10 +48,10 @@ jobs:
           ./tailrtc/scripts/build_mbedtls_min.sh
           ./macos/build.sh
           mkdir -p dist staging
-          cp -R macos/.build/TailRemote.app staging/
+          cp -R macos/.build/RemoteApp.app staging/
           ln -s /Applications staging/Applications
-          hdiutil create -volname remoteapp -srcfolder staging -fs HFS+ -format ULMO "dist/remoteapp-$VERSION-macos-arm64.dmg"
-          find macos/.build/TailRemote.app -type f -exec stat -f%z {} + | awk '{s+=$1} END {print s}' > dist/macos-arm64.installed
+          hdiutil create -volname RemoteApp -srcfolder staging -fs HFS+ -format ULMO "dist/RemoteApp-$VERSION-macos-arm64.dmg"
+          find macos/.build/RemoteApp.app -type f -exec stat -f%z {} + | awk '{s+=$1} END {print s}' > dist/macos-arm64.installed
           ls -l dist; cat dist/macos-arm64.installed
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -63,13 +63,13 @@ jobs:
         timeout-minutes: 6
         run: |
           for service in kTCCServiceScreenCapture kTCCServiceAccessibility kTCCServicePostEvent; do
-            for client in "com.reddawn.tailremote|0" "$PWD/macos/.build/TailRemote.app/Contents/MacOS/TailRemote|1"; do
+            for client in "com.mjgroup.remoteapp|0" "$PWD/macos/.build/RemoteApp.app/Contents/MacOS/RemoteApp|1"; do
               sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" \
                 "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, flags) VALUES ('$service', '${client%|*}', ${client#*|}, 2, 4, 1, 0);"
             done
           done
           npm install --prefix "$RUNNER_TEMP/smoke" --no-save playwright@1.56.1
-          NODE_PATH="$RUNNER_TEMP/smoke/node_modules" node tests/smoke/single_window.cjs macos macos/.build/TailRemote.app
+          NODE_PATH="$RUNNER_TEMP/smoke/node_modules" node tests/smoke/single_window.cjs macos macos/.build/RemoteApp.app
 
   windows:
     needs: check
@@ -88,13 +88,13 @@ jobs:
           python -m pip install --disable-pip-version-check -r windows/requirements-release.txt
           if ($LASTEXITCODE -ne 0) { throw 'Dependencies failed' }
           ./windows/release.ps1 -Architecture x64 -Version $env:VERSION
-          $setup = "dist/TailRemote-$env:VERSION-windows-x64-setup.exe"
-          $zip = "dist/TailRemote-$env:VERSION-windows-x64.zip"
+          $setup = "dist/RemoteApp-$env:VERSION-windows-x64-setup.exe"
+          $zip = "dist/RemoteApp-$env:VERSION-windows-x64.zip"
           python windows/tests/verify_packaged_release.py $setup $zip
           if ($LASTEXITCODE -ne 0) { throw 'Package verification failed' }
           New-Item -ItemType Directory out | Out-Null
-          Copy-Item $setup "out/remoteapp-$env:VERSION-windows-x64-setup.exe"
-          Copy-Item $zip "out/remoteapp-$env:VERSION-windows-x64-portable.zip"
+          Copy-Item $setup "out/RemoteApp-$env:VERSION-windows-x64-setup.exe"
+          Copy-Item $zip "out/RemoteApp-$env:VERSION-windows-x64-portable.zip"
           Expand-Archive $zip unpacked
           (Get-ChildItem unpacked -Recurse -File | Measure-Object Length -Sum).Sum | Out-File out/windows-x64.installed -Encoding ascii
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -126,12 +126,12 @@ jobs:
           echo "$RUNNER_TEMP/esbuild/node_modules/.bin" >> "$GITHUB_PATH"
       - name: Build, test and package
         run: |
-          cmake -S linux -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DTAILREMOTE_VERSION="$VERSION"
+          cmake -S linux -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DREMOTEAPP_VERSION="$VERSION"
           cmake --build build-linux --parallel
           ctest --test-dir build-linux --output-on-failure
-          ./linux/packaging/deb/build-deb.sh --binary build-linux/tailremote --version "$VERSION" --arch "${{ matrix.arch }}" --out-dir deb
+          ./linux/packaging/deb/build-deb.sh --binary build-linux/remoteapp --version "$VERSION" --arch "${{ matrix.arch }}" --out-dir deb
           mkdir out unpacked
-          cp deb/*_${{ matrix.arch }}.deb "out/remoteapp-$VERSION-linux-${{ matrix.arch }}.deb"
+          cp deb/*_${{ matrix.arch }}.deb "out/RemoteApp-$VERSION-linux-${{ matrix.arch }}.deb"
           dpkg-deb -x out/*.deb unpacked
           find unpacked -type f -printf '%s\n' | awk '{s+=$1} END {print s}' > out/linux-${{ matrix.arch }}.installed
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

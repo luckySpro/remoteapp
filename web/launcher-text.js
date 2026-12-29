@@ -52,7 +52,7 @@ const TEXT = {
   local: ['这是本机', 'This is the computer you are using'],
   localSub: ['从左侧选一台电脑开始远程。其他设备可以用下面的地址打开本机。', 'Pick a computer on the left. Other devices can open this one at the address below.'],
   addr: ['电脑地址', 'Computer address'],
-  addrHint: ['例如 192.168.1.20:7444', 'For example 192.168.1.20:7444'],
+  addrHint: ['例如 192.168.1.20:7544', 'For example 192.168.1.20:7544'],
   addSub: ['Tailscale 里的电脑会自动出现，不用手动添加。局域网里的电脑在这里填地址。', 'Tailscale computers appear by themselves. Enter the address of a computer on your local network here.'],
   addBad: ['地址不正确，请检查。', 'That address is not valid.'],
   cancel: ['取消', 'Cancel'],

@@ -1,6 +1,8 @@
 <div align="center">
 
-# remoteapp
+<img src="docs/assets/logo.png" width="112" alt="RemoteApp 图标" />
+
+# RemoteApp
 
 **只远程一个软件，不必打开整个桌面。**
 
@@ -10,7 +12,7 @@
 
 <img src="docs/screenshots/home-light.png" alt="应用列表：正在运行的窗口和整个桌面" />
 
-remoteapp 基于 [TailRemote](https://github.com/LewisOrton/tailremote)（作者 LewisOrton，AGPL-3.0）改造。连接、编码、远程桌面、文件传输等能力来自上游；本项目加上了**单窗口远程、应用列表、预热连接和新界面**。
+RemoteApp 基于 [TailRemote](https://github.com/LewisOrton/tailremote)（作者 LewisOrton，AGPL-3.0）改造。连接、编码、远程桌面、文件传输等能力来自上游；本项目加上了**单窗口远程、应用列表、预热连接和新界面**。
 
 ## 怎么用
 
@@ -79,7 +81,7 @@ cmake -S linux -B linux/build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build linux/build
 ```
 
-程序和命令行沿用上游的名字 `tailremote`，例如 `tailremote status` 会显示网址和安全码。依赖和各发行版的说明见 [Linux](linux/README.md)、[Windows](windows/README.md) 与 [开发文档](docs/DEVELOPMENT.md)。
+命令行程序叫 `remoteapp`，例如 `remoteapp status` 会显示网址和安全码。它和原版 TailRemote 可以同时安装，数据和端口互不影响：Tailscale 用 7543，直连默认用 7544。依赖和各发行版的说明见 [Linux](linux/README.md)、[Windows](windows/README.md) 与 [开发文档](docs/DEVELOPMENT.md)。
 
 ## 安全
 
@@ -90,5 +92,7 @@ cmake --build linux/build
 ## 许可证
 
 [AGPL-3.0](LICENSE)，与上游一致：分发程序，或让别人通过网络使用改过的版本时，要提供对应源码。第三方组件见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)。
+
+要合并上游的新版本，先对上游代码运行 `scripts/rename-from-upstream.py`，再比较差异。
 
 上游作者：[LewisOrton / TailRemote](https://github.com/LewisOrton/tailremote)。本项目的改动：M&J Group，473276@qq.com。

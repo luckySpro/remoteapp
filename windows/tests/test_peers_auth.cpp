@@ -93,7 +93,7 @@ struct SlowPeer {
         setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&reuse), sizeof(reuse));
         sockaddr_in address{};
         address.sin_family = AF_INET;
-        address.sin_port = htons(7443);
+        address.sin_port = htons(7543);
         inet_pton(AF_INET, "127.0.0.1", &address.sin_addr);
         if (bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0 ||
             listen(listener, 16) != 0) return false;
@@ -126,7 +126,7 @@ int main() {
     state.test = false;
     state.peerCache.setTtl(std::chrono::milliseconds(100));
     state.localKey = settings::generateLocalKey();
-    state.net.authority = "win.ts.net:7443";
+    state.net.authority = "win.ts.net:7543";
     state.net.selfIps = {"100.64.0.10"};
     TailnetPeer viewerPeer;
     viewerPeer.id = "viewer-phone";
@@ -151,7 +151,7 @@ int main() {
     state.localHost = "127.0.0.1:" + std::to_string(mainPort);
     state.local = [&](const Req& r) {
         if (r.get_header_value("Host") != state.localHost || r.has_header("X-Forwarded-For")) return false;
-        return constantTimeEqual(r.get_header_value("X-TailRemote-Local"), state.localKey);
+        return constantTimeEqual(r.get_header_value("X-RemoteApp-Local"), state.localKey);
     };
 
     registerTailnetAuth(mainSrv, state);
@@ -196,7 +196,7 @@ int main() {
         std::vector<std::thread> callers;
         for (int i = 0; i < 8; ++i) callers.emplace_back([&] {
             auto response = rawRequest(mainPort, "GET", "/api/peers", state.localHost,
-                                       {{"X-TailRemote-Local", state.localKey}});
+                                       {{"X-RemoteApp-Local", state.localKey}});
             if (response.status == 200) ++successes;
         });
         for (auto& caller : callers) caller.join();
@@ -206,7 +206,7 @@ int main() {
         }
         // 1. Local panel request -> 200
         auto rLocal = rawRequest(mainPort, "GET", "/api/peers", state.localHost,
-                                 {{"X-TailRemote-Local", state.localKey}});
+                                 {{"X-RemoteApp-Local", state.localKey}});
         auto localJson = JsonDoc::parse(rLocal.body);
         if (rLocal.status != 200 || !localJson || !localJson.root().isArray()) {
             std::fprintf(stderr, "FAIL: local /api/peers status=%d body=%s\n", rLocal.status, rLocal.body.c_str());
@@ -219,14 +219,14 @@ int main() {
             rc = 1; break;
         }
         auto manual = rawRequest(mainPort, "GET", "/api/peers?refresh=1", state.localHost,
-                                  {{"X-TailRemote-Local", state.localKey}});
+                                  {{"X-RemoteApp-Local", state.localKey}});
         if (manual.status != 200) {
             std::fprintf(stderr, "FAIL: manual refresh status=%d\n", manual.status);
             rc = 1; break;
         }
         for (int i = 0; i < 8; ++i)
             rawRequest(mainPort, "GET", "/api/peers?refresh=1", state.localHost,
-                       {{"X-TailRemote-Local", state.localKey}});
+                       {{"X-RemoteApp-Local", state.localKey}});
         for (int i = 0; i < 500 && slow.probes < 2 * probesPerSweep; ++i) Sleep(10);
         Sleep(400);
         if (slow.probes != 2 * probesPerSweep) {
@@ -235,7 +235,7 @@ int main() {
         }
         Sleep(150);
         auto stale = rawRequest(mainPort, "GET", "/api/peers", state.localHost,
-                                 {{"X-TailRemote-Local", state.localKey}});
+                                 {{"X-RemoteApp-Local", state.localKey}});
         if (stale.status != 200) {
             std::fprintf(stderr, "FAIL: stale refresh status=%d\n", stale.status);
             rc = 1; break;
@@ -248,7 +248,7 @@ int main() {
         }
 
         // 2. Tailscale-authenticated remote request -> 200
-        auto rTailnet = rawRequest(mainPort, "GET", "/api/peers", "win.ts.net:7443",
+        auto rTailnet = rawRequest(mainPort, "GET", "/api/peers", "win.ts.net:7543",
                                    {{"X-Forwarded-For", "100.64.0.99"}});
         auto tailnetJson = JsonDoc::parse(rTailnet.body);
         if (rTailnet.status != 200 || !tailnetJson || !tailnetJson.root().isArray() || rTailnet.body != rLocal.body) {
@@ -260,7 +260,7 @@ int main() {
         // 3. Direct Network authenticated request -> 403
         auto rDirectAuth = rawRequest(directPort, "GET", "/api/peers",
                                       "127.0.0.1:" + std::to_string(directPort),
-                                      {{"Cookie", "tr_direct=" + state.directCfg.token}});
+                                      {{"Cookie", "ra_direct=" + state.directCfg.token}});
         if (rDirectAuth.status != 403) {
             std::fprintf(stderr, "FAIL: direct auth /api/peers status=%d\n", rDirectAuth.status);
             rc = 1;
@@ -277,15 +277,15 @@ int main() {
         }
 
         // 5. Unauthenticated / untrusted remote requests on main listener -> 403
-        auto rNoXff = rawRequest(mainPort, "GET", "/api/peers", "win.ts.net:7443");
-        auto rWrongHost = rawRequest(mainPort, "GET", "/api/peers", "other.ts.net:7443",
+        auto rNoXff = rawRequest(mainPort, "GET", "/api/peers", "win.ts.net:7543");
+        auto rWrongHost = rawRequest(mainPort, "GET", "/api/peers", "other.ts.net:7543",
                                      {{"X-Forwarded-For", "100.64.0.99"}});
-        auto rUnknownIp = rawRequest(mainPort, "GET", "/api/peers", "win.ts.net:7443",
+        auto rUnknownIp = rawRequest(mainPort, "GET", "/api/peers", "win.ts.net:7543",
                                      {{"X-Forwarded-For", "100.64.0.200"}});
-        auto rFunnel = rawRequest(mainPort, "GET", "/api/peers", "win.ts.net:7443",
+        auto rFunnel = rawRequest(mainPort, "GET", "/api/peers", "win.ts.net:7543",
                                   {{"X-Forwarded-For", "100.64.0.99"}, {"Tailscale-Funnel-Request", "?1"}});
         trustedProxy.store(false);
-        auto rUntrustedProxy = rawRequest(mainPort, "GET", "/api/peers", "win.ts.net:7443",
+        auto rUntrustedProxy = rawRequest(mainPort, "GET", "/api/peers", "win.ts.net:7543",
                                           {{"X-Forwarded-For", "100.64.0.99"}});
         trustedProxy.store(true);
         if (rNoXff.status != 403 || rWrongHost.status != 403 || rUnknownIp.status != 403 ||
@@ -298,9 +298,9 @@ int main() {
         }
 
         // 6. Local-only admin route remains 403 for Tailscale remote viewer
-        auto rRemoteSettings = rawRequest(mainPort, "POST", "/api/settings", "win.ts.net:7443",
+        auto rRemoteSettings = rawRequest(mainPort, "POST", "/api/settings", "win.ts.net:7543",
                                           {{"X-Forwarded-For", "100.64.0.99"},
-                                           {"Origin", "https://win.ts.net:7443"},
+                                           {"Origin", "https://win.ts.net:7543"},
                                            {"Content-Type", "application/json"}},
                                           "{}");
         if (rRemoteSettings.status != 403) {

@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import TailRemote
+@testable import RemoteApp
 
 final class TSAccessServeResilienceTests: XCTestCase {
     private var tempDir: URL!
@@ -91,14 +91,14 @@ final class TSAccessServeResilienceTests: XCTestCase {
         """
     }
 
-    private func alreadyConfiguredServeJSON(authority: String = "mac.tail12345.ts.net:7443") -> String {
+    private func alreadyConfiguredServeJSON(authority: String = "mac.tail12345.ts.net:7543") -> String {
         """
         {
-          "TCP": { "7443": { "HTTPS": true } },
+          "TCP": { "7543": { "HTTPS": true } },
           "Web": {
             "\(authority)": {
               "Handlers": {
-                "/": { "Proxy": "http://127.0.0.1:17581" }
+                "/": { "Proxy": "http://127.0.0.1:17591" }
               }
             }
           }
@@ -115,7 +115,7 @@ final class TSAccessServeResilienceTests: XCTestCase {
         )
 
         let access = try TSAccess.configure(cli: cli)
-        XCTAssertEqual(access.url.absoluteString, "https://mac.tail12345.ts.net:7443")
+        XCTAssertEqual(access.url.absoluteString, "https://mac.tail12345.ts.net:7543")
         XCTAssertEqual(access.addresses, ["100.64.0.1"])
         XCTAssertEqual(access.peers.count, 1)
         XCTAssertFalse(access.online)
@@ -128,11 +128,11 @@ final class TSAccessServeResilienceTests: XCTestCase {
         let logFile = tempDir.appendingPathComponent("calls.log")
         let funnelJSON = """
         {
-          "AllowFunnel": { "mac.tail12345.ts.net:7443": true },
-          "TCP": { "7443": { "HTTPS": true } },
+          "AllowFunnel": { "mac.tail12345.ts.net:7543": true },
+          "TCP": { "7543": { "HTTPS": true } },
           "Web": {
-            "mac.tail12345.ts.net:7443": {
-              "Handlers": { "/": { "Proxy": "http://127.0.0.1:17581" } }
+            "mac.tail12345.ts.net:7543": {
+              "Handlers": { "/": { "Proxy": "http://127.0.0.1:17591" } }
             }
           }
         }
@@ -149,9 +149,9 @@ final class TSAccessServeResilienceTests: XCTestCase {
 
         let conflictJSON = """
         {
-          "TCP": { "7443": { "HTTPS": true } },
+          "TCP": { "7543": { "HTTPS": true } },
           "Web": {
-            "mac.tail12345.ts.net:7443": {
+            "mac.tail12345.ts.net:7543": {
               "Handlers": { "/": { "Proxy": "http://127.0.0.1:9999" } }
             }
           }
@@ -171,7 +171,7 @@ final class TSAccessServeResilienceTests: XCTestCase {
     func testConfigureThrowsReconnectingUnconfiguredWhenSelfOfflineAndNeedsConfigure() throws {
         for (name, serveJSON) in [
             ("empty", "{}"),
-            ("renamed", alreadyConfiguredServeJSON(authority: "old-mac.tail12345.ts.net:7443"))
+            ("renamed", alreadyConfiguredServeJSON(authority: "old-mac.tail12345.ts.net:7543"))
         ] {
             let logFile = tempDir.appendingPathComponent("calls-\(name).log")
             let cli = try makeMockCLI(
@@ -218,7 +218,7 @@ final class TSAccessServeResilienceTests: XCTestCase {
     }
 
     func testConnectWithGraceRetriesOnceOnOfflineAccessOnlyWhenPreviouslyConnected() async throws {
-        let url = URL(string: "https://mac.tail12345.ts.net:7443")!
+        let url = URL(string: "https://mac.tail12345.ts.net:7543")!
 
         // Previously connected: offline -> sleep once -> online.
         var attempts = 0
@@ -295,7 +295,7 @@ final class TSAccessServeResilienceTests: XCTestCase {
     func testFailedServeConfigureAfterRemovalOrRenameClearsRemoteOrigin() throws {
         for (name, serveJSON) in [
             ("removed", "{}"),
-            ("renamed", alreadyConfiguredServeJSON(authority: "old-mac.tail12345.ts.net:7443"))
+            ("renamed", alreadyConfiguredServeJSON(authority: "old-mac.tail12345.ts.net:7543"))
         ] {
             let logFile = tempDir.appendingPathComponent("calls-configure-fail-\(name).log")
             let cli = try makeMockCLI(

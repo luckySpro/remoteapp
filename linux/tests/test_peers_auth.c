@@ -172,7 +172,7 @@ static void assert_peer_row_json(const char *body) {
     assert(strcmp(tr_jv_str(tr_jv_get(row, "name"), ""), "Studio") == 0);
     assert(strcmp(tr_jv_str(tr_jv_get(row, "dns"), ""), "studio.ts.net") == 0);
     assert(strcmp(tr_jv_str(tr_jv_get(row, "os"), ""), "macOS") == 0);
-    assert(strcmp(tr_jv_str(tr_jv_get(row, "url"), ""), "https://studio.ts.net:7443") == 0);
+    assert(strcmp(tr_jv_str(tr_jv_get(row, "url"), ""), "https://studio.ts.net:7543") == 0);
     assert(strcmp(tr_jv_str(tr_jv_get(row, "deviceType"), ""), "desktop") == 0);
     assert(tr_jv_bool(tr_jv_get(row, "available"), true) == false);
     assert(tr_jv_bool(tr_jv_get(row, "canWake"), false) == true);
@@ -230,7 +230,7 @@ int main(void) {
     assert(dir != NULL);
     char settings_path[512];
     snprintf(settings_path, sizeof(settings_path), "%s/settings.json", dir);
-    assert(setenv("TAILREMOTE_SETTINGS_PATH", settings_path, 1) == 0);
+    assert(setenv("REMOTEAPP_SETTINGS_PATH", settings_path, 1) == 0);
 
     tr_wol_cached_peer_t cached[2];
     memset(cached, 0, sizeof(cached));
@@ -271,7 +271,7 @@ int main(void) {
              "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
     snprintf(host->direct_token, sizeof(host->direct_token), "A3K9M7");
     host->ts.running = true;
-    snprintf(host->ts.url, sizeof(host->ts.url), "https://linux.ts.net:7443");
+    snprintf(host->ts.url, sizeof(host->ts.url), "https://linux.ts.net:7543");
     host->ts.peers = calloc(601, sizeof(*host->ts.peers));
     assert(host->ts.peers != NULL);
     host->ts.peer_count = 601;
@@ -302,7 +302,7 @@ int main(void) {
     assert(slow >= 0);
     int reuse = 1;
     setsockopt(slow, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
-    struct sockaddr_in slow_addr = {.sin_family = AF_INET, .sin_port = htons(7443)};
+    struct sockaddr_in slow_addr = {.sin_family = AF_INET, .sin_port = htons(7543)};
     slow_addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     assert(bind(slow, (struct sockaddr *)&slow_addr, sizeof(slow_addr)) == 0);
     assert(listen(slow, 16) == 0);
@@ -328,7 +328,7 @@ int main(void) {
     snprintf(req, sizeof(req),
              "GET /api/peers HTTP/1.1\r\n"
              "Host: 127.0.0.1:%u\r\n"
-             "X-TailRemote-Local: %s\r\n"
+             "X-RemoteApp-Local: %s\r\n"
              "Connection: close\r\n\r\n",
              (unsigned)main_port, host->local_key);
     snprintf(host->ts.peers[254].last_seen, sizeof(host->ts.peers[254].last_seen), "first");
@@ -358,7 +358,7 @@ int main(void) {
     assert(atomic_load(&probe_count) == 1);
     char manual[1024];
     snprintf(manual, sizeof(manual), "GET /api/peers?refresh=1 HTTP/1.1\r\n"
-        "Host: 127.0.0.1:%u\r\nX-TailRemote-Local: %s\r\nConnection: close\r\n\r\n",
+        "Host: 127.0.0.1:%u\r\nX-RemoteApp-Local: %s\r\nConnection: close\r\n\r\n",
         (unsigned)main_port, host->local_key);
     warm_start = precise_ms();
     assert(send_http(main_port, manual).status == 200);
@@ -380,11 +380,11 @@ int main(void) {
         char dev_req[512], st_req[512];
         snprintf(dev_req, sizeof(dev_req),
                  "GET /api/device HTTP/1.1\r\nHost: 127.0.0.1:%u\r\n"
-                 "X-TailRemote-Local: %s\r\nConnection: close\r\n\r\n",
+                 "X-RemoteApp-Local: %s\r\nConnection: close\r\n\r\n",
                  (unsigned)main_port, host->local_key);
         snprintf(st_req, sizeof(st_req),
                  "GET /api/status HTTP/1.1\r\nHost: 127.0.0.1:%u\r\n"
-                 "X-TailRemote-Local: %s\r\nConnection: close\r\n\r\n",
+                 "X-RemoteApp-Local: %s\r\nConnection: close\r\n\r\n",
                  (unsigned)main_port, host->local_key);
         http_reply_t dev_rep = send_http(main_port, dev_req);
         http_reply_t st_rep = send_http(main_port, st_req);
@@ -402,18 +402,18 @@ int main(void) {
         snprintf(ephem_settings, sizeof(ephem_settings), "%s/ephemeral-settings.json", dir);
         snprintf(dev_req, sizeof(dev_req),
                  "GET /api/device HTTP/1.1\r\nHost: 127.0.0.1:%u\r\n"
-                 "Cookie: tr_auth=%s\r\nConnection: close\r\n\r\n",
+                 "Cookie: ra_auth=%s\r\nConnection: close\r\n\r\n",
                  (unsigned)main_port, host->direct_token);
         snprintf(st_req, sizeof(st_req),
                  "GET /api/status HTTP/1.1\r\nHost: 127.0.0.1:%u\r\n"
-                 "Cookie: tr_auth=%s\r\nConnection: close\r\n\r\n",
+                 "Cookie: ra_auth=%s\r\nConnection: close\r\n\r\n",
                  (unsigned)main_port, host->direct_token);
-        assert(setenv("TAILREMOTE_SETTINGS_PATH", ephem_settings, 1) == 0);
+        assert(setenv("REMOTEAPP_SETTINGS_PATH", ephem_settings, 1) == 0);
         host->cfg.direct_mode = true;
         dev_rep = send_http(main_port, dev_req);
         st_rep = send_http(main_port, st_req);
         host->cfg.direct_mode = false;
-        assert(setenv("TAILREMOTE_SETTINGS_PATH", settings_path, 1) == 0);
+        assert(setenv("REMOTEAPP_SETTINGS_PATH", settings_path, 1) == 0);
         assert(dev_rep.status == 200 && st_rep.status == 200);
         dev_jv = tr_json_parse(dev_rep.body, strlen(dev_rep.body));
         st_jv = tr_json_parse(st_rep.body, strlen(st_rep.body));
@@ -427,7 +427,7 @@ int main(void) {
     /* 2. Tailscale-authenticated remote request -> 200 */
     snprintf(req, sizeof(req),
              "GET /api/peers HTTP/1.1\r\n"
-             "Host: linux.ts.net:7443\r\n"
+             "Host: linux.ts.net:7543\r\n"
              "X-Forwarded-For: 100.64.0.99\r\n"
              "Connection: close\r\n\r\n");
     r = send_http(main_port, req);
@@ -441,12 +441,12 @@ int main(void) {
     assert(send_http(direct_port, req).status == 401);
     snprintf(req, sizeof(req), "POST /api/unlock HTTP/1.1\r\n"
              "Host: 127.0.0.1:%u\r\nOrigin: https://other.example\r\n"
-             "Cookie: tr_auth=%s\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+             "Cookie: ra_auth=%s\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
              (unsigned)direct_port, host->direct_token);
     assert(send_http(direct_port, req).status == 403);
     snprintf(req, sizeof(req), "POST /api/unlock HTTP/1.1\r\n"
              "Host: 127.0.0.1:%u\r\nOrigin: http://127.0.0.1:%u\r\n"
-             "Cookie: tr_auth=%s\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+             "Cookie: ra_auth=%s\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
              (unsigned)direct_port, (unsigned)direct_port, host->direct_token);
     assert(send_http(direct_port, req).status == 200);
 
@@ -454,7 +454,7 @@ int main(void) {
     snprintf(req, sizeof(req),
              "GET /api/peers HTTP/1.1\r\n"
              "Host: 127.0.0.1:%u\r\n"
-             "Cookie: tr_auth=%s\r\n"
+             "Cookie: ra_auth=%s\r\n"
              "Connection: close\r\n\r\n",
              (unsigned)direct_port, host->direct_token);
     r = send_http(direct_port, req);
@@ -472,27 +472,27 @@ int main(void) {
     /* 5. Unauthenticated / untrusted remote requests on main listener -> 403 */
     snprintf(req, sizeof(req),
              "GET /api/peers HTTP/1.1\r\n"
-             "Host: linux.ts.net:7443\r\n"
+             "Host: linux.ts.net:7543\r\n"
              "Connection: close\r\n\r\n");
     assert(send_http(main_port, req).status == 403);
 
     snprintf(req, sizeof(req),
              "GET /api/peers HTTP/1.1\r\n"
-             "Host: other.ts.net:7443\r\n"
+             "Host: other.ts.net:7543\r\n"
              "X-Forwarded-For: 100.64.0.99\r\n"
              "Connection: close\r\n\r\n");
     assert(send_http(main_port, req).status == 403);
 
     snprintf(req, sizeof(req),
              "GET /api/peers HTTP/1.1\r\n"
-             "Host: linux.ts.net:7443\r\n"
+             "Host: linux.ts.net:7543\r\n"
              "X-Forwarded-For: 192.168.1.50\r\n"
              "Connection: close\r\n\r\n");
     assert(send_http(main_port, req).status == 403);
 
     snprintf(req, sizeof(req),
              "GET /api/peers HTTP/1.1\r\n"
-             "Host: linux.ts.net:7443\r\n"
+             "Host: linux.ts.net:7543\r\n"
              "X-Forwarded-For: 100.64.0.99\r\n"
              "Tailscale-Funnel-Request: ?1\r\n"
              "Connection: close\r\n\r\n");
@@ -501,7 +501,7 @@ int main(void) {
     g_trusted_proxy = false;
     snprintf(req, sizeof(req),
              "GET /api/peers HTTP/1.1\r\n"
-             "Host: linux.ts.net:7443\r\n"
+             "Host: linux.ts.net:7543\r\n"
              "X-Forwarded-For: 100.64.0.99\r\n"
              "Connection: close\r\n\r\n");
     assert(send_http(main_port, req).status == 403);
@@ -510,9 +510,9 @@ int main(void) {
     /* 6. Local-only admin route remains 403 for Tailscale remote viewer */
     snprintf(req, sizeof(req),
              "POST /api/direct HTTP/1.1\r\n"
-             "Host: linux.ts.net:7443\r\n"
+             "Host: linux.ts.net:7543\r\n"
              "X-Forwarded-For: 100.64.0.99\r\n"
-             "Origin: https://linux.ts.net:7443\r\n"
+             "Origin: https://linux.ts.net:7543\r\n"
              "Content-Type: application/json\r\n"
              "Content-Length: 17\r\n"
              "Connection: close\r\n\r\n"
@@ -568,7 +568,7 @@ int main(void) {
     (void)unlink(wol_path);
     (void)unlink(settings_path);
     (void)rmdir(dir);
-    unsetenv("TAILREMOTE_SETTINGS_PATH");
+    unsetenv("REMOTEAPP_SETTINGS_PATH");
 
     printf("test_peers_auth: PASS\n");
     return 0;

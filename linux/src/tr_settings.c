@@ -50,18 +50,18 @@ bool tr_settings_config_dir(char *out, size_t cap) {
     if (!out || cap == 0) return false;
     const char *xdg = getenv("XDG_CONFIG_HOME");
     if (xdg && xdg[0]) {
-        int n = snprintf(out, cap, "%s/tailremote", xdg);
+        int n = snprintf(out, cap, "%s/remoteapp", xdg);
         return n > 0 && (size_t)n < cap;
     }
     const char *home = getenv("HOME");
     if (!home || !home[0]) return false;
-    int n = snprintf(out, cap, "%s/.config/tailremote", home);
+    int n = snprintf(out, cap, "%s/.config/remoteapp", home);
     return n > 0 && (size_t)n < cap;
 }
 
 bool tr_settings_path(char *out, size_t cap) {
     if (!out || cap == 0) return false;
-    const char *override = getenv("TAILREMOTE_SETTINGS_PATH");
+    const char *override = getenv("REMOTEAPP_SETTINGS_PATH");
     if (override && override[0]) {
         int n = snprintf(out, cap, "%s", override);
         return n > 0 && (size_t)n < cap;
@@ -188,7 +188,7 @@ bool tr_settings_write_atomic_0600(const char *path, const char *data, size_t le
 
 bool tr_settings_is_valid_direct_port(int port, uint16_t host_port) {
     if (port < 1024 || port > 65535) return false;
-    if (port == 7443 || port == 17581) return false;
+    if (port == 7543 || port == 17591) return false;
     if (host_port != 0 && port == (int)host_port) return false;
     return true;
 }
@@ -425,7 +425,7 @@ bool tr_settings_load_share_tab_is_direct(void) {
 
 bool tr_settings_local_key_path(char *out, size_t cap) {
     if (!out || cap == 0) return false;
-    const char *override = getenv("TAILREMOTE_SETTINGS_PATH");
+    const char *override = getenv("REMOTEAPP_SETTINGS_PATH");
     if (override && override[0]) {
         const char *slash = strrchr(override, '/');
         if (slash && slash != override) {

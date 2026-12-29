@@ -21,7 +21,7 @@ bool validDns(const std::string& dns) {
            dns.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-") == std::string::npos;
 }
 JsonDoc requestOnConnection(const tv::http::Connection& connect, const std::wstring& host, const wchar_t* path, bool post) {
-    auto origin = L"Origin: https://" + host + L":7443\r\n";
+    auto origin = L"Origin: https://" + host + L":7543\r\n";
     tv::http::RequestOptions opts;
     opts.method = post ? L"POST" : L"GET";
     opts.path = path;
@@ -37,7 +37,7 @@ JsonDoc request(const std::string& dns, const wchar_t* path, bool post) {
     const auto& session = sharedSession();
     if (!session) return {};
     std::wstring name(dns.begin(), dns.end());
-    auto connect = session.connect(name.c_str(), 7443);
+    auto connect = session.connect(name.c_str(), 7543);
     if (!connect) return {};
     return requestOnConnection(connect, name, path, post);
 }
@@ -80,11 +80,11 @@ static std::vector<TailnetPeer> sweepDesktops(
         const auto& session = sharedSession();
         if (!session) return std::nullopt;
         std::wstring name(peer.dns.begin(), peer.dns.end());
-        auto connect = session.connect(name.c_str(), 7443);
+        auto connect = session.connect(name.c_str(), 7543);
         if (!connect) return std::nullopt;
         const auto started = std::chrono::steady_clock::now();
         auto response = requestOnConnection(connect, name, L"/api/device", false);
-        if (response.isObject() && response.root().str("service") == "tailremote") {
+        if (response.isObject() && response.root().str("service") == "remoteapp") {
             double elapsedMs = std::chrono::duration<double, std::milli>(
                 std::chrono::steady_clock::now() - started).count();
             bool viewing = response.root().boolean("viewing", false);
@@ -97,7 +97,7 @@ static std::vector<TailnetPeer> sweepDesktops(
             out.name = resolvePeerDisplayName(rawName, peer.dns, peer.hostName);
             out.dns = peer.dns;
             out.os = peer.os;
-            out.url = "https://" + peer.dns + ":7443";
+            out.url = "https://" + peer.dns + ":7543";
             out.deviceType = response.root().str("deviceType", "laptop") == "desktop" ? "desktop" : "laptop";
             out.available = true;
             out.viewing = viewing;
@@ -205,7 +205,7 @@ static std::vector<TailnetPeer> mergeOffline(std::vector<TailnetPeer> found,
                 : (matchedDns.empty() && matchedHostName.empty() ? c.name : std::string{});
             offline.name = resolvePeerDisplayName(rawHost, matchedDns, matchedHostName);
             offline.dns = matchedDns;
-            offline.url = matchedDns.empty() ? std::string() : ("https://" + matchedDns + ":7443");
+            offline.url = matchedDns.empty() ? std::string() : ("https://" + matchedDns + ":7543");
             offline.deviceType = c.deviceType.empty() ? "laptop" : c.deviceType;
             offline.online = false;
             offline.available = false;

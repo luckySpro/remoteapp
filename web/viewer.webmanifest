@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "remoteapp",
-  "short_name": "remoteapp",
+  "name": "RemoteApp",
+  "short_name": "RemoteApp",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

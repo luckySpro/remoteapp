@@ -1,4 +1,4 @@
-# Changelog
+# TailRemote changelog (upstream)
 
 All notable changes to TailRemote are documented in this file.
 Each release section is the single source of truth for GitHub Release notes (extracted via `python3 scripts/extract-changelog.py <version>`).

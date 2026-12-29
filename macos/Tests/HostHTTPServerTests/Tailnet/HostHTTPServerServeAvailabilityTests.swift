@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import TailRemote
+@testable import RemoteApp
 
 final class HostHTTPServerServeAvailabilityTests: XCTestCase {
     private var root: URL!
@@ -8,13 +8,13 @@ final class HostHTTPServerServeAvailabilityTests: XCTestCase {
     private var task: Task<Void, Error>!
     private var port: UInt16 = 0
 
-    private let serveHost = "mac.tail12345.ts.net:7443"
+    private let serveHost = "mac.tail12345.ts.net:7543"
     private var serveURL: URL { URL(string: "https://\(serveHost)")! }
     private var serveOrigin: String { serveURL.absoluteString }
 
     override func setUp() async throws {
         root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("TailRemote-serve-avail-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("RemoteApp-serve-avail-\(UUID().uuidString)", isDirectory: true)
         let webRoot = root.appendingPathComponent("Web", isDirectory: true)
         try FileManager.default.createDirectory(at: webRoot, withIntermediateDirectories: true)
         try Data("<!doctype html><title>Serve Test</title>".utf8)
@@ -72,7 +72,7 @@ final class HostHTTPServerServeAvailabilityTests: XCTestCase {
             fields["Host"] = "127.0.0.1:\(port)"
         }
         if !fields.keys.contains(where: { $0.lowercased() == "x-forwarded-for" }) &&
-            !fields.keys.contains(where: { $0.lowercased() == "x-tailremote-local" }) &&
+            !fields.keys.contains(where: { $0.lowercased() == "x-remoteapp-local" }) &&
             fields.first(where: { $0.key.lowercased() == "host" })?.value == "127.0.0.1:\(port)" {
             fields[LocalKeyStore.headerName] = server.localKey
         }
@@ -135,8 +135,8 @@ final class HostHTTPServerServeAvailabilityTests: XCTestCase {
         await server.markRemoteUnavailable()
 
         // Unknown host (with and without X-Forwarded-For) -> 403.
-        XCTAssertEqual(try send("/", headers: ["Host": "evil.ts.net:7443", "X-Forwarded-For": "100.64.0.99"]).status, 403)
-        XCTAssertEqual(try send("/", headers: ["Host": "evil.ts.net:7443"]).status, 403)
+        XCTAssertEqual(try send("/", headers: ["Host": "evil.ts.net:7543", "X-Forwarded-For": "100.64.0.99"]).status, 403)
+        XCTAssertEqual(try send("/", headers: ["Host": "evil.ts.net:7543"]).status, 403)
 
         // Funnel header on retained host -> 403.
         let funnel = try send("/", headers: serveHeaders(extra: ["Tailscale-Funnel-Request": "1"]))
@@ -152,7 +152,7 @@ final class HostHTTPServerServeAvailabilityTests: XCTestCase {
         for path in ["/api/offer", "/api/files/upload"] {
             let missingOrigin = try send(path, method: "POST", headers: serveHeaders(), body: Data("{}".utf8))
             XCTAssertEqual(missingOrigin.status, 403, "Missing Origin on \(path)")
-            XCTAssertEqual(missingOrigin.json["error"] as? String, "Open this action from TailRemote.")
+            XCTAssertEqual(missingOrigin.json["error"] as? String, "Open this action from RemoteApp.")
 
             let badOrigin = try send(
                 path,
@@ -161,7 +161,7 @@ final class HostHTTPServerServeAvailabilityTests: XCTestCase {
                 body: Data("{}".utf8)
             )
             XCTAssertEqual(badOrigin.status, 403, "Mismatched Origin on \(path)")
-            XCTAssertEqual(badOrigin.json["error"] as? String, "Open this action from TailRemote.")
+            XCTAssertEqual(badOrigin.json["error"] as? String, "Open this action from RemoteApp.")
         }
 
         // Local loopback remains 200.
@@ -191,7 +191,7 @@ final class HostHTTPServerServeAvailabilityTests: XCTestCase {
     }
 
     func testAuthoritySwitchRejectsOldHostAndAcceptsNewHost() async throws {
-        let newHost = "renamed.tail12345.ts.net:7443"
+        let newHost = "renamed.tail12345.ts.net:7543"
         let newURL = URL(string: "https://\(newHost)")!
 
         await server.setRemoteURL(serveURL)

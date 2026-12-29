@@ -76,9 +76,9 @@ static void test_ipv6_proc_net_tcp6(void) {
 }
 
 static void test_rejects_invalid_inputs(void) {
-    assert(!tr_tailscale_is_trusted_loopback_proxy(NULL, 12345, 7442));
-    assert(!tr_tailscale_is_trusted_loopback_proxy("192.168.1.5", 12345, 7442));
-    assert(!tr_tailscale_is_trusted_loopback_proxy("127.0.0.1", 0, 7442));
+    assert(!tr_tailscale_is_trusted_loopback_proxy(NULL, 12345, 7542));
+    assert(!tr_tailscale_is_trusted_loopback_proxy("192.168.1.5", 12345, 7542));
+    assert(!tr_tailscale_is_trusted_loopback_proxy("127.0.0.1", 0, 7542));
     assert(!tr_tailscale_is_trusted_loopback_proxy("127.0.0.1", 12345, 0));
 }
 

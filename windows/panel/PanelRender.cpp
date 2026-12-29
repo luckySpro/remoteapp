@@ -292,18 +292,14 @@ ComPtr<ID2D1StrokeStyle> roundStroke() {
 }
 
 void drawBrandIcon(float x, float y, float w, float h) {
-    fillGradientButton(x, y, w, h, pxf(7.0f), RGB(44, 114, 238), RGB(60, 132, 246), 0.16f);
-    float cx = x + w * 0.5f, cy = y + h * 0.5f;
-    auto br = makeBrush(theme.accentText);
-    auto st = roundStroke();
-    float sw = std::max(1.4f, pxf(1.55f));
-    theme.drawingTarget()->DrawRoundedRectangle(
-        D2D1::RoundedRect(D2D1::RectF(cx - pxf(6.2f), cy - pxf(5.0f), cx + pxf(6.2f), cy + pxf(3.2f)),
-                          pxf(1.6f), pxf(1.6f)),
-        br.Get(), sw, st.Get());
-    theme.drawingTarget()->DrawLine(D2D1::Point2F(cx, cy + pxf(3.4f)), D2D1::Point2F(cx, cy + pxf(5.7f)), br.Get(), sw, st.Get());
-    theme.drawingTarget()->DrawLine(D2D1::Point2F(cx - pxf(3.4f), cy + pxf(5.7f)),
-                          D2D1::Point2F(cx + pxf(3.4f), cy + pxf(5.7f)), br.Get(), sw, st.Get());
+    // Three quiet tiles and the one app in use, like the program icon.
+    const float u = std::min(w, h) / 224.0f;
+    fillRoundRect(x, y, w, h, 56.0f * u, RGB(68, 88, 184), theme.ink, 0.0f, 0.0f);
+    for (const auto& [tx, ty] : {std::pair{32.0f, 32.0f}, std::pair{118.0f, 32.0f}, std::pair{32.0f, 118.0f}})
+        fillRoundRect(x + tx * u, y + ty * u, 74.0f * u, 74.0f * u, 20.0f * u, RGB(141, 157, 240), theme.ink, 0.0f, 0.0f);
+    auto app = makeBrush(RGB(255, 207, 112));
+    theme.drawingTarget()->FillEllipse(
+        D2D1::Ellipse(D2D1::Point2F(x + 158.0f * u, y + 158.0f * u), 46.0f * u, 46.0f * u), app.Get());
 }
 
 void drawLaptopTile(float x, float y, float w, float h, float radius, bool connectedTint, bool isDesktop) {

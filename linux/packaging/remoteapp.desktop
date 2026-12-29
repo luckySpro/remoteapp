@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=RemoteApp
+Comment=Use one application, or the whole desktop, from any browser
+Exec=/usr/bin/remoteapp panel
+Icon=remoteapp
+StartupWMClass=remoteapp
+Terminal=false
+Categories=Network;RemoteAccess;

@@ -63,8 +63,8 @@ int tr_wol_relay_https_timeout(const char *peer_dns, const char *mac, const char
 
     char url[340];
     char origin_hdr[340];
-    snprintf(url, sizeof(url), "https://%s:7443/api/wake", peer_dns);
-    snprintf(origin_hdr, sizeof(origin_hdr), "Origin: https://%s:7443", peer_dns);
+    snprintf(url, sizeof(url), "https://%s:7543/api/wake", peer_dns);
+    snprintf(origin_hdr, sizeof(origin_hdr), "Origin: https://%s:7543", peer_dns);
 
     void *hdrs = NULL;
     hdrs = curl->slist_append(hdrs, origin_hdr);
@@ -148,7 +148,7 @@ size_t tr_wol_probe_online_peers_deadline(const char *const *peer_ids,
         snprintf(m->id, sizeof(m->id), "%s", (peer_ids && peer_ids[i]) ? peer_ids[i] : "");
         snprintf(m->name, sizeof(m->name), "%s", (peer_names && peer_names[i]) ? peer_names[i] : "");
         snprintf(m->dns, sizeof(m->dns), "%s", peer_dns[i]);
-        snprintf(m->url, sizeof(m->url), "https://%s:7443/api/device", peer_dns[i]);
+        snprintf(m->url, sizeof(m->url), "https://%s:7543/api/device", peer_dns[i]);
     }
     if (job_count == 0) { free(meta); return 0; }
 
@@ -188,7 +188,7 @@ size_t tr_wol_probe_online_peers_deadline(const char *const *peer_ids,
             continue;
         }
         const char *svc = tr_jv_str(tr_jv_get(root, "service"), "");
-        if (strcmp(svc, "tailremote") != 0) {
+        if (strcmp(svc, "remoteapp") != 0) {
             tr_json_free(root);
             continue;
         }
@@ -416,7 +416,7 @@ void tr_wol_wake_interfaces_deadline(const tr_lan_iface_t *interfaces, size_t if
     }
     out->http_status = 409;
     snprintf(out->error, sizeof(out->error),
-             "Not on %s and no online TailRemote peer on that LAN is available to relay Wake-on-LAN.",
+             "Not on %s and no online RemoteApp peer on that LAN is available to relay Wake-on-LAN.",
              subnets[0] ? subnets : "target LAN");
 }
 
