@@ -165,16 +165,6 @@ add_executable(RemoteApp WIN32
   host/Main.cpp
   Packaging/Icon.rc
   panel/Panel.cpp
-  panel/PanelMessages.cpp
-  panel/PanelLayout.cpp
-  panel/PanelDraw.cpp
-  panel/PanelPeer.cpp
-  panel/PanelActions.cpp
-  panel/PanelRender.cpp
-  panel/PanelDialogs.cpp
-  panel/PanelPopupMenu.cpp
-  panel/PanelUia.cpp
-  ../shared/MiniQr.c
   panel/app.manifest
   installer/Installer.cpp
   installer/InstallerCore.cpp
@@ -184,8 +174,17 @@ add_executable(RemoteApp WIN32
   installer/TarUnpack.c
 )
 tv_add_version_rc(RemoteApp "RemoteApp" "RemoteApp" "RemoteApp.exe")
+# The window is a WebView2 page. Only the header and the static loader are used; the runtime is part of Windows.
+set(TV_WEBVIEW2_VERSION 1.0.3179.45)
+set(TV_WEBVIEW2_DIR "${CMAKE_BINARY_DIR}/webview2-${TV_WEBVIEW2_VERSION}")
+if(NOT EXISTS "${TV_WEBVIEW2_DIR}/build/native/include/WebView2.h")
+  file(DOWNLOAD "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/${TV_WEBVIEW2_VERSION}/microsoft.web.webview2.${TV_WEBVIEW2_VERSION}.nupkg"
+    "${CMAKE_BINARY_DIR}/webview2.zip" EXPECTED_HASH SHA256=70bd381c5d67f97a6a80294001cde125ab5b24b6d36098ad901d8e15efd752d0)
+  file(ARCHIVE_EXTRACT INPUT "${CMAKE_BINARY_DIR}/webview2.zip" DESTINATION "${TV_WEBVIEW2_DIR}")
+endif()
 target_include_directories(RemoteApp PRIVATE host panel installer ../shared)
-target_link_libraries(RemoteApp PRIVATE host comctl32 d2d1 dwrite uiautomationcore userenv)
+target_include_directories(RemoteApp SYSTEM PRIVATE "${TV_WEBVIEW2_DIR}/build/native/include")
+target_link_libraries(RemoteApp PRIVATE host comctl32 dwmapi shlwapi userenv "${TV_WEBVIEW2_DIR}/build/native/x64/WebView2LoaderStatic.lib")
 
 add_executable(remoteapp-cli host/cli/CliMain.c)
 tv_add_version_rc(remoteapp-cli "RemoteApp CLI" "remoteapp" "remoteapp.com")
@@ -242,10 +241,6 @@ if(REMOTEAPP_BUILD_TESTS)
   add_executable(test_transfer_path tests/test_transfer_path.cpp)
   target_include_directories(test_transfer_path PRIVATE host)
   add_test(NAME test_transfer_path COMMAND test_transfer_path)
-
-  add_executable(test_miniqr tests/test_miniqr.cpp ../shared/MiniQr.c)
-  set_target_properties(test_miniqr PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
-  add_test(NAME test_miniqr COMMAND test_miniqr)
 
   add_executable(test_tailopus tests/test_tailopus.cpp ../shared/TailOpus.c)
   set_target_properties(test_tailopus PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
@@ -328,7 +323,7 @@ if(REMOTEAPP_BUILD_TESTS)
   add_test(NAME test_wgc_seh COMMAND test_wgc_seh)
 
   if(MSVC)
-    foreach(_tv_test test_json test_capture_fit test_software_pipeline test_encoder_async test_transfer_path test_miniqr test_tailopus test_lzma_bcj test_wake_on_lan test_direct_network test_input test_stylus test_wheel test_tailnet_serve test_session_bitrate test_transfer_download test_privileged_boundaries test_peers_auth test_peer_discovery test_wgc_seh)
+    foreach(_tv_test test_json test_capture_fit test_software_pipeline test_encoder_async test_transfer_path test_tailopus test_lzma_bcj test_wake_on_lan test_direct_network test_input test_stylus test_wheel test_tailnet_serve test_session_bitrate test_transfer_download test_privileged_boundaries test_peers_auth test_peer_discovery test_wgc_seh)
       target_compile_options(${_tv_test} PRIVATE /utf-8)
     endforeach()
   endif()

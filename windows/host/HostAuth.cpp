@@ -438,10 +438,22 @@ void registerDirectAuth(http::Server& srv, HostState& state) {
     registerAuthRoute(srv, state, true);
 }
 
+// The local window loads its files before it can send the key. They hold nothing private.
+static bool isWindowFileRequest(const HostState& state, const Req& r) {
+    if ((r.method != "GET" && r.method != "HEAD") || r.get_header_value("Host") != state.localHost ||
+        r.has_header("X-Forwarded-For") || r.has_header("Tailscale-Funnel-Request")) return false;
+    if (r.path == "/host.html") return true;
+    for (std::string_view type : {".js", ".css", ".svg", ".png"})
+        if (r.path.size() > type.size() && r.path.compare(r.path.size() - type.size(), type.size(), type) == 0)
+            return r.path.find('/', 1) == std::string::npos;
+    return false;
+}
+
 void registerTailnetAuth(http::Server& server, HostState& state) {
     server.set_pre_routing_handler([&state](const Req& r, Res& res) {
         bool hostLocal = state.local(r);
         auto host = r.get_header_value("Host");
+        if (!hostLocal && isWindowFileRequest(state, r)) return http::Server::HandlerResponse::Unhandled;
         bool allowed = hostLocal;
         if (!allowed && !state.test && !r.has_header("Tailscale-Funnel-Request")) {
             const bool proxyOk = state.tailscaleProxyVerifier

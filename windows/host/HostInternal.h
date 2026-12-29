@@ -52,6 +52,7 @@ struct HostState {
     apps::Catalog catalog;
     updater::RemoteManager updaterMgr;
     SessionMap sessions;
+    std::atomic<uint64_t> lastWindowRequest{0}; // the open RemoteApp window asks for the status all the time
     bool restorePending = false;
     std::optional<std::chrono::steady_clock::time_point> idleSince;
     std::function<bool(const Req&)> local;

@@ -25,4 +25,4 @@ ctest --test-dir "$env:LOCALAPPDATA\RemoteAppBuild\build-x64" -C Release --outpu
 
 Pass `-HttpTests` to build `remoteapp-http-test.exe` for the raw TCP HTTP contract suite in `tests/windows/test_http_contract.py`.
 
-To run the native Win32 panel UI smoke test in an interactive Windows session, run `tests/gui/windows_ui_smoke.ps1`.
+The RemoteApp window (`panel/Panel.cpp`) is a WebView2 shell around `web/host.html`. CMake downloads the WebView2 header and static loader.

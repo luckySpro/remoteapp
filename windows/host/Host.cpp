@@ -593,6 +593,12 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
             if (!test && (ticks == 50 || ticks % 108000 == 0)) {
                 updaterMgr.checkAsync(resolvedLanguage(), skippedUpdateVersion());
             }
+            if (!test && ticks % 600 == 0 && !hasSessions && GetTickCount64() - state.lastWindowRequest > 10000) {
+                const auto update = updaterMgr.snapshot();
+                if (update.phase == updater::RemotePhase::Available && update.available != skippedUpdateVersion() &&
+                    autoUpdate() && claimAutomaticInstall(update.available))
+                    updaterMgr.installAvailable(false, 0, {});
+            }
             if (hasSessions && ticks % 2 == 0) {
                 if (auto event = transfer.pollClipboard()) {
                     std::vector<std::shared_ptr<Session>> targets;

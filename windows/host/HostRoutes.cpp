@@ -396,11 +396,12 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
             }
         }
         if (hostLocal) {
-            payload.set("skippedUpdateVersion", skippedVer);
+            payload.set("skippedUpdateVersion", skippedVer).set("autoUpdate", autoUpdate());
         }
         return doc;
     };
-    srv.Get("/api/status", [&, buildStatusDoc](const Req& r, Res& res){
+    srv.Get("/api/status", [&, buildStatusDoc, isDirect](const Req& r, Res& res){
+        if (!isDirect && local(r)) state.lastWindowRequest = GetTickCount64();
         if (!test) updaterMgr.checkIfStale(resolvedLanguage(), skippedUpdateVersion());
         auto doc = buildStatusDoc(r);
         reply(res, doc);

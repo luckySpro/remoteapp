@@ -108,13 +108,24 @@ std::string deviceType() {
     return cached;
 }
 std::string resolvedLanguage() {
-    return i18n::detectSystemLanguage();
+    const auto doc = settings::read();
+    const auto chosen = doc.root().isObject() ? doc.root().str("language") : std::string{};
+    return chosen.empty() ? i18n::detectSystemLanguage() : i18n::resolveLanguage(chosen);
 }
 std::string skippedUpdateVersion() {
     auto doc = settings::read();
     if (auto v = doc["skippedUpdateVersion"]; v.isString())
         return v.str();
     return {};
+}
+bool autoUpdate() {
+    const auto doc = settings::read();
+    return !doc.root().isObject() || doc.root().boolean("autoUpdate", true);
+}
+bool claimAutomaticInstall(const std::string& version) {
+    const auto doc = settings::read();
+    if (version.empty() || (doc.root().isObject() && doc.root().str("autoUpdateTried") == version)) return false;
+    return settings::update([&](MutJsonVal root) { root.set("autoUpdateTried", version); });
 }
 bool saveSettings(JsonVal settings, std::string* err) {
     if (auto login = settings["launchAtLogin"]; login.isBool()) {
@@ -130,6 +141,18 @@ bool saveSettings(JsonVal settings, std::string* err) {
             return false;
         }
         markLoginItemConfigured();
+    }
+    if (auto value = settings["autoUpdate"]; value.isBool()) {
+        if (!settings::update([&](MutJsonVal root) { root.set("autoUpdate", value.boolean()); }, err)) return false;
+    }
+    if (auto value = settings["language"]; value.isString()) {
+        const auto wanted = value.str();
+        const auto doc = settings::read();
+        const auto now = doc.root().isObject() ? doc.root().str("language") : std::string{};
+        if (wanted.size() <= 16 && wanted != now && !settings::update([&](MutJsonVal root) {
+                if (wanted.empty()) root.erase("language");
+                else root.set("language", wanted);
+            }, err)) return false;
     }
     auto skippedVal = settings["skippedUpdateVersion"];
     if (skippedVal.isString()) {

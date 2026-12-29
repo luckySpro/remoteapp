@@ -294,6 +294,7 @@ async function refresh() {
     ui.gone = '';
   } catch (error) {
     ui.gone = error.status === 401 || error.status === 403 ? 'key' : 'off';
+    if (ui.gone === 'key' && SHELL === 'win') native('reload');
   } finally {
     polling = false;
   }
@@ -403,7 +404,7 @@ const ACT = {
     }
     ui.checking = false;
   },
-  update: () => { ui.page = 'main'; return during('update', () => api('/api/update/install', { manual: true, relaunchPanel: true })); },
+  update: () => { ui.page = 'main'; return during('update', () => api('/api/update/install', { manual: true, relaunchPanel: true, panelPid: Number(session.get('pid')) || 0 })); },
 };
 
 document.addEventListener('click', async (event) => {
@@ -442,7 +443,8 @@ window.addEventListener('resize', () => { height = 0; });
 applySkin();
 native('language', language);
 render();
-refresh();
+refresh().then(() => { if (boot.has('check')) { ACT.check(); render(); } });
+if (boot.get('page') === 'settings') { ui.page = 'settings'; render(); }
 findPeers(true);
 setInterval(() => { if (!document.hidden) refresh(); }, 1500);
 setInterval(() => findPeers(false), 8000);

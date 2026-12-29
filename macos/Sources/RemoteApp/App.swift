@@ -663,8 +663,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard autoInstallTimer == nil else { return }
         autoInstallTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, HostPreferences.autoUpdate, self.updater.availableRelease != nil,
-                      self.host.media.sessionCount == 0, self.mainWindow?.window == nil else { return }
+                guard let self, HostPreferences.autoUpdate, let release = self.updater.availableRelease,
+                      self.host.media.sessionCount == 0, self.mainWindow?.window == nil,
+                      HostPreferences.claimAutomaticInstall("\(release.version)") else { return }
                 self.updater.installAvailableForRemote()
             }
         }

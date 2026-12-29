@@ -11,6 +11,13 @@ enum HostPreferences {
         set { UserDefaults.standard.set(newValue, forKey: autoUpdateKey) }
     }
 
+    /// True once for each version, so an update that fails is not tried again and again.
+    static func claimAutomaticInstall(_ version: String) -> Bool {
+        guard UserDefaults.standard.string(forKey: "AutoUpdateTried") != version else { return false }
+        UserDefaults.standard.set(version, forKey: "AutoUpdateTried")
+        return true
+    }
+
     /// Empty follows the system.
     @MainActor static func setLanguage(_ code: String) {
         UserDefaults.standard.set(code, forKey: languageKey)

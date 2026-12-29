@@ -11,7 +11,7 @@ REMOTEAPP_UPDATE_KEY=$(openssl pkey -in "$key" -pubout -outform DER | base64)
 SIGN_IDENTITY=$(./macos/import-signing-key.sh "$key")
 export REMOTEAPP_UPDATE_KEY SIGN_IDENTITY
 plist=macos/Packaging/Info.plist
-/usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$plist"
+/usr/libexec/PlistBuddy -c "Set :NSAppTransportSecurity:NSAllowsLocalNetworking true" "$plist"
 for version in 0.0.1 0.0.2; do
     /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$plist"
     /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $version" "$plist"
