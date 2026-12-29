@@ -107,6 +107,10 @@
 .ra #raStat{color:var(--text2);white-space:nowrap;font-variant-numeric:tabular-nums}
 .ra #raStat.bad{color:var(--bad)}
 .ra #raLoad{position:fixed;left:50%;bottom:28px;translate:-50% 0;z-index:41;display:none;align-items:center;gap:10px;padding:10px 18px;border-radius:var(--r-btn);background:var(--solid);color:var(--text);box-shadow:0 0 0 1px var(--rule),0 8px 24px #0003;font-weight:600;white-space:nowrap}
+.ra #raLock{position:fixed;inset:52px 0 0;z-index:40;display:grid;place-items:center;padding:20px;background:var(--solid)}
+.ra #raLock[hidden]{display:none}
+.ra #raLock .mid{max-width:440px}
+body.ra-locked .ra #raLoad{display:none}
 .ra .spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--off);border-top-color:var(--tint);animation:raspin 1s linear infinite}
 @keyframes raspin{to{rotate:360deg}}
 body.ra-wait .ra #raLoad{display:flex}

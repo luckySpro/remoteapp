@@ -36,6 +36,7 @@ final class MediaEngine {
     private let backend: TailRTCBackend
     private var sessions: [String: ActiveSession] = [:]
     private var activity: NSObjectProtocol?
+    private var lockObservers: [NSObjectProtocol] = []
     private nonisolated(unsafe) var screenWakeObserver: NSObjectProtocol?
     private nonisolated(unsafe) var displayReconfigRegistered = false
     private var captureRestartTask: Task<Void, Never>?
@@ -58,7 +59,23 @@ final class MediaEngine {
         }
     }
 
+    /// Viewers of a single window cannot see the lock screen, so tell them about it.
+    private func startLockObservers() {
+        guard lockObservers.isEmpty else { return }
+        for (name, message) in [("com.apple.screenIsLocked", "screen-locked"), ("com.apple.screenIsUnlocked", "screen-unlocked")] {
+            lockObservers.append(DistributedNotificationCenter.default().addObserver(
+                forName: Notification.Name(name), object: nil, queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    for session in self.sessions.values { session.sendMessage(message) }
+                }
+            })
+        }
+    }
+
     private func startDisplayObservers() {
+        startLockObservers()
         if screenWakeObserver == nil {
             screenWakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
                 forName: NSWorkspace.screensDidWakeNotification,
@@ -522,6 +539,7 @@ private final class ActiveSession {
                 let now = await Task.detached { AppWindows.crop(for: windowID) }.value
                 guard !Task.isCancelled, !self.closed, self.capture.crop == shown else { continue }
                 guard let now else {
+                    if PlatformPower.isScreenLocked { continue } // still there, behind the lock screen
                     self.capture.setPaused(true)
                     self.sendMessage("window-closed:\(shown.id)")
                     return

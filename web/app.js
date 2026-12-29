@@ -629,6 +629,10 @@ function startViewer() {
         if (view?.id === rect.id) windowMap.set(rect);
         return true;
       }
+      if (text === 'screen-locked' || text === 'screen-unlocked') {
+        launcher.screenLocked(text === 'screen-locked');
+        return true;
+      }
       if (text.startsWith('window-closed:')) {
         launcher.windowClosed(text.slice(14));
         return true;

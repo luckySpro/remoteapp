@@ -32,6 +32,8 @@ bool tr_tailscale_is_trusted_loopback_proxy(const char *peer_ip, uint16_t peer_p
 }
 
 /* Minimal stubs for non-/api/peers host symbols referenced by tr_host_http.c */
+bool tr_host_screen_locker_running(void) { return false; }
+
 uint64_t tr_host_now_ms(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);

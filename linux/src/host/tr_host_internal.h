@@ -112,6 +112,8 @@ typedef struct tr_session {
 int tr_host_window_open(const char *window_id, char *display_id, size_t cap, int region[4],
                         char *rect_json, size_t rect_cap);
 void tr_host_window_watch(tr_session_t *s);
+/* Whether a lock screen program of this user is running (Sway and Hyprland do not report it otherwise). */
+bool tr_host_screen_locker_running(void);
 void tr_host_window_stop(tr_session_t *s);
 void tr_host_handle_apps(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req);
 

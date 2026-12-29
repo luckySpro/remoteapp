@@ -1,12 +1,15 @@
 #include "tr_host_internal.h"
 #include "apps/tr_apps.h"
 
+#include <ctype.h>
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
-enum { WATCH_MS = 300, WATCH_SLICE_MS = 30 };
+enum { WATCH_MS = 300, WATCH_SLICE_MS = 30, LOCK_EVERY = 7 };
 
 /* The client maps pointer coordinates itself, so it needs the window as a fraction of its display. */
 static void rect_to_json(const tr_app_window_t *w, char *out, size_t cap) {
@@ -31,11 +34,46 @@ int tr_host_window_open(const char *window_id, char *display_id, size_t cap, int
     return 0;
 }
 
+bool tr_host_screen_locker_running(void) {
+    static const char *const names[] = {"swaylock", "hyprlock", "gtklock", "waylock"};
+    DIR *proc = opendir("/proc");
+    if (!proc) return false;
+    bool running = false;
+    for (struct dirent *ent; !running && (ent = readdir(proc)) != NULL;) {
+        if (!isdigit((unsigned char)ent->d_name[0])) continue;
+        char path[64], comm[32] = "";
+        snprintf(path, sizeof(path), "/proc/%.20s/comm", ent->d_name);
+        struct stat st;
+        if (stat(path, &st) != 0 || st.st_uid != getuid()) continue;
+        FILE *f = fopen(path, "r");
+        if (!f) continue;
+        if (fgets(comm, sizeof(comm), f)) {
+            comm[strcspn(comm, "\n")] = '\0';
+            for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
+                if (strcmp(comm, names[i]) == 0) running = true;
+        }
+        fclose(f);
+    }
+    closedir(proc);
+    return running;
+}
+
 static void *watch_window(void *arg) {
     tr_session_t *s = arg;
+    bool locked = false;
+    unsigned round = 0;
     while (!atomic_load(&s->tearing_down)) {
         for (int ms = 0; ms < WATCH_MS && !atomic_load(&s->tearing_down); ms += WATCH_SLICE_MS)
             usleep(WATCH_SLICE_MS * 1000);
+        /* A viewer of a single window cannot see the lock screen, so tell it. */
+        if (round++ % LOCK_EVERY == 0 && !atomic_load(&s->paused)) {
+            bool now = tr_host_screen_locker_running();
+            if (now != locked && s->rtc) {
+                const char *text = now ? "screen-locked" : "screen-unlocked";
+                tailrtc_send_datachannel(s->rtc, text, strlen(text));
+            }
+            locked = now;
+        }
         char id[sizeof(s->window_id)];
         pthread_mutex_lock(&s->media_mu);
         snprintf(id, sizeof(id), "%s", s->window_id);

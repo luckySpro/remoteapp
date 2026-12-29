@@ -562,7 +562,46 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
       if (push) history.pushState({ ra: 'open' }, '', '/');
     }
     $('stage').focus({ preventScroll: true });
+    renderLock();
     openView(tab, held.release);
+  }
+
+  /* ---------- locked computer ---------- */
+  let locked = false;
+  let returnTo = null; // the window to come back to after unlocking, and whether the desktop tab is only for that
+
+  /** A window cannot be used while the computer is locked: keys would go to the lock screen unseen. */
+  function renderLock() {
+    const show = locked && Boolean(active?.windowId);
+    const box = $('raLock');
+    document.body.classList.toggle('ra-locked', show);
+    if (show === !box.hidden) return;
+    box.hidden = !show;
+    if (!show) return;
+    const canUnlock = status?.platform === 'linux' || status?.remoteUnlock !== false;
+    const node = message('lock', tr('locked'), tr(canUnlock ? 'lockedSub' : 'lockedOff', { name: active.title }), tr(canUnlock ? 'unlock' : 'seeDesktop'), () => {
+      returnTo = { tab: active, own: !tabs.some((tab) => !tab.windowId) };
+      open(desktopItem());
+    });
+    node.querySelector('h2').id = 'raLockTitle';
+    box.replaceChildren(node);
+    node.querySelector('button').focus({ preventScroll: true });
+  }
+
+  function setLocked(next) {
+    if (locked === next) return;
+    locked = next;
+    if (locked) {
+      renderLock();
+      return;
+    }
+    const back = returnTo;
+    returnTo = null;
+    if (back && active && !active.windowId && tabs.includes(back.tab)) {
+      if (back.own) tabs = tabs.filter((tab) => tab !== active);
+      open(back.tab);
+    } else if (active?.windowId) open(active); // the host may have let go of it
+    else renderLock();
   }
 
   function showHome({ silent = false } = {}) {
@@ -575,6 +614,8 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
     document.body.classList.add('ra-home');
     $('raHome').hidden = false;
     $('raBar').hidden = true;
+    returnTo = null;
+    renderLock();
     render();
     if (!silent) goHome();
     refreshList();
@@ -808,6 +849,7 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
     /** Host answered: show its windows. */
     setStatus(next) {
       status = next;
+      setLocked(Boolean(next.screenLocked));
       mode = next.sameDevice ? 'local' : 'apps';
       render();
       refreshList(true);
@@ -831,7 +873,13 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
     showHome,
     /** The address already names a display, so it stays the way back. */
     openDesktop: () => open(desktopItem(), null, false),
+    /** The host tells when its screen is locked or unlocked. */
+    screenLocked(next) {
+      setLocked(next);
+      if (next) api('/api/status').then((found) => { status = found; }).catch(() => {});
+    },
     windowClosed(id) {
+      if (locked) return; // windows are only hidden behind the lock screen
       const tab = tabs.find((item) => item.windowId === id);
       if (!tab) return;
       shots.delete(tab.key);

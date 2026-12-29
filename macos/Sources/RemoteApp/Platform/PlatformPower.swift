@@ -61,6 +61,11 @@ final class PlatformPower {
         self.scheduleAfter = scheduleAfter
     }
 
+    /// Whether the lock screen covers the desktop of this user.
+    nonisolated static var isScreenLocked: Bool {
+        (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool ?? false
+    }
+
     func wakeDisplay(minInterval: TimeInterval = 0) {
         let currentTime = now()
         declareUserActivity(minInterval: minInterval, currentTime: currentTime)

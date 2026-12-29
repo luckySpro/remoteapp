@@ -72,6 +72,7 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
     }
 
     bool launch_at_login = tr_panel_autostart_is_enabled();
+    bool screen_locked = tr_host_screen_locker_running();
     char device_id[64] = {0};
     bool has_device_id = !host->cfg.direct_mode &&
                          tr_settings_load_or_create_device_id(device_id, sizeof(device_id));
@@ -118,6 +119,7 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
     tr_jb_kv_bool(&jb, "remoteUnlock", host->can_unlock);
     tr_jb_kv_bool(&jb, "canUnlock", host->can_unlock);
     tr_jb_kv_bool(&jb, "sessionLocked", host->session_locked);
+    tr_jb_kv_bool(&jb, "screenLocked", screen_locked);
     tr_jb_kv_bool(&jb, "displayModes", cap_modes);
     tr_jb_kv_bool(&jb, "virtualDisplays", cap_vdisp);
     tr_jb_kv_bool(&jb, "virtualDisplayDriverInstalled", cap_vdisp);

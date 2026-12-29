@@ -3,6 +3,7 @@
 #include "HostInternal.h"
 #include "mdns/DirectMdns.h"
 #include "DisplayModes.h"
+#include "media/DesktopSync.h"
 #include "Firewall.h"
 #include "Service.h"
 #include "SettingsStore.h"
@@ -515,6 +516,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
         if (!test && !stop.stop_requested() && !quitting) refresh();
         unsigned ticks = 0;
         bool powerActive = false;
+        bool screenLocked = isCurrentProcessSessionLocked();
         while (!stop.stop_requested() && !quitting) {
             Sleep(200);
             bool hasSessions = false;
@@ -556,6 +558,19 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
             } else {
                 std::lock_guard lock(mutex);
                 hasSessions = !sessions.empty();
+            }
+            if (hasSessions && ticks % 5 == 0) {
+                // Viewers of a single window cannot see the lock screen, so tell them about it.
+                const bool locked = isCurrentProcessSessionLocked();
+                if (locked != screenLocked) {
+                    screenLocked = locked;
+                    std::vector<std::shared_ptr<Session>> targets;
+                    {
+                        std::lock_guard lock(mutex);
+                        for (const auto& [k, active] : sessions) targets.push_back(active.session);
+                    }
+                    for (const auto& s : targets) s->sendMessage(locked ? "screen-locked" : "screen-unlocked");
+                }
             }
             if (hasSessions != powerActive) {
                 powerActive = hasSessions;

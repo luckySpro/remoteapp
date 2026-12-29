@@ -1,5 +1,6 @@
 #include "Session.h"
 #include "apps/AppWindows.h"
+#include "media/DesktopSync.h"
 #include "media/MediaClock.h"
 #include "media/TimerResolution.h"
 #include "Service.h"
@@ -546,6 +547,7 @@ void Session::watchWindow(std::stop_token stop) {
         RECT area{};
         HMONITOR monitor = nullptr;
         const bool found = appwin::shownArea(seen.window, area, monitor);
+        if (!found && isCurrentProcessSessionLocked()) continue; // still there, behind the lock screen
         if (!found && ++misses < 2) continue;
         if (found) misses = 0;
         if (found && monitor != seen.monitor) {
