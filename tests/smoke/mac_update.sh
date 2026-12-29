@@ -15,7 +15,7 @@ plist=macos/Packaging/Info.plist
 for version in 0.0.1 0.0.2; do
     /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$plist"
     /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $version" "$plist"
-    ./macos/build.sh | tail -1
+    ./macos/build.sh > "$work/build.log" 2>&1 || { grep -A3 "error:" "$work/build.log" || tail -40 "$work/build.log"; exit 1; }
     ditto macos/.build/RemoteApp.app "$work/$version/RemoteApp.app"
 done
 codesign -dvv -r- "$work/0.0.1/RemoteApp.app" 2>&1 | grep -E "Authority|designated"
