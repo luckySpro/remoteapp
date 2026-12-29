@@ -7,10 +7,11 @@ import Network
 enum RemoteAppApp {
     static func main() {
         if CommandLine.arguments.contains(UnlockHelper.argument) {
-            PrivilegedInputDaemon.run()
+            PrivilegedInputDaemon.run(socketPath: UnlockHelper.socketPath)
         }
         if CommandLine.arguments.contains("--daemon") {
-            while true { pause() } // The helper of version 0.3.2 and earlier, until it is unregistered.
+            // How versions up to 0.3.2 registered it. Kept until the user installs the new helper.
+            PrivilegedInputDaemon.run(socketPath: UnlockHelper.oldSocketPath)
         }
         if RemoteAppCLI.shouldHandle(CommandLine.arguments) {
             RemoteAppCLI.run(CommandLine.arguments)
@@ -144,7 +145,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if !loginLaunch { showMainWindow() }
         LoginItemService.configureIfNeeded {}
-        Task.detached(priority: .utility) { UnlockHelper.retireOldService() }
         Task { [weak self] in
             guard let self else { return }
             do {

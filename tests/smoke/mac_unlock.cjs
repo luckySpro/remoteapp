@@ -22,7 +22,7 @@ let browser;
   const status = async () => (await fetch(origin + '/api/status', { headers: { Cookie: 'ra_direct=' + token } })).json();
   let now;
   for (let i = 0; i < 60 && !now?.displays; i += 1) { await sleep(1000); now = await status().catch(() => null); }
-  if (!now?.remoteUnlock) throw new Error('The helper does not accept the updated app');
+  if (!now?.remoteUnlockHelper) throw new Error('The helper does not accept the updated app');
   console.log('helper accepts the updated app');
 
   browser = await chromium.launch({ channel: 'chrome' });

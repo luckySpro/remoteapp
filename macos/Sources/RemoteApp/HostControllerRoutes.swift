@@ -71,6 +71,7 @@ extension HostController {
             "stylus": true,
             "launchAtLogin": system.launchAtLogin,
             "remoteUnlock": system.lockScreenAccess,
+            "remoteUnlockHelper": system.lockScreenHelper,
             "screenLocked": PlatformPower.isScreenLocked,
             "autoUpdate": HostPreferences.autoUpdate,
             "connections": media.sessionCount, "sessions": sessions,

@@ -204,7 +204,7 @@ function settingsPage() {
     row(T('连接密码', 'Connection password'), access.passwordSet ? T('已设置。更改后，所有设备要重新输入', 'Set. Changing it signs every device out') : T('未设置，局域网和 VPN 设备不能连接', 'Not set, so LAN and VPN devices cannot connect'), ui.edit ? '' : button('topw', access.passwordSet ? T('更改密码', 'Change password') : T('设置密码', 'Set password'), 'act')),
     ui.edit && `<div class="row full">${passwordField()}<div class="acts">${button('cancelpw', T('取消', 'Cancel'), 'btn sec2')}${button('savepw', T('保存密码', 'Save password'), 'btn', '', ui.busy.has('direct') ? 'disabled' : '')}</div></div>`,
     lan,
-    has('unlock') && row(T('远程解锁', 'Remote unlock'), T('锁屏后也能从其他设备解锁', 'Unlock from your other devices when the screen is locked'), sw('unlock', host.remoteUnlock, T('远程解锁', 'Remote unlock'), ui.busy.has('unlock') ? 'disabled' : '')),
+    has('unlock') && row(T('远程解锁', 'Remote unlock'), unlockOn() || !host.remoteUnlock ? T('锁屏后也能从其他设备解锁', 'Unlock from your other devices when the screen is locked') : T('重新打开一次，以后升级不会失效', 'Turn it on once more so that updates cannot break it'), sw('unlock', unlockOn(), T('远程解锁', 'Remote unlock'), ui.busy.has('unlock') ? 'disabled' : '')),
     has('vdd') && !host.virtualDisplayDriverInstalled && row(T('虚拟显示器', 'Virtual display'), T('没有接显示器时也能打开桌面', 'Open the desktop without a monitor attached'), button('vdd', T('安装', 'Install'), 'act')),
   ) + section(T('皮肤', 'Skin')) + rows(
     `<div class="row full"><div class="skinpick" role="group" aria-label="${T('皮肤', 'Skin')}">${SKINS.map(([key, cn, en]) => `<button data-act="skin" data-v="${key}" aria-pressed="${key === skin}"><span class="mini" data-skin="${key}"><i></i><b></b><em></em></span>${T(cn, en)}</button>`).join('')}</div></div>`,
@@ -220,7 +220,7 @@ function settingsPage() {
 }
 
 function footer() {
-  const unlock = CAN.has('unlock') ? `<label>${sw('unlock', host.remoteUnlock, T('远程解锁', 'Remote unlock'), ui.busy.has('unlock') ? 'disabled' : '')}${T('远程解锁', 'Remote unlock')}</label>` : '';
+  const unlock = CAN.has('unlock') ? `<label>${sw('unlock', unlockOn(), T('远程解锁', 'Remote unlock'), ui.busy.has('unlock') ? 'disabled' : '')}${T('远程解锁', 'Remote unlock')}</label>` : '';
   return `<div class="foot"><span class="ver">v${esc(host.update?.current)}</span><div>${unlock}<label>${sw('login', host.launchAtLogin, T('登录时启动', 'Start at login'), ui.busy.has('launchAtLogin') ? 'disabled' : '')}${T('登录时启动', 'Start at login')}</label>${button('settings', ic('gear'), 'ib', '', `aria-label="${T('设置', 'Settings')}"`)}</div></div>`;
 }
 
@@ -331,6 +331,8 @@ async function during(name, work) {
   }
 }
 const setDirect = (change) => during('direct', () => api('/api/direct', change));
+/** On a Mac only the helper that survives updates counts as on. */
+const unlockOn = () => host.remoteUnlockHelper ?? host.remoteUnlock;
 const setOption = (name, value) => during(name, () => api('/api/settings', { [name]: value }));
 
 async function savePassword() {
@@ -369,7 +371,7 @@ const ACT = {
   lanon: () => setDirect({ enabled: true }),
   login: () => setOption('launchAtLogin', !host.launchAtLogin),
   auto: () => setOption('autoUpdate', !host.autoUpdate),
-  unlock: () => (MAC ? setOption('remoteUnlock', !host.remoteUnlock) : native('unlock', !host.remoteUnlock)),
+  unlock: () => (MAC ? setOption('remoteUnlock', !unlockOn()) : native('unlock', !host.remoteUnlock)),
   vdd: () => native('vdd'),
   permission: (value) => native('permission', value),
   skin: (value) => { skin = value; write('localStorage', 'remoteapp.skin', skin + ',' + night); applySkin(); },

@@ -9,14 +9,17 @@ final class PlatformStatusCache: @unchecked Sendable {
         let launchAtLogin: Bool
         var accessibility: Bool = false
         var lockScreenAccess: Bool = false
+        var lockScreenHelper: Bool = false
     }
 
     static let shared = PlatformStatusCache {
-        Snapshot(
+        let helper = UnlockHelper.isReady
+        return Snapshot(
             screenRecording: CGPreflightScreenCaptureAccess(),
             launchAtLogin: SMAppService.mainApp.status == .enabled,
             accessibility: AXIsProcessTrusted(),
-            lockScreenAccess: UnlockHelper.isReady
+            lockScreenAccess: helper || UnlockHelper.isOldServiceReady,
+            lockScreenHelper: helper
         )
     }
 

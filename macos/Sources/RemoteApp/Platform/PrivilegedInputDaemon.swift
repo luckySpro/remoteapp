@@ -6,13 +6,15 @@ import SystemConfiguration
 
 /// Client that forwards binary input frames to the root LaunchDaemon.
 final class PrivilegedInputClient: @unchecked Sendable {
-    static let shared = PrivilegedInputClient()
+    static let shared = PrivilegedInputClient(fallbackPath: UnlockHelper.oldSocketPath)
     private let socketPath: String
+    private let fallbackPath: String?
     private let lock = NSLock()
     private var fd: Int32 = -1
 
-    init(socketPath: String = UnlockHelper.socketPath) {
+    init(socketPath: String = UnlockHelper.socketPath, fallbackPath: String? = nil) {
         self.socketPath = socketPath
+        self.fallbackPath = fallbackPath
     }
 
     private static func encodeNDJSONEnvelope(_ envelope: [String: Any]) -> String? {
@@ -127,13 +129,16 @@ final class PrivilegedInputClient: @unchecked Sendable {
     private var MSG_NOSIGNAL_COMPAT: Int32 { 0 }
 
     private func connectLocked() -> Bool {
+        connectLocked(to: socketPath) || (fallbackPath.map { connectLocked(to: $0) } ?? false)
+    }
+
+    private func connectLocked(to path: String) -> Bool {
         let sock = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
         guard sock >= 0 else { return false }
         var nosigpipe: Int32 = 1
         setsockopt(sock, SOL_SOCKET, SO_NOSIGPIPE, &nosigpipe, socklen_t(MemoryLayout<Int32>.size))
         var addr = sockaddr_un()
         addr.sun_family = sa_family_t(AF_UNIX)
-        let path = socketPath
         let maxLen = MemoryLayout.size(ofValue: addr.sun_path)
         guard path.utf8.count < maxLen else {
             Darwin.close(sock)
@@ -350,15 +355,14 @@ enum PrivilegedInputDaemon {
         return store
     }
 
-    static func run() -> Never {
+    static func run(socketPath path: String) -> Never {
         signal(SIGPIPE, SIG_IGN)
         let executablePath = Bundle.main.executablePath ?? CommandLine.arguments.first ?? ""
         let startupIdentity = BinaryIdentity.capture(atPath: executablePath)
         _ = trustedPeerRequirement
-        let dir = UnlockHelper.socketDirectory
+        let dir = (path as NSString).deletingLastPathComponent
         mkdir(dir, 0o755)
         chmod(dir, 0o755)
-        let path = UnlockHelper.socketPath
         unlink(path)
 
         let serverFD = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)

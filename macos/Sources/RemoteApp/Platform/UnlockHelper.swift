@@ -12,8 +12,12 @@ enum UnlockHelper {
     static let argument = "--unlock-helper"
     static let socketDirectory = "/var/run/remoteapp-unlock"
     static let socketPath = socketDirectory + "/input.sock"
+    static let oldSocketPath = "/var/run/remoteapp/input.sock"
     static let directory = "/Library/PrivilegedHelperTools/" + label
     static let launchdPlist = "/Library/LaunchDaemons/" + label + ".plist"
+
+    /// The helper of an earlier version still works. An update can end that at any time.
+    static var isOldServiceReady: Bool { PrivilegedInputClient(socketPath: oldSocketPath).isAccepted() }
 
     /// Installed, running, and willing to take input from this app.
     static var isReady: Bool {
@@ -21,20 +25,19 @@ enum UnlockHelper {
     }
 
     static func setEnabled(_ enabled: Bool, prompt: String) throws {
-        retireOldService()
         let script = enabled ? try installScript(app: Bundle.main.bundleURL) : removeScript
-        if !enabled, !FileManager.default.fileExists(atPath: launchdPlist) { return }
+        if !enabled, !FileManager.default.fileExists(atPath: launchdPlist) { return retireOldService() }
         try runAsAdministrator(script, prompt: prompt)
-        guard enabled else { return }
+        guard enabled else { return retireOldService() }
         for _ in 0..<50 {
-            if isReady { return }
+            if isReady { return retireOldService() }
             usleep(100_000)
         }
         throw PlatformError("The Remote Unlock helper was installed but does not answer.", status: 500)
     }
 
     /// Versions up to 0.3.2 registered the helper with SMAppService.
-    static func retireOldService() {
+    private static func retireOldService() {
         let service = SMAppService.daemon(plistName: "com.mjgroup.remoteapp.daemon.plist")
         guard service.status == .enabled || service.status == .requiresApproval else { return }
         do { try service.unregister() } catch { NSLog("RemoteApp old unlock helper: %@", error.localizedDescription) }
