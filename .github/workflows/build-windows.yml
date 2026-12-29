@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - 'claude/**'
     paths:
       - 'windows/**'
       - 'tailrtc/**'
@@ -12,6 +13,7 @@ on:
       - 'scripts/minify-web.py'
       - 'scripts/minify_web_assets.py'
       - 'tests/windows/**'
+      - 'tests/smoke/**'
       - 'tests/media/**'
       - '.github/workflows/build-windows.yml'
   pull_request:
@@ -25,6 +27,7 @@ on:
       - 'scripts/minify-web.py'
       - 'scripts/minify_web_assets.py'
       - 'tests/windows/**'
+      - 'tests/smoke/**'
       - 'tests/media/**'
       - '.github/workflows/build-windows.yml'
   workflow_dispatch:
@@ -114,6 +117,21 @@ jobs:
           }
           python tests/windows/test_http_contract.py --host "$httpHost"
           if ($LASTEXITCODE -ne 0) { throw 'Windows HTTP contract tests failed' }
+
+      - name: Open one window on a real Windows session
+        shell: pwsh
+        run: |
+          npm install --prefix "$env:RUNNER_TEMP/smoke" --no-save playwright@1.56.1
+          $env:NODE_PATH = "$env:RUNNER_TEMP/smoke/node_modules"
+          node tests/smoke/single_window.cjs windows "${{ steps.build.outputs.out_dir }}"
+          if ($LASTEXITCODE -ne 0) { throw 'Single-window smoke failed' }
+
+      - name: Upload smoke evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-smoke
+          path: smoke-out
 
       - name: Package unsigned Windows x64 release artifacts
         shell: pwsh

@@ -76,6 +76,10 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     private var queueColor: MediaColor = .standard
     private var queueColorTransition = false
     private(set) var displayID: CGDirectDisplayID = 0
+    /// Set while a single window is shown instead of the whole display.
+    @MainActor var crop: WindowCrop?
+    @MainActor private(set) var isPaused = false
+    private var queuePaused = false
     #if !TAILREMOTE_RELEASE_APP
     var trace: FrameTrace?
     #endif
@@ -177,6 +181,56 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         try? stream.removeStreamOutput(self, type: .screen)
     }
 
+    /// Keep the connection and the capture warm without sending pictures.
+    @MainActor
+    func setPaused(_ paused: Bool) {
+        isPaused = paused
+        queue.async {
+            let resumed = self.queuePaused && !paused
+            self.queuePaused = paused
+            guard resumed else { return }
+            self.forceNextKeyframe = true
+            if let image = self.lastPixelBuffer {
+                self.handleCapturedFrameLocked(image, timestampNs: Self.monotonicHostNs(), forceKeyFrame: true)
+            }
+        }
+    }
+
+    /// Filter, pixel size and crop for the display, or for the window shown on it.
+    @MainActor
+    private func source(display: SCDisplay, content: SCShareableContent) throws -> (filter: SCContentFilter, size: (Int, Int), crop: CGRect?) {
+        let full = SCContentFilter(display: display, excludingWindows: [])
+        let size = Self.pixelSize(for: display, filter: full, displayID: display.displayID)
+        guard let crop else { return (full, size, nil) }
+        // Sandboxed applications show their open and save panels from this helper process.
+        let panels = "com.apple.appkit.xpc.openAndSavePanelService"
+        let apps = content.applications.filter { $0.processID == crop.pid || $0.bundleIdentifier == panels }
+        guard apps.contains(where: { $0.processID == crop.pid }) else { throw WindowGone() }
+        return (SCContentFilter(display: display, including: apps, exceptingWindows: []),
+                Self.cropPixelSize(crop.rect, display: display, pixels: size), crop.rect)
+    }
+
+    private static func cropPixelSize(_ rect: CGRect, display: SCDisplay, pixels: (Int, Int)) -> (Int, Int) {
+        let scale = CGFloat(pixels.0) / max(1, CGFloat(display.width))
+        return (max(2, Int((rect.width * scale).rounded()) / 2 * 2), max(2, Int((rect.height * scale).rounded()) / 2 * 2))
+    }
+
+    /// The shown window moved or changed size on the same display.
+    @MainActor
+    func move(to next: WindowCrop) async throws {
+        guard let stream, let config, let previous = crop, previous.rect.width > 0 else { return }
+        let scale = CGFloat(nativePixelSize.width) / previous.rect.width
+        crop = next
+        config.sourceRect = next.rect
+        if next.rect.size != previous.rect.size {
+            transport.advanceVideoEncoderGeneration()
+            nativePixelSize = (max(2, Int((next.rect.width * scale).rounded()) / 2 * 2),
+                               max(2, Int((next.rect.height * scale).rounded()) / 2 * 2))
+            applyFittedSize(to: config)
+        }
+        try await stream.updateConfiguration(config)
+    }
+
     func requestKeyframe() {
         queue.async {
             guard let image = self.lastPixelBuffer else { return }
@@ -235,6 +289,7 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     private func pushFrameLocked(_ image: CVPixelBuffer, timestampNs: Int64, forceKeyFrame: Bool) {
+        guard !queuePaused else { return }
         let stampNs = max(lastSubmissionNs + 1_000_000, timestampNs)
         lastSubmissionNs = stampNs
         transport.pushVideoFrame(image, timestampNs: stampNs, forceKeyFrame: forceKeyFrame)
@@ -316,11 +371,11 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
             throw MediaError("The selected display is no longer available.")
         }
-        let filter = SCContentFilter(display: display, excludingWindows: [])
-        let (pixelWidth, pixelHeight) = Self.pixelSize(for: display, filter: filter, displayID: displayID)
+        let (filter, (pixelWidth, pixelHeight), sourceRect) = try source(display: display, content: content)
         let color = MediaColor.capture(displayID: displayID, hdr: transport.hdrNegotiated)
         let config = SCStreamConfiguration()
         nativePixelSize = (pixelWidth, pixelHeight)
+        if let sourceRect { config.sourceRect = sourceRect }
         applyFittedSize(to: config)
         color.apply(to: config)
         config.minimumFrameInterval = Self.minimumFrameInterval(for: fps)
@@ -420,13 +475,13 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         try Task.checkCancellation()
         guard let display = content.displays.first(where: { $0.displayID == displayID }) else { return }
-        let filter = SCContentFilter(display: display, excludingWindows: [])
-        let (pixelWidth, pixelHeight) = Self.pixelSize(for: display, filter: filter, displayID: displayID)
+        let (filter, (pixelWidth, pixelHeight), sourceRect) = try source(display: display, content: content)
         let color = MediaColor.capture(displayID: displayID, hdr: transport.hdrNegotiated)
         let previousColor = MediaColor(configuration: config)
         let gamutChanged = color != previousColor
         transport.advanceVideoEncoderGeneration()
         nativePixelSize = (pixelWidth, pixelHeight)
+        config.sourceRect = sourceRect ?? CGRect(x: 0, y: 0, width: display.width, height: display.height)
         applyFittedSize(to: config)
         color.apply(to: config)
         if gamutChanged {
@@ -479,8 +534,8 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         guard let display = content.displays.first(where: { $0.displayID == newDisplayID }) else {
             throw MediaError("Display not found.")
         }
-        let filter = SCContentFilter(display: display, excludingWindows: [])
-        let (pixelWidth, pixelHeight) = Self.pixelSize(for: display, filter: filter, displayID: newDisplayID)
+        let (filter, (pixelWidth, pixelHeight), sourceRect) = try source(display: display, content: content)
+        let previousSourceRect = config.sourceRect
         let color = MediaColor.capture(displayID: newDisplayID, hdr: transport.hdrNegotiated)
         let prevDisplayID = self.displayID
         let prevNativeSize = self.nativePixelSize
@@ -500,6 +555,7 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
             config.showsCursor = showCursor
         }
         color.apply(to: config)
+        config.sourceRect = sourceRect ?? CGRect(x: 0, y: 0, width: display.width, height: display.height)
         applyFittedSize(to: config)
         if gamutChanged {
             setColorTransition(true)
@@ -517,6 +573,7 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
             self.showCursor = prevShowsCursor
             config.minimumFrameInterval = Self.minimumFrameInterval(for: prevFps)
             config.showsCursor = prevShowsCursor
+            config.sourceRect = previousSourceRect
             applyFittedSize(to: config)
             if configUpdated {
                 let appliedColor = MediaColor(configuration: config)

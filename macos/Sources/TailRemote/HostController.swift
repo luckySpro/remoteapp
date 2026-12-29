@@ -40,6 +40,7 @@ final class HostController {
     var displayRestoreDelay: Duration = .seconds(3)
     lazy var media: MediaEngine = {
         let engine = MediaEngine()
+        engine.displayKey = { [weak self] id in self?.displays.stableID(id) ?? String(id) }
         engine.onAllSessionsClosed = { [weak self] in
             self?.scheduleDisplayRestore()
         }
@@ -228,6 +229,9 @@ final class HostController {
             if let syncPayload = try handleSyncRoute(req) {
                 return try .json(syncPayload)
             }
+            if req.path == "/api/apps" || req.path.hasPrefix("/api/apps/") {
+                return try await handleApps(req)
+            }
             let response: Any
             switch (req.method, req.path) {
             case ("GET", "/api/status"):
@@ -298,6 +302,8 @@ final class HostController {
             return try .json(response)
         } catch is ReverseControlActive {
             return .error("Another device is already controlling this host.", status: 409, code: "reverse-control")
+        } catch let error as WindowGone {
+            return .error(error.localizedDescription, status: 404, code: "window-closed")
         } catch let error as PlatformError {
             return .error(error.localizedDescription, status: error.status)
         } catch {

@@ -158,6 +158,7 @@ extension HostController {
         let trace: Bool
         let switchDirection: Bool
         let clientID: String?
+        let paused: Bool
     }
 
     @inline(never)
@@ -200,7 +201,7 @@ extension HostController {
             maxBitrateMbps: maxBitrateMbps, showCursor: showCursor,
             codec: codec, preferredCodec: preferredCodec, hdr: hdr, hevcLevel: hevcLevel,
             maxCaptureSize: maxCaptureSize, trace: trace, switchDirection: switchDirection,
-            clientID: clientID
+            clientID: clientID, paused: try JSONObject.optBool(o, "paused") == true
         )
     }
 
@@ -243,7 +244,7 @@ extension HostController {
                 maxCaptureSize: parsed.maxCaptureSize, audio: parsed.audio,
                 hostIPs: hostIPs, viewer: viewer, direct: req.direct,
                 ownerClientIP: Self.normalizeClientIP(req.clientIP),
-                switchDirection: parsed.switchDirection, clientID: parsed.clientID, trace: parsed.trace
+                switchDirection: parsed.switchDirection, clientID: parsed.clientID, trace: parsed.trace, paused: parsed.paused
             )
             return ["sessionID": result.sessionID, "sdp": result.sdp]
         } catch {
@@ -273,7 +274,13 @@ extension HostController {
             return ["sdp": answer]
         } else if action == "stream" || action == "display" {
             let targetDisplay: CGDirectDisplayID?
-            if action == "display" {
+            var crop: WindowCrop?
+            if action == "display", let requested = try JSONObject.optString(body, "displayId"),
+               let windowID = AppWindows.parseID(requested) {
+                crop = await focusedCrop(windowID)
+                guard let crop else { throw WindowGone() }
+                targetDisplay = crop.displayID
+            } else if action == "display" {
                 guard let requested = try JSONObject.optString(body, "displayId"),
                       let resolved = displays.resolve(requested) else {
                     throw PlatformError("Display not found.", status: 404)
@@ -301,7 +308,7 @@ extension HostController {
                 ok = try await media.switchDisplay(
                     sessionID: sessionID, displayID: targetDisplay,
                     maxBitrateMbps: maxBitrateMbps, updateBitrate: updateBitrate,
-                    fps: fps, showCursor: showCursor
+                    fps: fps, showCursor: showCursor, crop: crop
                 )
             } else {
                 ok = try await media.updateStream(
@@ -311,6 +318,10 @@ extension HostController {
                 )
             }
             guard ok else { throw PlatformError("Session closed.", status: 404) }
+            if let crop { return crop.payload(displayKey: displays.stableID(crop.displayID)) }
+            if targetDisplay == nil, let paused = try JSONObject.optBool(body, "paused") {
+                media.setPaused(paused, sessionID: sessionID)
+            }
             return updateMaxSize && targetDisplay == nil ? ["maxSizeApplied": true] : [:]
         }
         throw PlatformError("Unknown endpoint.", status: 404)

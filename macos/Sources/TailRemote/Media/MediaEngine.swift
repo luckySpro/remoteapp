@@ -40,6 +40,8 @@ final class MediaEngine {
     private nonisolated(unsafe) var displayReconfigRegistered = false
     private var captureRestartTask: Task<Void, Never>?
     var onAllSessionsClosed: (() -> Void)?
+    /// Stable name the viewer uses for a display.
+    var displayKey: (CGDirectDisplayID) -> String = { String($0) }
     var onSessionCountChanged: ((Int) -> Void)?
 
     deinit {
@@ -218,7 +220,7 @@ final class MediaEngine {
     }
 
     func answer(sdp: String, displayID: CGDirectDisplayID, fps: Int, maxBitrateMbps: Int? = nil, showCursor: Bool = false, codec: String?,
-                preferredCodec: String? = nil, hdr: Bool = false, hevcLevel: Int? = nil, maxCaptureSize: (width: Int, height: Int)? = nil, audio: Bool, hostIPs: [String], viewer: TSAccess.Node?, direct: Bool = false, ownerClientIP: String? = nil, switchDirection: Bool, clientID: String? = nil, trace: Bool = false) async throws -> (sessionID: String, sdp: String) {
+                preferredCodec: String? = nil, hdr: Bool = false, hevcLevel: Int? = nil, maxCaptureSize: (width: Int, height: Int)? = nil, audio: Bool, hostIPs: [String], viewer: TSAccess.Node?, direct: Bool = false, ownerClientIP: String? = nil, switchDirection: Bool, clientID: String? = nil, trace: Bool = false, paused: Bool = false) async throws -> (sessionID: String, sdp: String) {
         let id = UUID().uuidString
         let transport = try backend.makeSession()
         let capture = MediaCapture(transport: transport)
@@ -240,6 +242,7 @@ final class MediaEngine {
         session.didCaptureStop = { [weak self] in self?.scheduleCaptureRestart() }
         session.didStart = { [weak self] in self?.lastSessionError = nil }
         session.didFail = { [weak self] error in self?.lastSessionError = error.localizedDescription }
+        capture.setPaused(paused)
         session.wireCallbacks()
 
         sessions[id] = session
@@ -307,12 +310,15 @@ final class MediaEngine {
     }
 
     func switchDisplay(sessionID: String, displayID: CGDirectDisplayID, maxBitrateMbps: Int?, updateBitrate: Bool,
-                       fps: Int?, showCursor: Bool? = nil) async throws -> Bool {
+                       fps: Int?, showCursor: Bool? = nil, crop: WindowCrop? = nil) async throws -> Bool {
         guard let session = sessions[sessionID] else { return false }
         return try await session.serializedSwitch { [weak self] in
             guard let self, self.sessions[sessionID] === session else { return false }
             try await session.waitUntilPrepared()
             guard self.sessions[sessionID] === session else { return false }
+            // Nothing leaves this Mac while the filter still shows the previous window.
+            session.capture.setPaused(true)
+            session.capture.crop = crop
             if session.capture.stream == nil {
                 try await session.startMissingStream(displayID: displayID, fps: fps, showCursor: showCursor)
             } else {
@@ -323,8 +329,15 @@ final class MediaEngine {
                 return false
             }
             session.setDisplay(displayID)
+            session.capture.setPaused(false)
+            session.displayKey = displayKey
+            session.watchWindow()
             return true
         }
+    }
+
+    func setPaused(_ paused: Bool, sessionID: String) {
+        sessions[sessionID]?.capture.setPaused(paused)
     }
 
     func refreshDisplayGeometry(displayID: CGDirectDisplayID) async {
@@ -425,6 +438,8 @@ private final class ActiveSession {
     private var prepareTask: Task<Void, Error>?
     private var lastSwitchTask: Task<Void, Never>?
     private var cursorTask: Task<Void, Never>?
+    private var windowTask: Task<Void, Never>?
+    var displayKey: (CGDirectDisplayID) -> String = { String($0) }
     private var lastCursorShape: String = "default"
 
     init(transport: TailRTCSession, capture: MediaCapture, displayID: CGDirectDisplayID, viewer: TSAccess.Node?, direct: Bool, ownerClientIP: String? = nil, clientID: String? = nil) {
@@ -485,6 +500,45 @@ private final class ActiveSession {
                     self.didFinish?()
                 }
                 throw error
+            }
+        }
+    }
+
+    /// Follow the shown window when it moves, resizes or closes.
+    func watchWindow() {
+        windowTask?.cancel()
+        windowTask = nil
+        guard capture.crop != nil else { return }
+        windowTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(300))
+                guard let self, !Task.isCancelled, !self.closed, let shown = self.capture.crop else { return }
+                if self.capture.isPaused { continue }
+                let windowID = shown.windowID
+                let now = await Task.detached { AppWindows.crop(for: windowID) }.value
+                guard !Task.isCancelled, !self.closed, self.capture.crop == shown else { continue }
+                guard let now else {
+                    self.capture.setPaused(true)
+                    self.sendMessage("window-closed:\(shown.id)")
+                    return
+                }
+                guard now != shown else { continue }
+                do {
+                    try await self.serializedSwitch {
+                        guard self.capture.crop == shown else { return }
+                        if now.displayID == shown.displayID {
+                            try await self.capture.move(to: now)
+                        } else {
+                            self.capture.crop = now
+                            try await self.capture.switchDisplay(to: now.displayID)
+                            self.setDisplay(now.displayID)
+                        }
+                    }
+                } catch { continue }
+                let payload = now.payload(displayKey: self.displayKey(now.displayID))
+                if let data = try? JSONSerialization.data(withJSONObject: payload), let json = String(data: data, encoding: .utf8) {
+                    self.sendMessage("window-rect:" + json)
+                }
             }
         }
     }
@@ -630,6 +684,8 @@ private final class ActiveSession {
         prepareTask = nil
         cursorTask?.cancel()
         cursorTask = nil
+        windowTask?.cancel()
+        windowTask = nil
         capture.stop()
         transport.close()
         let stream = capture.detachStream()

@@ -44,9 +44,9 @@
       if (!window.__trInitialStatus) {
         window.__trStatusFetch = fetch('/api/status', { cache: 'no-store' });
         window.__trStatusFetch.catch(() => {});
-        window.__raAppsFetch = fetch('/api/apps', { cache: 'no-store' });
-        window.__raAppsFetch.catch(() => {});
       }
+      window.__raAppsFetch = fetch('/api/apps', { cache: 'no-store' });
+      window.__raAppsFetch.catch(() => {});
     </script>
     <script type="module" src="/app.js"></script>
   </head>

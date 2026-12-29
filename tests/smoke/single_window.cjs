@@ -1,0 +1,105 @@
+// Runs the built host on a real desktop session and opens one application window in a browser.
+// Usage: node single_window.cjs macos <TailRemote.app> | windows <build-output-dir>
+const { spawn, spawnSync } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const { chromium } = require('playwright');
+
+const [platform, target] = process.argv.slice(2);
+const mac = platform === 'macos';
+const OUT = path.resolve('smoke-out');
+const PORT = 17600;
+const APP = mac ? /^TextEdit$/ : /^(Notepad|Paint|WordPad)$/i;
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+const evidence = { platform };
+const note = (key, value) => { evidence[key] = value; console.log(key, JSON.stringify(value)); };
+const fail = (message) => { throw new Error(message); };
+fs.mkdirSync(OUT, { recursive: true });
+
+function direct() {
+  const cli = mac ? path.join(target, 'Contents/MacOS/TailRemote') : path.join(target, 'tailremote.com');
+  const run = spawnSync(cli, ['direct', 'on', '--port', String(PORT)], { encoding: 'utf8', timeout: 60000 });
+  const text = `${run.stdout || ''}${run.stderr || ''}`;
+  return text.match(/https?:\/\/\S+token=\S+/)?.[0] || fail('No direct URL: ' + text);
+}
+
+let host;
+let browser;
+(async () => {
+  const url = new URL(direct());
+  const token = url.searchParams.get('token');
+  const log = fs.openSync(path.join(OUT, 'host.log'), 'w');
+  host = mac
+    ? spawn(path.join(target, 'Contents/MacOS/TailRemote'), ['--headless'], { stdio: ['ignore', log, log] })
+    : spawn(path.join(target, 'TailRemote.exe'), ['--tray'], { stdio: ['ignore', log, log] });
+  const api = (route, options = {}) => fetch(url.origin + route, {
+    ...options, headers: { Cookie: 'tr_direct=' + token, Origin: url.origin, 'Content-Type': 'application/json' },
+  });
+  let list;
+  for (let i = 0; i < 60 && !list; i += 1) {
+    await sleep(1000);
+    const answer = await api('/api/apps').catch(() => null);
+    if (answer?.ok) list = await answer.json();
+    else if (answer) console.log('/api/apps', answer.status, (await answer.text()).slice(0, 200));
+  }
+  if (!list) fail('The host did not answer /api/apps');
+  note('apps', list.apps.map((app) => app.name).slice(0, 60));
+  note('windowsBefore', list.windows);
+  const app = list.apps.find((item) => APP.test(item.name)) || fail('Test application not listed');
+
+  const launched = await api('/api/apps/launch', { method: 'POST', body: JSON.stringify({ id: app.id }) });
+  const { windowId } = await launched.json();
+  note('launch', { status: launched.status, app: app.name, windowId });
+  if (!windowId) fail('Launch gave no window');
+  const icon = await api('/api/apps/icon?id=' + encodeURIComponent(app.id));
+  note('icon', { status: icon.status, type: icon.headers.get('content-type'), bytes: (await icon.arrayBuffer()).byteLength });
+  const thumb = await api('/api/apps/thumb?id=' + encodeURIComponent(windowId));
+  const picture = Buffer.from(await thumb.arrayBuffer());
+  note('thumb', { status: thumb.status, bytes: picture.length });
+  if (thumb.ok) fs.writeFileSync(path.join(OUT, 'thumb.jpg'), picture);
+  const unknown = await api('/api/apps/launch', { method: 'POST', body: '{"id":"app:no-such-app"}' });
+  note('unknownAppStatus', unknown.status);
+
+  browser = await chromium.launch({ channel: 'chrome' });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'zh-CN' });
+  const page = await context.newPage();
+  page.on('pageerror', (error) => console.log('page error:', error.message));
+  await page.goto(url.href);
+  const card = page.locator(`.win[data-key="${windowId}"]`);
+  await card.waitFor({ timeout: 20000 });
+  await sleep(4000);
+  await page.screenshot({ path: path.join(OUT, 'home.png') });
+  await card.dblclick();
+  await page.waitForFunction(() => performance.getEntriesByName('ra-live').length, null, { timeout: 30000 });
+  note('openMs', await page.evaluate(() => {
+    const at = (name) => performance.getEntriesByName(name).at(-1).startTime;
+    return Math.round(at('ra-live') - at('ra-open'));
+  }));
+  await sleep(2000);
+  const now = (await (await api('/api/apps')).json()).windows.find((item) => item.id === windowId);
+  const video = await page.evaluate(() => {
+    const screen = document.getElementById('screen');
+    const canvas = document.createElement('canvas');
+    canvas.width = 64; canvas.height = 64;
+    const context = canvas.getContext('2d');
+    context.drawImage(screen, 0, 0, 64, 64);
+    const { data } = context.getImageData(0, 0, 64, 64);
+    let low = 255; let high = 0;
+    for (let i = 0; i < data.length; i += 4) { low = Math.min(low, data[i + 1]); high = Math.max(high, data[i + 1]); }
+    return { width: screen.videoWidth, height: screen.videoHeight, low, high };
+  });
+  note('video', video);
+  note('window', now);
+  await page.locator('#screen').click({ position: { x: 300, y: 300 } });
+  await page.keyboard.type('remoteapp smoke', { delay: 60 });
+  await sleep(2000);
+  await page.screenshot({ path: path.join(OUT, 'window.png') });
+  if (video.high - video.low < 20) fail('The picture is blank');
+  const shape = video.width / video.height / (now.width / now.height);
+  if (shape < 0.9 || shape > 1.1) fail('The picture does not have the shape of the window');
+})().then(() => console.log('PASS'), (error) => { console.error('FAIL', error.message); process.exitCode = 1; }).finally(async () => {
+  fs.writeFileSync(path.join(OUT, 'evidence.json'), JSON.stringify(evidence, null, 2));
+  await browser?.close();
+  host?.kill();
+  process.exit();
+});

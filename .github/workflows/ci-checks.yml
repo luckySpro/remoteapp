@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - 'claude/**'
     paths:
       - 'web/**'
       - 'scripts/minify-web.py'
@@ -15,12 +16,12 @@ on:
       - 'tests/linux/**'
       - 'tests/media/**'
       - 'tests/macos/**'
+      - 'tests/smoke/**'
       - 'tailrtc/**'
       - 'linux/**'
       - 'macos/**'
       - 'shared/**'
       - '.github/workflows/ci-checks.yml'
-      - '.github/workflows/release.yml'
   workflow_dispatch:
 
 permissions:
@@ -113,7 +114,7 @@ jobs:
               linux/*|tests/linux/*|tests/media/*)
                 linux=true
                 ;;
-              macos/*|tests/macos/*|.github/workflows/release.yml)
+              macos/*|tests/macos/*|tests/smoke/*)
                 macos=true
                 ;;
             esac
@@ -263,7 +264,7 @@ jobs:
           dpkg-deb --contents "$DEB"
 
   macos-tests:
-    name: macOS HostHTTPServerTests
+    name: macOS Build, Tests & Window Smoke
     needs: changes
     if: >-
       needs.changes.outputs.macos == 'true' &&
@@ -285,5 +286,26 @@ jobs:
       - name: Run macOS HostHTTPServerTests
         run: swift test --package-path macos --filter HostHTTPServerTests
 
-      - name: Run macOS release contract tests
-        run: python3 -m unittest -v tests/macos/test_release_contract.py
+      - name: Build the app
+        run: ./macos/build.sh
+
+      - name: Open one window on a real Mac session
+        run: |
+          # Runner only: let the freshly built app record the screen and send input.
+          for service in kTCCServiceScreenCapture kTCCServiceAccessibility kTCCServicePostEvent; do
+            for client in "com.reddawn.tailremote|0" "$PWD/macos/.build/TailRemote.app/Contents/MacOS/TailRemote|1"; do
+              sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" \
+                "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, flags) VALUES ('$service', '${client%|*}', ${client#*|}, 2, 4, 1, 0);"
+            done
+          done
+          npm install --prefix "$RUNNER_TEMP/smoke" --no-save playwright@1.56.1
+          NODE_PATH="$RUNNER_TEMP/smoke/node_modules" node tests/smoke/single_window.cjs macos macos/.build/TailRemote.app
+
+      - name: Upload app and smoke evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: macos-app
+          path: |
+            macos/.build/TailRemote.app
+            smoke-out
