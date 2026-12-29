@@ -257,7 +257,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 NSLog("RemoteApp Tailscale: %@", error.localizedDescription)
             }
         }
-        mainWindow?.model.refreshLocal()
         return isTailnetOnline
     }
 
