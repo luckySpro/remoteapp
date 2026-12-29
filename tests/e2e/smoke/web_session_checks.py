@@ -446,8 +446,17 @@ def run_unavailable_storage_check(
             cdp.on_event(diag.handle_event)
             try:
                 cdp.call("Page.addScriptToEvaluateOnNewDocument", {"source": inject_src}, session_id=session)
-                offers_before = len(offer_requests)
+                # The plain address shows the app list, without choosing a display.
                 cdp.call("Page.navigate", {"url": url}, session_id=session)
+                home = "document.body?.classList.contains('ra-home') && Boolean(document.querySelector('.ra .win')) && location.pathname"
+                deadline = time.monotonic() + 10.0
+                while time.monotonic() < deadline and cdp.evaluate(home, session) != "/":
+                    time.sleep(0.05)
+                if cdp.evaluate(home, session) != "/":
+                    raise RuntimeError(f"{mode_name}: the app list did not appear")
+
+                offers_before = len(offer_requests)
+                cdp.call("Page.navigate", {"url": url + "display/disp-1"}, session_id=session)
                 deadline = time.monotonic() + 10.0
                 while time.monotonic() < deadline and len(offer_requests) <= offers_before:
                     time.sleep(0.05)

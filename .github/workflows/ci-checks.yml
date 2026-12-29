@@ -263,6 +263,12 @@ jobs:
           dpkg-deb --info "$DEB"
           dpkg-deb --contents "$DEB"
 
+      - name: Upload .deb
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: linux-deb-${{ matrix.arch }}
+          path: dist/*.deb
+
   macos-tests:
     name: macOS Build, Tests & Window Smoke
     needs: changes
@@ -288,7 +294,10 @@ jobs:
 
       - name: Build the app
         if: '!cancelled()'
-        run: ./macos/build.sh
+        run: |
+          ./macos/build.sh
+          # A plain artifact upload drops the executable bit, so keep the app in its own archive.
+          ditto -c -k --keepParent macos/.build/TailRemote.app macos/.build/TailRemote.zip
 
       - name: Open one window on a real Mac session
         if: '!cancelled()'
@@ -309,5 +318,5 @@ jobs:
         with:
           name: macos-app
           path: |
-            macos/.build/TailRemote.app
+            macos/.build/TailRemote.zip
             smoke-out
