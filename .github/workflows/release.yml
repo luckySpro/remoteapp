@@ -21,8 +21,6 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    outputs:
-      update-key: ${{ steps.key.outputs.public }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Check the version and its notes
@@ -33,13 +31,13 @@ jobs:
           test -s "docs/releases/v$VERSION.md"
           if gh release view "v$VERSION" >/dev/null 2>&1; then echo "::error::v$VERSION is already published"; exit 1; fi
       # Without the key the packages are published as a pre-release that no installed app updates to.
-      - name: Read the public half of the signing key
-        id: key
+      - name: Check that installed apps can verify this signing key
         env:
           SIGNING_KEY: ${{ secrets.REMOTEAPP_SIGNING_KEY }}
         run: |
           if [[ -z "$SIGNING_KEY" ]]; then echo "::warning::REMOTEAPP_SIGNING_KEY is not set, automatic updates are off"; exit 0; fi
-          echo "public=$(openssl pkey -in <(printf '%s\n' "$SIGNING_KEY") -pubout -outform DER | base64 -w0)" >> "$GITHUB_OUTPUT"
+          cmp <(openssl pkey -in <(printf '%s\n' "$SIGNING_KEY") -pubout -outform DER) <(base64 -d .github/update-key.txt) ||
+            { echo "::error::.github/update-key.txt does not match the signing key"; exit 1; }
 
   macos:
     needs: check
@@ -53,7 +51,6 @@ jobs:
           echo "TERSER_PATH=$RUNNER_TEMP/esbuild/node_modules/.bin/terser" >> "$GITHUB_ENV"
       - name: Build and package
         env:
-          REMOTEAPP_UPDATE_KEY: ${{ needs.check.outputs.update-key }}
           SIGNING_KEY: ${{ secrets.REMOTEAPP_SIGNING_KEY }}
         run: |
           if [[ -n "$SIGNING_KEY" ]]; then
@@ -65,7 +62,8 @@ jobs:
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" macos/Packaging/Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VERSION" macos/Packaging/Info.plist
           ./tailrtc/scripts/build_mbedtls_min.sh
-          ./macos/build.sh
+          REMOTEAPP_UPDATE_KEY=$(tr -d '\r\n' < .github/update-key.txt) ./macos/build.sh
+          test "$(/usr/libexec/PlistBuddy -c 'Print :RemoteAppUpdateKey' macos/.build/RemoteApp.app/Contents/Info.plist)" = "$(tr -d '\r\n' < .github/update-key.txt)"
           mkdir -p dist staging
           cp -R macos/.build/RemoteApp.app staging/
           ln -s /Applications staging/Applications
@@ -104,9 +102,8 @@ jobs:
           "$env:RUNNER_TEMP\esbuild\node_modules\.bin" >> $env:GITHUB_PATH
       - name: Build and package
         shell: pwsh
-        env:
-          REMOTEAPP_UPDATE_KEY: ${{ needs.check.outputs.update-key }}
         run: |
+          $env:REMOTEAPP_UPDATE_KEY = (Get-Content .github/update-key.txt -Raw).Trim()
           python -m pip install --disable-pip-version-check -r windows/requirements-release.txt
           if ($LASTEXITCODE -ne 0) { throw 'Dependencies failed' }
           ./windows/release.ps1 -Architecture x64 -Version $env:VERSION
@@ -118,6 +115,8 @@ jobs:
           Copy-Item $setup "out/RemoteApp-$env:VERSION-windows-x64-setup.exe"
           Copy-Item $zip "out/RemoteApp-$env:VERSION-windows-x64-portable.zip"
           Expand-Archive $zip unpacked
+          python -c "import os,pathlib,sys; key=os.environ['REMOTEAPP_UPDATE_KEY'].encode(); sys.exit(not (key and any(key in f.read_bytes() for f in pathlib.Path('unpacked').rglob('*.exe'))))"
+          if ($LASTEXITCODE -ne 0) { throw 'The update key is missing from the package' }
           (Get-ChildItem unpacked -Recurse -File | Measure-Object Length -Sum).Sum | Out-File out/windows-x64.installed -Encoding ascii
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -147,19 +146,20 @@ jobs:
           echo "ESBUILD_PATH=$RUNNER_TEMP/esbuild/node_modules/@esbuild/${{ matrix.esbuild }}/bin/esbuild" >> "$GITHUB_ENV"
           echo "$RUNNER_TEMP/esbuild/node_modules/.bin" >> "$GITHUB_PATH"
       - name: Build, test and package
-        env:
-          UPDATE_KEY: ${{ needs.check.outputs.update-key }}
         run: |
+          UPDATE_KEY=$(tr -d '\r\n' < .github/update-key.txt)
           cmake -S linux -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DREMOTEAPP_VERSION="$VERSION"
           cmake --build build-linux --parallel
           ctest --test-dir build-linux --output-on-failure
           # The tests use unsigned samples, so the release key is added after them.
           REMOTEAPP_UPDATE_KEY="$UPDATE_KEY" cmake -S linux -B build-linux
           cmake --build build-linux --parallel --target remoteapp
+          grep -qaF "$UPDATE_KEY" build-linux/remoteapp
           ./linux/packaging/deb/build-deb.sh --binary build-linux/remoteapp --version "$VERSION" --arch "${{ matrix.arch }}" --out-dir deb
           mkdir out unpacked
           cp deb/*_${{ matrix.arch }}.deb "out/RemoteApp-$VERSION-linux-${{ matrix.arch }}.deb"
           dpkg-deb -x out/*.deb unpacked
+          grep -rqaF "$UPDATE_KEY" unpacked
           find unpacked -type f -printf '%s\n' | awk '{s+=$1} END {print s}' > out/linux-${{ matrix.arch }}.installed
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
