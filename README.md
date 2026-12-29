@@ -50,7 +50,7 @@ remoteapp 基于 [TailRemote](https://github.com/LewisOrton/tailremote)（作者
 | 被控端 | 单个软件 | 整个桌面 | 说明 |
 | --- | --- | --- | --- |
 | Windows 10 / 11 | 支持 | 支持 | 在 GitHub 的 Windows 机器上实测过启动记事本、打开窗口和打字。 |
-| macOS 14 以上 | 支持 | 支持 | 在 GitHub 的 Mac 上实测过启动文本编辑、打开窗口和打字，窗口画面不含屏幕顶部的菜单栏。 |
+| macOS 14 以上 | 支持 | 支持 | 在 GitHub 的 Mac 上实测过启动文本编辑、打开窗口和打字。窗口画面不含屏幕顶部的菜单栏。 |
 | Linux：Sway、Hyprland | 支持 | 支持 | 在 Sway 上实测过；Hyprland 没有实测。 |
 | Linux：GNOME、KDE | 不支持 | 支持 | 这两个桌面的 Wayland 会话不向程序提供窗口列表。 |
 

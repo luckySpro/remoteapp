@@ -112,6 +112,20 @@ let browser;
   note('afterTyping', { ...typed, title: after?.title });
   // Notepad marks an edited document in its title, so this shows that the keys arrived.
   if (process.platform === 'win32' && after?.title === now.title) fail('The typed text did not reach the window');
+  // Open it again with everything already loaded, to tell a slow first time from a slow path.
+  await page.click('#raBack');
+  await sleep(6000);
+  await page.evaluate(() => { performance.clearMarks(); performance.clearResourceTimings(); });
+  await card.dblclick();
+  await page.waitForFunction(() => performance.getEntriesByName('ra-live').length, null, { timeout: 30000 });
+  note('openAgain', await page.evaluate(() => {
+    const start = performance.getEntriesByName('ra-open').at(-1).startTime;
+    const requests = performance.getEntriesByType('resource').filter((entry) => entry.name.includes('/api/sessions/'));
+    return {
+      ms: Math.round(performance.getEntriesByName('ra-live').at(-1).startTime - start),
+      requests: requests.map((entry) => [entry.name.split('/').at(-1), Math.round(entry.startTime - start), Math.round(entry.duration)]),
+    };
+  }));
   if (video.high - video.low < 20) fail('The picture is blank');
   const shape = video.width / video.height / (now.width / now.height);
   if (shape < 0.9 || shape > 1.1) fail('The picture does not have the shape of the window');
