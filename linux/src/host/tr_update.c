@@ -2,6 +2,8 @@
 #include "tr_json.h"
 #include "tr_proc.h"
 
+#include <openssl/evp.h>
+#include <openssl/x509.h>
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -212,6 +214,10 @@ static bool normalize_sha256_hex(const char *raw, char out[65]) {
     out[64] = '\0';
     return true;
 }
+
+#ifndef REMOTEAPP_UPDATE_KEY
+#define REMOTEAPP_UPDATE_KEY "" /* Development builds have no release key. */
+#endif
 
 static bool is_trusted_pkg_url(const char *url) {
     if (!tr_update_is_safe_url(url)) return false;
@@ -441,7 +447,7 @@ bool tr_update_format_command_for_platform(const char *latest_version, const cha
     } else if (is_deb) {
         const char *deb_arch = strcmp(plat, "linux-deb-arm64") == 0 ? "arm64" : "amd64";
         snprintf(url_buf, sizeof(url_buf),
-                 "https://github.com/luckySpro/remoteapp/releases/download/v%s/remoteapp_%s_%s.deb",
+                 "https://github.com/luckySpro/remoteapp/releases/download/v%s/RemoteApp-%s-linux-%s.deb",
                  norm_ver, norm_ver, deb_arch);
     } else {
         snprintf(url_buf, sizeof(url_buf),
@@ -571,6 +577,44 @@ bool tr_update_launch_terminal(const char *latest_version, const char *pkg_url,
                                                   tr_update_platform_key());
 }
 
+static unsigned char *decode_base64(const char *text, size_t *len_out) {
+    size_t n = text ? strlen(text) : 0;
+    if (n == 0 || n % 4 != 0 || n > 4096) return NULL;
+    unsigned char *out = malloc(n);
+    int len = out ? EVP_DecodeBlock(out, (const unsigned char *)text, (int)n) : -1;
+    if (len < 0) {
+        free(out);
+        return NULL;
+    }
+    if (text[n - 1] == '=') --len;
+    if (text[n - 2] == '=') --len;
+    *len_out = (size_t)len;
+    return out;
+}
+
+char *tr_update_open_signed(const char *json, size_t json_len, const char *key) {
+    tr_jv_t *root = tr_json_parse(json, json_len);
+    const char *payload = tr_jv_is_obj(root) ? tr_jv_str(tr_jv_get(root, "signed"), NULL) : NULL;
+    const char *signature = payload ? tr_jv_str(tr_jv_get(root, "signature"), NULL) : NULL;
+    size_t key_len = 0, sig_len = 0;
+    unsigned char *der = decode_base64(key, &key_len);
+    unsigned char *sig = decode_base64(signature, &sig_len);
+    const unsigned char *cursor = der;
+    EVP_PKEY *pkey = der ? d2i_PUBKEY(NULL, &cursor, (long)key_len) : NULL;
+    EVP_MD_CTX *ctx = EVP_MD_CTX_new();
+    char *out = NULL;
+    if (pkey && sig && ctx && EVP_DigestVerifyInit(ctx, NULL, EVP_sha256(), NULL, pkey) == 1 &&
+        EVP_DigestVerify(ctx, sig, sig_len, (const unsigned char *)payload, strlen(payload)) == 1) {
+        out = strdup(payload);
+    }
+    EVP_MD_CTX_free(ctx);
+    EVP_PKEY_free(pkey);
+    free(sig);
+    free(der);
+    tr_json_free(root);
+    return out;
+}
+
 bool tr_update_fetch(const char *current_version, const atomic_bool *stop_flag,
                      tr_update_info_t *out) {
     if (!out || !current_version || !current_version[0]) return false;
@@ -610,6 +654,13 @@ bool tr_update_fetch(const char *current_version, const atomic_bool *stop_flag,
         return false;
     }
 
+    if (REMOTEAPP_UPDATE_KEY[0]) {
+        char *payload = tr_update_open_signed(body, body_len, REMOTEAPP_UPDATE_KEY);
+        free(body);
+        if (!payload) return false;
+        body = payload;
+        body_len = strlen(payload);
+    }
     bool ok = tr_update_parse_manifest(body, body_len, current_version, out);
     free(body);
     return ok;

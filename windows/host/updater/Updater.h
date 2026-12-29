@@ -9,6 +9,10 @@ namespace tv::updater {
 
 inline constexpr const wchar_t* kManifestUrl = L"https://github.com/luckySpro/remoteapp/releases/latest/download/latest.json";
 
+// The payload of a manifest signed with the release key, or empty when the signature is missing or
+// wrong. `key` is a base64 SubjectPublicKeyInfo.
+std::string openSignedManifest(const std::string& body, const std::string& key);
+
 struct UpdateInfo {
     std::string version;
     std::string notes; // localized for requested language, fallback to English notes

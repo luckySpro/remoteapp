@@ -1,5 +1,29 @@
 import Foundation
 import MachO
+import Security
+
+enum UpdateSignature {
+    /// Base64 SubjectPublicKeyInfo of the release key. Development builds have none.
+    static var releaseKey: String? { Bundle.main.object(forInfoDictionaryKey: "RemoteAppUpdateKey") as? String }
+
+    /// The payload of a manifest signed with the release key.
+    static func open(_ data: Data, key: String) throws -> Data {
+        let dict = try JSONObject.decode(data)
+        let rsaHeader = 24 // SecKey wants the PKCS#1 key inside the RSA SubjectPublicKeyInfo.
+        guard let payload = (dict["signed"] as? String)?.data(using: .utf8),
+              let signature = (dict["signature"] as? String).flatMap({ Data(base64Encoded: $0) }),
+              let der = Data(base64Encoded: key), der.count > rsaHeader,
+              let publicKey = SecKeyCreateWithData(Data(der.dropFirst(rsaHeader)) as CFData, [
+                  kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeyClass: kSecAttrKeyClassPublic
+              ] as CFDictionary, nil),
+              SecKeyVerifySignature(publicKey, .rsaSignatureMessagePKCS1v15SHA256, payload as CFData, signature as CFData, nil) else {
+            throw NSError(domain: "RemoteAppUpdater", code: 13, userInfo: [
+                NSLocalizedDescriptionKey: "The update information is not signed by RemoteApp."
+            ])
+        }
+        return payload
+    }
+}
 
 struct UpdateManifest: Sendable {
     struct PlatformAsset: Sendable {

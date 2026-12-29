@@ -7,6 +7,12 @@ final class AppUpdater {
     static let didChangeNotification = Notification.Name("RemoteAppAppUpdaterDidChange")
 
     nonisolated static let manifestURL = URL(string: "https://github.com/luckySpro/remoteapp/releases/latest/download/latest.json")!
+    /// Tests of signed builds may read another address; the signature still has to match.
+    nonisolated static var releaseManifestURL: URL {
+        guard UpdateSignature.releaseKey != nil, let raw = ProcessInfo.processInfo.environment["REMOTEAPP_UPDATE_URL"],
+              let url = URL(string: raw) else { return manifestURL }
+        return url
+    }
     private static let appBundleRequiredMessage = "Automatic updates are only available when running from RemoteApp.app."
 
     enum State: Equatable {
@@ -37,7 +43,7 @@ final class AppUpdater {
     private let cachedInitialVersion: String?
 
     init(
-        manifestURL: URL = AppUpdater.manifestURL,
+        manifestURL: URL = AppUpdater.releaseManifestURL,
         now: @escaping () -> Date = Date.init,
         makeSessionConfiguration: @escaping () -> URLSessionConfiguration = { .ephemeral },
         executableURLProvider: @escaping @Sendable () -> URL? = { InstalledAppBundle.currentProcessExecutableURL() }

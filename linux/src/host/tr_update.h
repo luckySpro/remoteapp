@@ -33,6 +33,10 @@ const char *tr_update_platform_key(void);
 /* Same as tr_update_platform_key(), inspecting package databases under root_dir (NULL/"" for "/"). */
 const char *tr_update_platform_key_at(const char *root_dir);
 
+/* The payload of a manifest signed with the release key, or NULL when the signature is missing or
+ * wrong. `key` is a base64 SubjectPublicKeyInfo. The caller frees the result. */
+char *tr_update_open_signed(const char *json, size_t json_len, const char *key);
+
 /*
  * Parse a latest.json manifest and compare against current_version.
  * Returns true if JSON is a valid manifest with a valid semver version (setting out->available

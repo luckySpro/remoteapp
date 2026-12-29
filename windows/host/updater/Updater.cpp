@@ -3,6 +3,8 @@
 #include "HttpClient.h"
 #include "WinFs.h"
 #include <windows.h>
+#include <bcrypt.h>
+#include <wincrypt.h>
 #include "Json.h"
 #include <algorithm>
 #include <cctype>
@@ -150,6 +152,55 @@ bool isInstalledBuild() {
     return false;
 }
 
+#ifndef REMOTEAPP_UPDATE_KEY
+#define REMOTEAPP_UPDATE_KEY "" // Development builds have no release key.
+#endif
+
+static std::vector<BYTE> decodeBase64(const std::string& text) {
+    DWORD size = 0;
+    if (text.empty() || !CryptStringToBinaryA(text.c_str(), 0, CRYPT_STRING_BASE64, nullptr, &size, nullptr, nullptr)) return {};
+    std::vector<BYTE> out(size);
+    if (!CryptStringToBinaryA(text.c_str(), 0, CRYPT_STRING_BASE64, out.data(), &size, nullptr, nullptr)) return {};
+    out.resize(size);
+    return out;
+}
+
+std::string openSignedManifest(const std::string& body, const std::string& key) {
+    auto doc = JsonDoc::parse(body);
+    if (!doc.root().isObject()) return {};
+    std::string payload = doc.root().str("signed");
+    auto signature = decodeBase64(doc.root().str("signature"));
+    auto der = decodeBase64(key);
+    if (payload.empty() || signature.empty() || der.empty()) return {};
+
+    CERT_PUBLIC_KEY_INFO* info = nullptr;
+    DWORD infoSize = 0;
+    if (!CryptDecodeObjectEx(X509_ASN_ENCODING, X509_PUBLIC_KEY_INFO, der.data(), static_cast<DWORD>(der.size()),
+                             CRYPT_DECODE_ALLOC_FLAG, nullptr, &info, &infoSize)) return {};
+    BCRYPT_KEY_HANDLE handle = nullptr;
+    const BOOL imported = CryptImportPublicKeyInfoEx2(X509_ASN_ENCODING, info, 0, nullptr, &handle);
+    LocalFree(info);
+    if (!imported) return {};
+
+    BYTE digest[32]{};
+    BCRYPT_ALG_HANDLE sha = nullptr;
+    bool valid = false;
+    if (BCryptOpenAlgorithmProvider(&sha, BCRYPT_SHA256_ALGORITHM, nullptr, 0) == 0) {
+        BCRYPT_HASH_HANDLE hash = nullptr;
+        if (BCryptCreateHash(sha, &hash, nullptr, 0, nullptr, 0, 0) == 0) {
+            BCRYPT_PKCS1_PADDING_INFO padding{BCRYPT_SHA256_ALGORITHM};
+            valid = BCryptHashData(hash, reinterpret_cast<PUCHAR>(payload.data()), static_cast<ULONG>(payload.size()), 0) == 0 &&
+                    BCryptFinishHash(hash, digest, sizeof(digest), 0) == 0 &&
+                    BCryptVerifySignature(handle, &padding, digest, sizeof(digest), signature.data(),
+                                          static_cast<ULONG>(signature.size()), BCRYPT_PAD_PKCS1) == 0;
+            BCryptDestroyHash(hash);
+        }
+        BCryptCloseAlgorithmProvider(sha, 0);
+    }
+    BCryptDestroyKey(handle);
+    return valid ? payload : std::string{};
+}
+
 CheckResult checkForUpdates(const std::string& resolvedLang, bool manual,
                             const std::string& skippedVersion,
                             const std::wstring& manifestUrlOverride) {
@@ -157,10 +208,21 @@ CheckResult checkForUpdates(const std::string& resolvedLang, bool manual,
     res.currentVersion = currentVersion();
 
     std::string body, err;
-    const std::wstring url = manifestUrlOverride.empty() ? std::wstring(kManifestUrl) : manifestUrlOverride;
+    std::wstring url = manifestUrlOverride.empty() ? std::wstring(kManifestUrl) : manifestUrlOverride;
+    const std::string releaseKey = REMOTEAPP_UPDATE_KEY;
+    wchar_t testUrl[512]{};
+    const DWORD testUrlSize = GetEnvironmentVariableW(L"REMOTEAPP_UPDATE_URL", testUrl, 512);
+    if (!releaseKey.empty() && testUrlSize > 0 && testUrlSize < 512) url = testUrl;
     if (!httpGetToString(url, body, err)) {
         res.error = err;
         return res;
+    }
+    if (!releaseKey.empty()) {
+        body = openSignedManifest(body, releaseKey);
+        if (body.empty()) {
+            res.error = "The update information is not signed by RemoteApp.";
+            return res;
+        }
     }
 
     auto doc = JsonDoc::parse(body);

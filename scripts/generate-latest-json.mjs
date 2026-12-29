@@ -1,90 +1,33 @@
 #!/usr/bin/env node
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+// Writes latest.json, which installed apps read to find updates.
+// usage: generate-latest-json.mjs <version> <folder with packages> <signing key PEM> [download base URL]
+import { createHash, createPrivateKey, sign } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
-function parseArgs(argv) {
-  const args = {};
-  for (let i = 2; i < argv.length; i++) {
-    const key = argv[i];
-    if (!key.startsWith('--')) continue;
-    const name = key.slice(2);
-    const next = argv[i + 1];
-    if (next !== undefined && !next.startsWith('--')) {
-      args[name] = next;
-      i++;
-    } else {
-      args[name] = true;
-    }
-  }
-  return args;
-}
-
-function sha256File(filePath) {
-  const hash = createHash('sha256');
-  hash.update(readFileSync(filePath));
-  return hash.digest('hex');
-}
-
-const args = parseArgs(process.argv);
-const version = String(args.version || '').replace(/^v/, '');
-const tag = args.tag || `v${version}`;
-const repo = args.repo || process.env.GITHUB_REPOSITORY || 'remoteapp/remoteapp';
-const artifactsDir = args['artifacts-dir'] || 'release-artifacts';
-const r2Base = (args['r2-base'] || 'https://dl.tailremote.com/releases').replace(/\/+$/, '');
-const outputPath = args.output || 'latest.json';
-const notes = (typeof args.notes === 'string' && args.notes.trim()) ||
-  (typeof args['notes-file'] === 'string' && existsSync(args['notes-file'])
-    ? readFileSync(args['notes-file'], 'utf8').trim() : '') ||
-  `RemoteApp ${version}`;
-
-if (!version) {
-  console.error('Usage: generate-latest-json.mjs --version <x.y.z> --artifacts-dir <dir> [--repo <owner/repo>] [--output <path>]');
-  process.exit(1);
-}
-
-const files = existsSync(artifactsDir) ? readdirSync(artifactsDir) : [];
-
-const matchers = [
-  ['macos-arm64', (f) => f === `RemoteApp-${version}-arm64.zip`],
-  ['macos-x86_64', (f) => f === `RemoteApp-${version}-x86_64.zip`],
-  ['windows-x64-setup', (f) => f === `RemoteApp-${version}-windows-x64-setup.exe`],
-  ['windows-x64', (f) => f === `RemoteApp-${version}-windows-x64.zip`],
-  ['linux-arch-x86_64', (f) => /^remoteapp-.*\.pkg\.tar\.zst$/.test(f)],
-];
-
-const required = [`RemoteApp-${version}-arm64.zip`, `RemoteApp-${version}-arm64.dmg`,
-  `RemoteApp-${version}-windows-x64.zip`, `RemoteApp-${version}-windows-x64-setup.exe`];
-const missing = required.filter(name => !files.includes(name));
-if (missing.length) throw new Error('Missing release artifacts: ' + missing.join(', '));
-const platforms = {};
-for (const [platformKey, match] of matchers) {
-  const filename = files.find(match);
-  if (!filename) continue;
-  const fullPath = join(artifactsDir, filename);
-  platforms[platformKey] = {
-    version,
-    urls: [
-      `https://github.com/${repo}/releases/download/${tag}/${filename}`,
-      `${r2Base}/${tag}/${filename}`,
-    ],
-    sha256: sha256File(fullPath),
-  };
-}
-
-let notesI18n = undefined;
-if (args['notes-i18n-file'] && existsSync(args['notes-i18n-file'])) {
-  notesI18n = JSON.parse(readFileSync(args['notes-i18n-file'], 'utf8'));
-}
-
-const manifest = {
-  version,
-  pubDate: new Date().toISOString().slice(0, 10),
-  notes,
-  ...(notesI18n ? { notesI18n } : {}),
-  platforms,
+const [version, dir, keyFile, base] = process.argv.slice(2);
+const url = base || `https://github.com/luckySpro/remoteapp/releases/download/v${version}`;
+const names = {
+  'macos-arm64': 'macos-arm64.zip',
+  'windows-x64-setup': 'windows-x64-setup.exe',
+  'windows-x64': 'windows-x64-portable.zip',
+  'linux-deb-amd64': 'linux-amd64.deb',
+  'linux-deb-arm64': 'linux-arm64.deb',
 };
-
-mkdirSync(dirname(outputPath), { recursive: true });
-writeFileSync(outputPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
-console.log(`Generated ${outputPath} for v${version} with platforms: ${Object.keys(platforms).join(', ') || '(none)'}`);
+const platforms = {};
+for (const [platform, suffix] of Object.entries(names)) {
+  const name = `RemoteApp-${version}-${suffix}`;
+  if (!existsSync(join(dir, name))) {
+    if (base) continue; // Local tests package one platform.
+    throw new Error(`Missing ${name}`);
+  }
+  const sha256 = createHash('sha256').update(readFileSync(join(dir, name))).digest('hex');
+  platforms[platform] = { version, urls: [`${url}/${name}`], sha256 };
+}
+const notesFile = `docs/releases/v${version}.md`;
+const changes = existsSync(notesFile) ? readFileSync(notesFile, 'utf8').split(/^## /m)[1] ?? '' : '';
+const notes = changes.split('\n').slice(1).join('\n').replace(/[*`]/g, '').trim();
+const signed = JSON.stringify({ version, notes, platforms });
+const signature = sign('sha256', Buffer.from(signed), createPrivateKey(readFileSync(keyFile))).toString('base64');
+// v0.2.0 reads the plain fields; later versions only trust the signed text.
+writeFileSync(join(dir, 'latest.json'), JSON.stringify({ version, notes, platforms, signed, signature }, null, 2) + '\n');

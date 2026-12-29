@@ -1,0 +1,55 @@
+name: Update Test
+
+# Builds two signed versions with a throwaway key and lets the older one update itself.
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths:
+      - 'macos/Sources/RemoteApp/Updater*.swift'
+      - 'macos/*.sh'
+      - 'windows/host/updater/**'
+      - 'windows/installer/**'
+      - 'scripts/generate-latest-json.mjs'
+      - 'scripts/create-signing-key.sh'
+      - 'tests/smoke/*update*'
+      - '.github/workflows/update-test.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ESBUILD_VERSION: '0.28.2'
+
+concurrency:
+  group: update-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install pinned esbuild
+        run: |
+          npm install --prefix "$RUNNER_TEMP/esbuild" --no-save --ignore-scripts "esbuild@$ESBUILD_VERSION" terser@5.44.1
+          echo "ESBUILD_PATH=$RUNNER_TEMP/esbuild/node_modules/@esbuild/darwin-arm64/bin/esbuild" >> "$GITHUB_ENV"
+          echo "TERSER_PATH=$RUNNER_TEMP/esbuild/node_modules/.bin/terser" >> "$GITHUB_ENV"
+      - run: ./tailrtc/scripts/build_mbedtls_min.sh
+      - run: ./tests/smoke/mac_update.sh
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install build tools
+        shell: pwsh
+        run: |
+          npm install --prefix "$env:RUNNER_TEMP\esbuild" --no-save --ignore-scripts "esbuild@$env:ESBUILD_VERSION" terser@5.44.1
+          "ESBUILD_PATH=$env:RUNNER_TEMP\esbuild\node_modules\@esbuild\win32-x64\esbuild.exe" >> $env:GITHUB_ENV
+          "$env:RUNNER_TEMP\esbuild\node_modules\.bin" >> $env:GITHUB_PATH
+          python -m pip install --disable-pip-version-check -r windows/requirements-release.txt
+      - shell: pwsh
+        run: ./tests/smoke/windows_update.ps1

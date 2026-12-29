@@ -233,6 +233,7 @@ if(NOT DEFINED REMOTEAPP_VERSION)
 endif()
 target_compile_definitions(remoteapp PRIVATE
   REMOTEAPP_VERSION="${REMOTEAPP_VERSION}"
+  REMOTEAPP_UPDATE_KEY="$ENV{REMOTEAPP_UPDATE_KEY}"
   REMOTEAPP_HAS_VAAPI=1
   _GNU_SOURCE
 )
@@ -318,6 +319,7 @@ if(BUILD_TESTING)
   target_compile_options(test_proc PRIVATE -Wall -Wextra -Werror)
   add_test(NAME test_proc COMMAND test_proc)
 
+  find_package(OpenSSL 3.0 REQUIRED)
   add_executable(test_update_check
     tests/test_update_check.c
     tests/contracts/test_update_platform.c
@@ -336,7 +338,7 @@ if(BUILD_TESTING)
     -Wall -Wextra -Werror
     $<$<C_COMPILER_ID:GNU>:-Wno-format-truncation>
   )
-  target_link_libraries(test_update_check PRIVATE pthread m)
+  target_link_libraries(test_update_check PRIVATE pthread m OpenSSL::Crypto)
   add_test(NAME test_update_check COMMAND test_update_check $<TARGET_FILE:remoteapp>)
 
   add_executable(test_wol

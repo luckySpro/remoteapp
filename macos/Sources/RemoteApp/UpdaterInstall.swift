@@ -1,5 +1,6 @@
 import CommonCrypto
 import Foundation
+import Security
 
 extension AppUpdater {
 
@@ -21,7 +22,9 @@ extension AppUpdater {
                 if let error {
                     result = .failure(error)
                 } else if let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode), let data {
-                    result = Result { try UpdateManifest(data: data) }
+                    result = Result {
+                        try UpdateManifest(data: UpdateSignature.releaseKey.map { try UpdateSignature.open(data, key: $0) } ?? data)
+                    }
                 } else {
                     result = .failure(NSError(domain: "RemoteAppUpdater", code: 1, userInfo: [
                         NSLocalizedDescriptionKey: "Update server returned an unexpected response."
@@ -239,6 +242,17 @@ extension AppUpdater {
             ])
         }
 
+        // Same certificate as the running app: macOS then keeps the recording and control permissions.
+        if let requirement = designatedRequirement(of: installedApp.bundleURL) {
+            var next: SecStaticCode?
+            guard SecStaticCodeCreateWithPath(newApp as CFURL, [], &next) == errSecSuccess, let next,
+                  SecStaticCodeCheckValidity(next, [], requirement) == errSecSuccess else {
+                throw NSError(domain: "RemoteAppUpdater", code: 8, userInfo: [
+                    NSLocalizedDescriptionKey: "Update was signed with a different certificate than the installed app."
+                ])
+            }
+        }
+
         // If the running app has a real Apple Team ID, require the downloaded update to match it.
         if let currentTeam = codeSigningTeamID(for: installedApp.bundleURL), !currentTeam.isEmpty {
             let nextTeam = codeSigningTeamID(for: newApp)
@@ -249,6 +263,18 @@ extension AppUpdater {
             }
         }
         return newApp
+    }
+
+    /// Nil for ad-hoc signatures, whose requirement only ever matches the very same build.
+    private nonisolated static func designatedRequirement(of app: URL) -> SecRequirement? {
+        var code: SecStaticCode?
+        var info: CFDictionary?
+        var requirement: SecRequirement?
+        guard SecStaticCodeCreateWithPath(app as CFURL, [], &code) == errSecSuccess, let code,
+              SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
+              let certificates = (info as? [CFString: Any])?[kSecCodeInfoCertificates] as? [SecCertificate], !certificates.isEmpty,
+              SecCodeCopyDesignatedRequirement(code, [], &requirement) == errSecSuccess else { return nil }
+        return requirement
     }
 
     private nonisolated static func codeSigningTeamID(for appURL: URL) -> String? {

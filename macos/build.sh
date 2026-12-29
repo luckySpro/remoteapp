@@ -87,6 +87,9 @@ if [[ "$configuration" == "release" ]]; then
     strip -N "$app/Contents/MacOS/RemoteApp"
 fi
 
+if [[ -n "${REMOTEAPP_UPDATE_KEY:-}" ]]; then
+    /usr/libexec/PlistBuddy -c "Add :RemoteAppUpdateKey string $REMOTEAPP_UPDATE_KEY" "$app/Contents/Info.plist"
+fi
 if [[ -n "${SIGN_IDENTITY:-}" ]]; then
     identity=$SIGN_IDENTITY
 else

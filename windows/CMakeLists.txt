@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 set(REMOTEAPP_VERSION "2.0.0" CACHE STRING "Release version (e.g. 1.0.2 or v1.0.2)")
+add_compile_definitions(REMOTEAPP_UPDATE_KEY="$ENV{REMOTEAPP_UPDATE_KEY}")
 string(REGEX REPLACE "^[vV]" "" _tv_ver "${REMOTEAPP_VERSION}")
 if(_tv_ver MATCHES "^([0-9]+\\.[0-9]+\\.[0-9]+)")
   set(TV_NUMERIC_VERSION "${CMAKE_MATCH_1}")

@@ -1,3 +1,4 @@
+#include "UpdateSample.h"
 #include "host/tr_update.h"
 #include "tr_json.h"
 
@@ -87,6 +88,18 @@ static void test_semver_comparisons(void) {
     CHECK(!tr_update_semver_is_newer("2.2.0-.rc1", "2.1.0"));
     CHECK(!tr_update_semver_is_newer("2.2.0-rc1.", "2.1.0"));
     CHECK(!tr_update_semver_is_newer("2.2.0;rm -rf /", "2.1.0"));
+}
+
+static void test_signed_manifest(void) {
+    char changed[sizeof(UPDATE_SAMPLE_SIGNED)];
+    memcpy(changed, UPDATE_SAMPLE_SIGNED, sizeof(changed));
+    char *payload = tr_update_open_signed(changed, strlen(changed), UPDATE_SAMPLE_KEY);
+    CHECK(payload && strcmp(payload, UPDATE_SAMPLE_PAYLOAD) == 0);
+    free(payload);
+    *strstr(changed, "9.9.9") = '8';
+    CHECK(!tr_update_open_signed(changed, strlen(changed), UPDATE_SAMPLE_KEY));
+    CHECK(!tr_update_open_signed(UPDATE_SAMPLE_PAYLOAD, strlen(UPDATE_SAMPLE_PAYLOAD), UPDATE_SAMPLE_KEY));
+    CHECK(!tr_update_open_signed(UPDATE_SAMPLE_SIGNED, strlen(UPDATE_SAMPLE_SIGNED), "AAAA"));
 }
 
 static void test_manifest_parsing(void) {
@@ -232,7 +245,7 @@ static void test_command_formatting(void) {
     /* Debian/Ubuntu amd64: private mktemp -d + trusted URL + sha256sum + apt-get install */
     CHECK(tr_update_format_command_for_platform(
         "2.4.0",
-        "https://github.com/luckySpro/remoteapp/releases/download/v2.4.0/remoteapp_2.4.0_amd64.deb",
+        "https://github.com/luckySpro/remoteapp/releases/download/v2.4.0/RemoteApp-2.4.0-linux-amd64.deb",
         good_sha,
         "linux-deb-amd64",
         cmd, sizeof(cmd)));
@@ -240,7 +253,7 @@ static void test_command_formatting(void) {
     CHECK(strstr(cmd, "trap 'rm -rf \"$d\"' EXIT") != NULL);
     CHECK(strstr(cmd, "/tmp/remoteapp") == NULL);
     CHECK(strstr(cmd, "f=\"$d/remoteapp-2.4.0-amd64.deb\"") != NULL);
-    CHECK(strstr(cmd, "'https://github.com/luckySpro/remoteapp/releases/download/v2.4.0/remoteapp_2.4.0_amd64.deb'") != NULL);
+    CHECK(strstr(cmd, "'https://github.com/luckySpro/remoteapp/releases/download/v2.4.0/RemoteApp-2.4.0-linux-amd64.deb'") != NULL);
     CHECK(strstr(cmd, "sha256sum -c -") != NULL);
     CHECK(strstr(cmd, "sudo apt-get install -y \"$f\"") != NULL);
     CHECK(strstr(cmd, "systemctl --user daemon-reload") != NULL);
@@ -258,7 +271,7 @@ static void test_command_formatting(void) {
     CHECK(strstr(cmd, "d=$(mktemp -d)") != NULL);
     CHECK(strstr(cmd, "/tmp/remoteapp") == NULL);
     CHECK(strstr(cmd, "f=\"$d/remoteapp-2.4.0-arm64.deb\"") != NULL);
-    CHECK(strstr(cmd, "'https://github.com/luckySpro/remoteapp/releases/download/v2.4.0/remoteapp_2.4.0_arm64.deb'") != NULL);
+    CHECK(strstr(cmd, "'https://github.com/luckySpro/remoteapp/releases/download/v2.4.0/RemoteApp-2.4.0-linux-arm64.deb'") != NULL);
     CHECK(strstr(cmd, "sudo apt-get install -y \"$f\"") != NULL);
 
     /* Default platform key is either a supported key or NULL on unsupported distros */
@@ -782,6 +795,7 @@ extern int test_update_platform_contracts(void);
 
 int main(int argc, char **argv) {
     test_semver_comparisons();
+    test_signed_manifest();
     test_manifest_parsing();
     test_notes_i18n();
     test_command_formatting();

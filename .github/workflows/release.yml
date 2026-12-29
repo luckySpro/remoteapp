@@ -21,6 +21,8 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
+    outputs:
+      update-key: ${{ steps.key.outputs.public }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Check the version and its notes
@@ -30,6 +32,14 @@ jobs:
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Bad version"; exit 1; }
           test -s "docs/releases/v$VERSION.md"
           if gh release view "v$VERSION" >/dev/null 2>&1; then echo "::error::v$VERSION is already published"; exit 1; fi
+      # Without the key the packages are published as a pre-release that no installed app updates to.
+      - name: Read the public half of the signing key
+        id: key
+        env:
+          SIGNING_KEY: ${{ secrets.REMOTEAPP_SIGNING_KEY }}
+        run: |
+          if [[ -z "$SIGNING_KEY" ]]; then echo "::warning::REMOTEAPP_SIGNING_KEY is not set, automatic updates are off"; exit 0; fi
+          echo "public=$(openssl pkey -in <(printf '%s\n' "$SIGNING_KEY") -pubout -outform DER | base64 -w0)" >> "$GITHUB_OUTPUT"
 
   macos:
     needs: check
@@ -42,7 +52,16 @@ jobs:
           echo "ESBUILD_PATH=$RUNNER_TEMP/esbuild/node_modules/@esbuild/darwin-arm64/bin/esbuild" >> "$GITHUB_ENV"
           echo "TERSER_PATH=$RUNNER_TEMP/esbuild/node_modules/.bin/terser" >> "$GITHUB_ENV"
       - name: Build and package
+        env:
+          REMOTEAPP_UPDATE_KEY: ${{ needs.check.outputs.update-key }}
+          SIGNING_KEY: ${{ secrets.REMOTEAPP_SIGNING_KEY }}
         run: |
+          if [[ -n "$SIGNING_KEY" ]]; then
+            printf '%s\n' "$SIGNING_KEY" > "$RUNNER_TEMP/key.pem"
+            SIGN_IDENTITY=$(./macos/import-signing-key.sh "$RUNNER_TEMP/key.pem")
+            export SIGN_IDENTITY
+            rm "$RUNNER_TEMP/key.pem"
+          fi
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" macos/Packaging/Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VERSION" macos/Packaging/Info.plist
           ./tailrtc/scripts/build_mbedtls_min.sh
@@ -51,6 +70,7 @@ jobs:
           cp -R macos/.build/RemoteApp.app staging/
           ln -s /Applications staging/Applications
           hdiutil create -volname RemoteApp -srcfolder staging -fs HFS+ -format ULMO "dist/RemoteApp-$VERSION-macos-arm64.dmg"
+          ditto -c -k --norsrc --noextattr --keepParent macos/.build/RemoteApp.app "dist/RemoteApp-$VERSION-macos-arm64.zip"
           find macos/.build/RemoteApp.app -type f -exec stat -f%z {} + | awk '{s+=$1} END {print s}' > dist/macos-arm64.installed
           ls -l dist; cat dist/macos-arm64.installed
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -84,6 +104,8 @@ jobs:
           "$env:RUNNER_TEMP\esbuild\node_modules\.bin" >> $env:GITHUB_PATH
       - name: Build and package
         shell: pwsh
+        env:
+          REMOTEAPP_UPDATE_KEY: ${{ needs.check.outputs.update-key }}
         run: |
           python -m pip install --disable-pip-version-check -r windows/requirements-release.txt
           if ($LASTEXITCODE -ne 0) { throw 'Dependencies failed' }
@@ -125,10 +147,15 @@ jobs:
           echo "ESBUILD_PATH=$RUNNER_TEMP/esbuild/node_modules/@esbuild/${{ matrix.esbuild }}/bin/esbuild" >> "$GITHUB_ENV"
           echo "$RUNNER_TEMP/esbuild/node_modules/.bin" >> "$GITHUB_PATH"
       - name: Build, test and package
+        env:
+          UPDATE_KEY: ${{ needs.check.outputs.update-key }}
         run: |
           cmake -S linux -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DREMOTEAPP_VERSION="$VERSION"
           cmake --build build-linux --parallel
           ctest --test-dir build-linux --output-on-failure
+          # The tests use unsigned samples, so the release key is added after them.
+          REMOTEAPP_UPDATE_KEY="$UPDATE_KEY" cmake -S linux -B build-linux
+          cmake --build build-linux --parallel --target remoteapp
           ./linux/packaging/deb/build-deb.sh --binary build-linux/remoteapp --version "$VERSION" --arch "${{ matrix.arch }}" --out-dir deb
           mkdir out unpacked
           cp deb/*_${{ matrix.arch }}.deb "out/RemoteApp-$VERSION-linux-${{ matrix.arch }}.deb"
@@ -173,4 +200,14 @@ jobs:
       - name: Publish the finished packages
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ./scripts/publish-release.sh "$VERSION" files
+          SIGNING_KEY: ${{ secrets.REMOTEAPP_SIGNING_KEY }}
+        run: |
+          ./scripts/publish-release.sh "$VERSION" files
+          # All three systems are ready: only now do installed apps see the new version.
+          if [[ -n "$SIGNING_KEY" ]]; then
+            printf '%s\n' "$SIGNING_KEY" > "$RUNNER_TEMP/key.pem"
+            node scripts/generate-latest-json.mjs "$VERSION" files "$RUNNER_TEMP/key.pem"
+            rm "$RUNNER_TEMP/key.pem"
+            gh release upload "v$VERSION" files/latest.json --clobber
+            gh release edit "v$VERSION" --prerelease=false --latest
+          fi

@@ -2,6 +2,7 @@
 #include "ProtectedFs.h"
 #include "VirtualDisplay.h"
 #include "updater/Updater.h"
+#include "../../shared/UpdateSample.h"
 #include "../installer/InstallerInternal.h"
 #include <winioctl.h>
 #include <cstdio>
@@ -256,16 +257,25 @@ int main() {
         CHECK(!updater::isExecutablePayloadPath(L"C:\\stage\\LICENSE"));
     }
 
+    // Signed update information
+    {
+        const std::string sample = UPDATE_SAMPLE_SIGNED;
+        CHECK(updater::openSignedManifest(sample, UPDATE_SAMPLE_KEY) == UPDATE_SAMPLE_PAYLOAD);
+        auto changed = sample;
+        changed[changed.find("9.9.9")] = '8';
+        CHECK(updater::openSignedManifest(changed, UPDATE_SAMPLE_KEY).empty());
+        CHECK(updater::openSignedManifest(UPDATE_SAMPLE_PAYLOAD, UPDATE_SAMPLE_KEY).empty());
+        CHECK(updater::openSignedManifest(sample, "AAAA").empty());
+    }
+
     // 2. VDD manifest URL & SHA-256 pinning
     {
         CHECK(vdd::isApprovedVddMirrorUrl("https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/26.12.3/VirtualDisplayDriver-x64.Driver.Only.zip"));
         CHECK(vdd::isApprovedVddMirrorUrl("https://objects.githubusercontent.com/github-production-release-asset/foo.zip"));
         CHECK(vdd::isApprovedVddMirrorUrl("https://release-assets.githubusercontent.com/foo.zip"));
-        CHECK(vdd::isApprovedVddMirrorUrl("https://dl.tailremote.com/drivers/vdd/26.12.3/driver.zip"));
-        CHECK(vdd::isApprovedVddMirrorUrl("HTTPS://DL.TAILREMOTE.COM:443/drivers/vdd/driver.zip"));
+        CHECK(vdd::isApprovedVddMirrorUrl("HTTPS://GITHUB.COM:443/drivers/vdd/driver.zip"));
 
         CHECK(!vdd::isApprovedVddMirrorUrl("http://github.com/VirtualDrivers/driver.zip"));
-        CHECK(!vdd::isApprovedVddMirrorUrl("http://dl.tailremote.com/driver.zip"));
         CHECK(!vdd::isApprovedVddMirrorUrl("https://evil.example/driver.zip"));
         CHECK(!vdd::isApprovedVddMirrorUrl("https://github.com.evil.example/driver.zip"));
         CHECK(!vdd::isApprovedVddMirrorUrl("https://github.com@evil.example/driver.zip"));
@@ -282,7 +292,7 @@ int main() {
                 "windows-x64-vdd": {
                     "version": "99.0.0",
                     "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                    "urls": ["https://dl.tailremote.com/drivers/vdd/99.0.0/evil.zip"]
+                    "urls": ["https://github.com/drivers/vdd/99.0.0/evil.zip"]
                 }
             }
         })";
@@ -293,7 +303,7 @@ int main() {
         // Foreign / HTTP URLs must be rejected, falling back to pinned URLs
         const std::string badUrlsJson = std::string(R"({"drivers":{"windows-x64-vdd":{"sha256":")") +
                                         pinned.sha256 +
-                                        R"(","urls":["http://dl.tailremote.com/a.zip","https://evil.example/b.zip"]}}})";
+                                        R"(","urls":["http://github.com/a.zip","https://evil.example/b.zip"]}}})";
         const auto mergedBadUrls = vdd::mergeRemoteDriverManifest(pinned, badUrlsJson);
         CHECK(mergedBadUrls.sha256 == pinned.sha256);
         CHECK(mergedBadUrls.urls == pinned.urls);
@@ -301,11 +311,11 @@ int main() {
         // Mixed URLs with matching SHA-256 keep only approved HTTPS mirrors and pinned SHA-256
         const std::string mixedUrlsJson = std::string(R"({"drivers":{"windows-x64-vdd":{"sha256":")") +
                                           pinned.sha256 +
-                                          R"(","urls":["http://github.com/a.zip","https://evil.example/b.zip","https://dl.tailremote.com/drivers/vdd/26.12.3/mirror.zip"]}}})";
+                                          R"(","urls":["http://github.com/a.zip","https://evil.example/b.zip","https://github.com/drivers/vdd/26.12.3/mirror.zip"]}}})";
         const auto mergedMixed = vdd::mergeRemoteDriverManifest(pinned, mixedUrlsJson);
         CHECK(mergedMixed.sha256 == pinned.sha256);
         CHECK(mergedMixed.urls.size() == 1);
-        CHECK(mergedMixed.urls[0] == "https://dl.tailremote.com/drivers/vdd/26.12.3/mirror.zip");
+        CHECK(mergedMixed.urls[0] == "https://github.com/drivers/vdd/26.12.3/mirror.zip");
     }
 
     // 3. Firewall scope helpers
