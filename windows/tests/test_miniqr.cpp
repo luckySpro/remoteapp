@@ -131,7 +131,7 @@ static void testGoldenMatrices() {
         "#.....#..##.#...#..##.#.##.#.",
         "#######.#.###....###.####.#..",
     };
-    verifyGoldenMatrix("https://desktop.tail1a2b3c.ts.net:7543", 29, kMagicDnsV3);
+    verifyGoldenMatrix("https://desktop.tail1a2b3c.ts.net:7443", 29, kMagicDnsV3);
 
     static const char *const kDirectIpv4V4[33] = {
         "#######..#......#.###..#..#######",
@@ -168,7 +168,7 @@ static void testGoldenMatrices() {
         "#.....#.###.##....##.#.#..###.#..",
         "#######.##..#.#####.#...#.#.#..#.",
     };
-    verifyGoldenMatrix("http://192.168.1.42:7544/?token=0123456789abcdef0123456789abcdef", 33, kDirectIpv4V4);
+    verifyGoldenMatrix("http://192.168.1.42:7444/?token=0123456789abcdef0123456789abcdef", 33, kDirectIpv4V4);
 }
 
 static void testVersionCapacityBoundaries() {
