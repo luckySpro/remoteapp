@@ -604,6 +604,10 @@ function startViewer() {
     refreshSound,
     scheduleHide,
     onFirstFrame: () => {
+      if (!view) { // a desktop opened by its address starts live, without a switch
+        desktopRelease?.();
+        desktopRelease = null;
+      }
       if (!hasPlayedFirstFrame) {
         hasPlayedFirstFrame = true;
         initialHideUntil = performance.now() + 2800;

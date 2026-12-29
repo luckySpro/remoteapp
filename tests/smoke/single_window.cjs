@@ -134,6 +134,7 @@ let browser;
   const desktop = status.displays.find((item) => item.primary) || status.displays[0];
   await page.goto(url.origin + '/display/' + encodeURIComponent(desktop.id));
   await page.waitForFunction(() => document.getElementById('screen')?.videoWidth > 0, null, { timeout: 30000 });
+  await page.waitForFunction(() => !document.body.classList.contains('ra-wait'), null, { timeout: 20000 });
   await sleep(4000);
   await page.screenshot({ path: path.join(OUT, 'host.png') });
   if (video.high - video.low < 20) fail('The picture is blank');
