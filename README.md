@@ -16,23 +16,33 @@ RemoteApp 基于 [TailRemote](https://github.com/LewisOrton/tailremote)（作者
 
 ## 怎么用
 
-1. 在要控制的电脑上安装并启动，记下它显示的网址和 6 位安全码。
-2. 在另一台电脑或手机的浏览器里打开网址。通过 Tailscale 打开时不用输入安全码；其他网络输入一次，之后这个浏览器不再询问。
-3. 双击一个窗口打开它，手机上点一下。“全部应用”里可以启动还没运行的软件，“整个桌面”就是普通的远程桌面。
+1. 在要控制的电脑上安装并启动，选择连接方式：
+   - **设置密码：** Tailscale、局域网和 VPN 都能连接，每台设备输入一次密码。
+   - **无密码直连：** 只有你自己 Tailscale 里的设备能连接，打开即用。
+2. 在另一台电脑或手机上扫描窗口里的二维码，或者打开复制的链接。
+3. 双击一个窗口打开它，手机上点一下。没有运行的软件收在“未运行”里，展开后双击就会启动。“整个桌面”就是普通的远程桌面。
 
 打开过的窗口留在顶部的标签页里，切换时不重新连接。
 
-| 单个窗口 | 深色 |
+| 首次使用 | 主窗口 | 设置 |
+| --- | --- | --- |
+| ![首次使用时选择设置密码或无密码直连](docs/screenshots/host-first.png) | ![主窗口：二维码和我的设备](docs/screenshots/host-main.png) | ![设置：连接、皮肤和通用选项](docs/screenshots/host-settings.png) |
+
+| 输入密码 | 网页端设置 | 手机 |
+| --- | --- | --- |
+| ![在浏览器里输入密码](docs/screenshots/pair-light.png) | ![网页端的流量和外观设置](docs/screenshots/settings-light.png) | <img src="docs/screenshots/home-phone.png" width="240" alt="手机上的应用列表" /> |
+
+| Windows 被控端 | macOS 被控端 |
 | --- | --- |
-| ![在浏览器中操作表格窗口](docs/screenshots/window-light.png) | ![深色的应用列表](docs/screenshots/home-dark.png) |
-| **安全码** | **设置** |
-| ![输入安全码](docs/screenshots/pair-light.png) | ![流量、外观和颜色设置](docs/screenshots/settings-light.png) |
+| <img src="docs/screenshots/windows-window.jpg" width="480" alt="在浏览器中操作 Windows 的记事本" /> | <img src="docs/screenshots/macos-window.jpg" width="480" alt="在浏览器中操作 Mac 的文本编辑" /> |
 
-| 手机上的列表 | 手机上的窗口 | Windows 被控端 | macOS 被控端 |
-| --- | --- | --- | --- |
-| <img src="docs/screenshots/home-phone.png" width="240" alt="手机上的应用列表" /> | <img src="docs/screenshots/window-phone.png" width="240" alt="手机上操作一个窗口" /> | <img src="docs/screenshots/windows-window.jpg" width="480" alt="在浏览器中操作 Windows 的记事本" /> | <img src="docs/screenshots/macos-window.jpg" width="480" alt="在浏览器中操作 Mac 的文本编辑" /> |
+## 五套皮肤
 
-每台电脑有自己的颜色和形状，打开它的窗口时整个界面跟着变色，同时管理几台电脑时不容易操作错。
+液态玻璃（默认）、暗夜微光、瑞士极简、柔和便当盒、极客面板。电脑端和网页端都能换，还可以选择系统变深色时换成哪一套。
+
+![暗夜微光](docs/screenshots/home-dark.png)
+
+![瑞士极简、柔和便当盒和极客面板](docs/screenshots/skins.png)
 
 ## 速度和流量
 
@@ -61,11 +71,12 @@ RemoteApp 基于 [TailRemote](https://github.com/LewisOrton/tailremote)（作者
 - 被控端一次只接受一个浏览器，新打开的会接管画面。
 - 电脑一次只显示一个窗口给你，这个窗口会被带到最前面，坐在电脑前的人也会看到你的操作。
 - Windows 以系统服务方式运行时，启动软件的功能没有实测。
-- 端口、网络方式等被控端设置仍在那台电脑的程序里修改，网页上只有流量和外观设置。
+- 密码、端口等被控端设置只能在那台电脑的程序里修改，网页上只有流量和外观设置。
+- 电脑端窗口是一张本机网页：macOS 和 Windows 用系统自带的网页组件显示，Linux 用浏览器的独立窗口显示。
 
 ## 安装
 
-从[发布页](https://github.com/luckySpro/remoteapp/releases)下载，里面有各系统的安装步骤。目前是测试版，安装包没有签名，Windows 和 macOS 第一次打开时会拦一下。
+从[发布页](https://github.com/luckySpro/remoteapp/releases)下载，里面有各系统的安装步骤。目前是测试版，安装包没有经过苹果和微软认证，第一次打开时会拦一下。
 
 也可以自己编译：
 
@@ -81,13 +92,15 @@ cmake -S linux -B linux/build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build linux/build
 ```
 
-命令行程序叫 `remoteapp`，例如 `remoteapp status` 会显示网址和安全码。它和原版 TailRemote 可以同时安装，数据和端口互不影响：Tailscale 用 7543，直连默认用 7544。依赖和各发行版的说明见 [Linux](linux/README.md)、[Windows](windows/README.md) 与 [开发文档](docs/DEVELOPMENT.md)。
+命令行程序叫 `remoteapp`，例如 `remoteapp status` 会显示网址，`remoteapp direct password` 设置连接密码。它和原版 TailRemote 可以同时安装，数据和端口互不影响：Tailscale 用 7543，直连默认用 7544。依赖和各发行版的说明见 [Linux](linux/README.md)、[Windows](windows/README.md) 与 [开发文档](docs/DEVELOPMENT.md)。
 
 ## 安全
 
 - 画面直接从被控电脑传到浏览器，全程加密，不经过本项目的服务器。
-- Tailscale 模式下，同一个 Tailscale 网络里的设备都能打开它。只想让部分设备访问，请在 Tailscale 里设置访问规则。
-- 其他网络用 6 位安全码。不要把端口直接开放到公网。
+- 选择“无密码直连”后，同一个 Tailscale 网络里的设备都能打开它。只想让部分设备访问，请设置密码，或在 Tailscale 里设置访问规则。
+- 局域网和 VPN 必须有密码。局域网网址是 `http`，登录信息没有加密，只在你信任的网络里使用。不要把端口直接开放到公网。
+- 二维码里带有登录信息，扫码的设备不用再输入密码，所以不要把它发给别人。复制的链接不带登录信息。
+- 更新包有签名，签名不对就不会安装。Windows 和 macOS 默认在没有人连接时自动更新，可以在设置里关闭。
 
 ## 许可证
 
