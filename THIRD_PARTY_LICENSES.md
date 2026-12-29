@@ -2,13 +2,6 @@
 
 RemoteApp is a modified version of [TailRemote](https://github.com/LewisOrton/tailremote) v2.5.1 by LewisOrton, first modified on 2026-12-29, under the same AGPL-3.0 license.
 
-The web page includes:
-
-| Component | License | Source |
-|---|---|---|
-| **Google Sans Flex** (subset, `web/google-sans-flex.woff2`) | SIL Open Font License 1.1 | https://github.com/googlefonts/googlesans-flex |
-| **Material Symbols** (outlines, `web/launcher-icons.js`) | Apache-2.0 | https://github.com/google/material-design-icons |
-
 TailRemote is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)** (see [LICENSE](LICENSE)).
 
 TailRemote links against the following third-party open-source library:

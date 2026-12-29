@@ -289,7 +289,7 @@ final class PeersAuthTests: XCTestCase {
     }
 
     func testPasswordRecordsMatchTheOtherSystems() throws {
-        // Same vector as windows/tests/test_direct_network.cpp and linux/tests/test_peers_auth.c.
+        // Same vector as windows/tests/test_direct_network.cpp.
         let shared = "1000$00112233445566778899aabbccddeeff$c225953d65bfe30ec3edd9dc67879b82882f3706a5f9bde4230f3efc0de39e27"
         XCTAssertTrue(DirectNetworkConfig.passwordMatches("correct horse", record: shared))
         XCTAssertFalse(DirectNetworkConfig.passwordMatches("correct horsf", record: shared))

@@ -1,17 +1,15 @@
 import { api, readStorage, writeStorage } from './api.js';
-import { onLanguageChange } from './i18n.js';
+import { onLanguageChange, setLocale } from './i18n.js';
 import { ICON } from './launcher-icons.js';
 import { tr } from './launcher-text.js';
 
-const OS_ICONS = { macos: 'laptop_mac', windows: 'desktop_windows' };
+const OS_ICONS = { macos: 'laptop', windows: 'pc' };
 const OS_NAMES = { macos: 'macOS', windows: 'Windows', linux: 'Linux' };
-const COLORS = { blue: '#4a78d6', green: '#3d8b5f', coral: '#cf6552', violet: '#8565c4', teal: '#2f8a96' };
-// Radius ripples: how many, and how deep. Each computer keeps one shape, so it is recognisable without reading.
-const SHAPES = { cookie: [9, 0.055], clover: [4, 0.13], burst: [12, 0.075], pebble: [3, 0.07], soft: [6, 0.07] };
-const CODE_LENGTH = 6;
+export const SKINS = ['glass', 'obsidian', 'swiss', 'bento', 'terminal'];
+const NIGHTS = ['same', 'obsidian', 'terminal'];
 const LIST_REFRESH_MS = 10000;
-const THEME_KEY = 'remoteapp.theme';
-const LOOKS_KEY = 'remoteapp.looks';
+const SKIN_KEY = 'remoteapp.skin';
+const LANGUAGE_KEY = 'remoteapp.language';
 const DEVICES_KEY = 'remoteapp.devices';
 const MAX_SHOTS = 24;
 
@@ -24,48 +22,25 @@ const el = (tag, cls, text) => {
 };
 const ico = (name) => {
   const node = el('i');
-  node.innerHTML = '<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="' + ICON[name] + '"/></svg>';
+  node.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICON[name] + '</svg>';
   return node;
 };
 const osKey = (os) => String(os || '').toLowerCase();
-const osIcon = (os) => ico(OS_ICONS[osKey(os)] || 'dns');
-const outline = ([ripples, depth]) => {
-  let d = '';
-  for (let i = 0; i < 120; i += 1) {
-    const angle = (i / 60) * Math.PI;
-    const r = (46 * (1 + depth * Math.cos(ripples * angle))) / (1 + depth);
-    d += (i ? 'L' : 'M') + (50 + r * Math.sin(angle)).toFixed(1) + ' ' + (50 - r * Math.cos(angle)).toFixed(1);
-  }
-  return d + 'Z';
-};
-const hashOf = (text) => {
-  let hash = 0;
-  for (const ch of text) hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
-  return hash;
-};
+const osIcon = (os) => ico(OS_ICONS[osKey(os)] || 'server');
 
-/** Chosen colors by computer name. Every computer serves its own page, so links between them carry this along. */
-function readLooks() {
-  const valid = (value) => Object.fromEntries(Object.entries(value && typeof value === 'object' ? value : {})
-    .filter(([name, color]) => name.length <= 100 && Object.hasOwn(COLORS, color)).slice(0, 100));
+/** Skin and night skin. Every computer serves its own page, so links between them carry the choice along. */
+function readSkin() {
   const parse = (text) => {
-    try {
-      return valid(JSON.parse(text));
-    } catch {
-      return {};
-    }
+    const [skin, night] = String(text || '').split(',');
+    return SKINS.includes(skin) ? { skin, night: NIGHTS.includes(night) ? night : 'same' } : null;
   };
-  let looks = parse(readStorage('localStorage', LOOKS_KEY) || '{}');
-  if (location.hash.startsWith('#looks=')) {
-    let sent = '';
-    try {
-      sent = decodeURIComponent(location.hash.slice(7));
-    } catch {}
-    looks = { ...looks, ...parse(sent) };
-    writeStorage('localStorage', LOOKS_KEY, JSON.stringify(looks));
+  let choice = parse(readStorage('localStorage', SKIN_KEY));
+  if (location.hash.startsWith('#skin=')) {
+    choice = parse(location.hash.slice(6)) || choice;
+    if (choice) writeStorage('localStorage', SKIN_KEY, choice.skin + ',' + choice.night);
     history.replaceState(history.state, '', location.pathname + location.search);
   }
-  return looks;
+  return choice || { skin: 'glass', night: 'same' };
 }
 
 const letterTile = (name) => el('span', 'tile', [...name.trim()][0]?.toUpperCase() || '?');
@@ -161,29 +136,25 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
   let lastBytes = null;
   const shots = new Map();
 
-  const theme = () => readStorage('localStorage', THEME_KEY) || 'system';
+  const look = readSkin();
   const darkQuery = matchMedia('(prefers-color-scheme: dark)');
-  const applyTheme = () => {
-    const dark = theme() === 'dark' || (theme() === 'system' && darkQuery.matches);
-    document.documentElement.dataset.raTheme = dark ? 'dark' : 'light';
+  const applySkin = () => {
+    document.documentElement.dataset.skin = look.night !== 'same' && darkQuery.matches ? look.night : look.skin;
   };
-  darkQuery.addEventListener?.('change', applyTheme);
-  applyTheme();
+  darkQuery.addEventListener?.('change', applySkin);
+  applySkin();
+  const language = readStorage('localStorage', LANGUAGE_KEY) || '';
+  if (language) setLocale(language);
 
-  const looks = readLooks();
-  const colorOf = (name) => looks[name] || Object.keys(COLORS)[hashOf(name) % 5];
-  function shape(name, os, on) {
-    const node = el('span', 'sh');
-    const form = Object.values(SHAPES)[Math.floor(hashOf(name) / 5) % 5];
-    node.innerHTML = '<svg viewBox="0 0 100 100" aria-hidden="true"><path d="' + outline(form) + '"/></svg>';
-    node.append(on ? osIcon(os) : ico('power_settings_new'));
-    if (on) node.dataset.raColor = colorOf(name);
-    node.style.setProperty('--sc', on ? 'var(--m-primary)' : 'var(--m-outline-variant)');
-    node.style.setProperty('--so', on ? 'var(--m-on-primary)' : 'var(--m-on-surface-variant)');
+  /** Rounded square with a line icon; a dot marks a computer that is online. */
+  function badge(icon, online) {
+    const node = el('span', 'hi');
+    node.append(icon);
+    if (online) node.append(el('em'));
     return node;
   }
   const hostName = () => status?.name || location.hostname;
-  const visit = (origin) => location.assign(origin + (Object.keys(looks).length ? '/#looks=' + encodeURIComponent(JSON.stringify(looks)) : ''));
+  const visit = (origin) => location.assign(origin + '/#skin=' + look.skin + ',' + look.night);
 
   const isHome = () => document.body.classList.contains('ra-home');
   const savedDevices = () => {
@@ -206,7 +177,7 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
   /* ---------- device list ---------- */
   function device(name, sub, os, on, current, onclick) {
     const node = el('button', 'dev' + (on ? '' : ' off'));
-    node.append(shape(name, os, on), el('b', '', name), el('small', '', sub));
+    node.append(badge(on ? osIcon(os) : ico('power'), on), el('b', '', name), el('small', '', sub));
     node.setAttribute('aria-current', String(current));
     node.setAttribute('aria-label', name);
     node.onclick = onclick;
@@ -293,7 +264,7 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
   function card(item) {
     const node = el('button', item.windowId ? 'win' : 'win desk');
     const cap = el('div', 'cap');
-    cap.append(item.windowId ? appIcon(item.appId, item.app) : osIcon(status?.platform), el('b', '', item.title), el('small', '', item.windowId ? item.app : tr('remoteDesktop')));
+    cap.append(item.windowId ? appIcon(item.appId, item.app) : badge(osIcon(status?.platform)), el('b', '', item.title), el('small', '', item.windowId ? item.app : tr('remoteDesktop')));
     node.append(preview(item), cap);
     wire(node, item.key, () => open(item, node.querySelector('.shot img:not(.big)')));
     return node;
@@ -307,93 +278,124 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
   });
   const windowItem = (win) => ({ key: win.id, windowId: win.id, appId: win.appId, app: win.app || win.title, title: win.title || win.app });
 
-  function message(title, sub, action, onclick) {
-    const node = el('div', 'empty');
-    node.append(el('h2', '', title), el('p', '', sub));
+  function message(icon, title, sub, action, onclick) {
+    const node = el('div', 'card mid');
+    node.append(badge(ico(icon)), el('h2', '', title), el('p', '', sub));
     if (action) {
-      const button = el('button', 'btn main', action);
+      const button = el('button', 'btn', action);
       button.onclick = onclick;
       node.append(button);
     }
     return node;
   }
 
+  const section = (title, count, hint) => {
+    const node = el('div', 'sec');
+    const heading = el('h2', '', title);
+    heading.append(el('small', '', String(count)));
+    node.append(heading, el('span', '', hint));
+    return node;
+  };
+  const appGrid = (apps) => {
+    const grid = el('div', 'card apps');
+    for (const app of apps) {
+      const node = el('button', 'app');
+      node.append(appIcon(app.id, app.name, true), el('span', '', app.name));
+      wire(node, app.id, () => launch(app));
+      grid.append(node);
+    }
+    return grid;
+  };
+
+  let showIdle = false;
   function renderApps(body) {
     const query = $('raQ').value.trim().toLowerCase();
     const hit = (text) => !query || text.toLowerCase().includes(query);
-    const running = el('div', 'runs');
-    if (hit(tr('desktop') + ' ' + tr('remoteDesktop'))) running.append(card(desktopItem()));
-    for (const win of list.windows) if (hit(win.app + ' ' + win.title)) running.append(card(windowItem(win)));
-    if (running.children.length) body.append(el('h2', '', tr('running')), running);
+    const cards = list.windows.filter((win) => hit(win.app + ' ' + win.title)).map((win) => card(windowItem(win)));
+    if (hit(tr('desktop') + ' ' + tr('remoteDesktop'))) cards.push(card(desktopItem()));
     const open = new Set(list.windows.map((win) => win.appId));
-    const others = list.apps.filter((app) => !open.has(app.id) && hit(app.name));
-    if (others.length) {
-      const grid = el('div', 'apps');
-      for (const app of others) {
-        const node = el('button', 'app');
-        node.append(appIcon(app.id, app.name, true), el('span', '', app.name));
-        wire(node, app.id, () => launch(app));
-        grid.append(node);
-      }
-      body.append(el('h2', '', tr('others')), grid);
+    const rest = list.apps.filter((app) => !open.has(app.id) && hit(app.name));
+    // Running without a window on screen: closed, hidden or minimised.
+    const windowless = rest.filter((app) => app.running);
+    const idle = rest.filter((app) => !app.running);
+    if (cards.length || windowless.length) body.append(section(tr('running'), cards.length + windowless.length, tr('openHint')));
+    if (cards.length) {
+      const grid = el('div', 'runs');
+      grid.append(...cards);
+      body.append(grid);
     }
-    if (!running.children.length && !others.length) body.append(message(tr('none', { q: $('raQ').value }), tr('noneSub')));
+    if (windowless.length) body.append(appGrid(windowless));
+    if (idle.length) {
+      const group = el('details', 'idle');
+      const head = el('summary');
+      head.append(ico('chevron'), section(tr('notRunning'), idle.length, tr('startHint')));
+      group.append(head);
+      // Icons are only requested once the group is open.
+      const fill = () => group.open && group.children.length === 1 && group.append(appGrid(idle));
+      group.open = showIdle || Boolean(query);
+      fill();
+      group.ontoggle = () => {
+        if (!query) showIdle = group.open;
+        fill();
+      };
+      body.append(group);
+    }
+    if (!cards.length && !rest.length) body.append(message('search', tr('none', { q: $('raQ').value }), tr('noneSub')));
     else if (!list.supported && list.loaded) body.append(el('p', '', tr('noApps')));
   }
 
-  function renderPair(body) {
-    const node = message(tr('pair'), tr('pairSub'));
-    const box = el('div', 'code');
+  function passwordField(label) {
+    const box = el('div', 'inp');
     const input = el('input');
-    input.autocomplete = 'one-time-code';
-    input.autocapitalize = 'characters';
+    input.type = 'password';
+    input.autocomplete = 'current-password';
+    input.autocapitalize = 'off';
     input.spellcheck = false;
-    input.setAttribute('aria-label', tr('pair'));
-    const cells = Array.from({ length: CODE_LENGTH }, () => el('span'));
-    const note = el('p');
+    input.setAttribute('aria-label', label);
+    const eye = el('button');
+    eye.type = 'button';
+    eye.append(ico('eye'));
+    eye.setAttribute('aria-label', tr('reveal'));
+    eye.onclick = () => {
+      input.type = input.type === 'password' ? 'text' : 'password';
+      input.focus();
+    };
+    box.append(input, eye);
+    return [box, input];
+  }
+
+  function renderPair(body) {
+    const node = message('lock', tr('pair'), tr('pairSub'));
+    const form = el('form', 'pw');
+    const [box, input] = passwordField(tr('password'));
+    const note = el('small');
     note.setAttribute('role', 'status');
-    const show = () => cells.forEach((cell, i) => {
-      cell.textContent = input.value[i] || '';
-      cell.classList.toggle('on', i < input.value.length);
-      cell.classList.toggle('cur', i === input.value.length);
-    });
-    input.addEventListener('compositionend', () => input.oninput());
-    input.oninput = async (event) => {
-      if (input.disabled) return;
-      if (event?.isComposing) return show();
-      const raw = input.value.trim();
-      // A long access token from an older installation is sent exactly as pasted.
-      const long = raw.length > CODE_LENGTH && /^[a-f0-9]{16,}$/i.test(raw);
-      input.value = raw.replace(/[^0-9a-z]/gi, '').toUpperCase().slice(0, CODE_LENGTH);
-      show();
-      if (input.value.length < CODE_LENGTH) return;
-      const token = long ? raw : input.value;
-      input.disabled = true;
+    const submit = el('button', 'btn big', tr('connect'));
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      if (!input.value) return input.focus();
+      input.disabled = submit.disabled = true;
       note.className = '';
       note.textContent = tr('pairing');
       try {
-        await api('/api/auth', 'POST', { token });
+        await api('/api/auth', 'POST', { token: input.value });
         reload();
       } catch (error) {
-        input.disabled = false;
-        input.value = '';
-        show();
+        input.disabled = submit.disabled = false;
         note.className = 'err';
         note.textContent = error.status === 401 ? tr('pairBad') : error.message;
-        input.focus();
+        input.select();
       }
     };
-    box.append(...cells, input);
-    node.append(box, note);
+    form.append(box, note, submit);
+    node.append(form);
     body.append(node);
-    show();
-    input.focus();
   }
 
   function renderPeer(body) {
     const target = peer;
     const canWake = Boolean(target.canWake || target.mac);
-    body.append(message(tr('wakeTitle'), tr('wakeSub'), canWake ? tr('wake') : null, async () => {
+    body.append(message('power', tr('wakeTitle'), tr('wakeSub'), canWake ? tr('wake') : null, async () => {
       try {
         await api('/api/wake', 'POST', { mac: target.mac, broadcast: target.broadcast, subnet: target.subnet });
         toast(tr('woke'));
@@ -403,45 +405,38 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
     }));
   }
 
-  const chip = (icon, text, good) => {
-    const node = el('span', 'chip' + (good ? ' good' : ''));
-    node.append(ico(icon), text);
-    return node;
-  };
-
   function renderMeta() {
     const os = OS_NAMES[osKey(peer ? peer.os : status?.platform)];
-    const chips = [];
-    if (peer) chips.push(chip('schedule', tr('offline')));
-    else if (mode === 'pair') chips.push(chip('lock', tr('needCode')));
+    const parts = [];
+    if (peer) parts.push(el('span', '', tr('offline')));
+    else if (mode === 'pair') parts.push(el('em'), el('span', '', tr('needCode')));
     else if (mode === 'apps') {
       const tailnet = location.hostname.endsWith('.ts.net') || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(location.hostname);
-      chips.push(chip('check', tr(tailnet ? 'viaTailnet' : 'viaCode'), true), chip('bolt', latency != null ? tr('ms', { ms: latency }) : tr('joining')));
+      parts.push(el('em'), el('span', '', tailnet ? 'Tailscale' : tr('direct')));
     }
-    if (os) chips.push(chip(OS_ICONS[osKey(peer ? peer.os : status?.platform)] || 'dns', os));
-    $('raMeta').replaceChildren(...chips);
+    if (os) parts.push(el('span', '', os));
+    if (mode === 'apps' && !peer) parts.push(el('span', 'mono', latency != null ? tr('ms', { ms: latency }) : tr('joining')));
+    $('raMeta').replaceChildren(...parts);
   }
 
   function render() {
-    document.body.dataset.raColor = colorOf(peer?.name || hostName());
     renderDevices();
     $('raName').textContent = peer?.name || hostName();
-    $('raShape').replaceChildren(shape($('raName').textContent, peer ? peer.os : status?.platform, !peer));
     renderMeta();
     $('raSearch').hidden = Boolean(peer) || mode !== 'apps';
     const body = $('raBody');
-    if (mode === 'pair' && !peer && body.querySelector('.code')) return; // keep what is being typed
+    if (mode === 'pair' && !peer && body.querySelector('.pw')) return; // keep what is being typed
     const next = el('div');
     if (peer) renderPeer(next);
     else if (mode === 'apps') renderApps(next);
     else if (mode === 'pair') renderPair(next);
     else if (mode === 'local') {
-      next.append(message(tr('local'), tr('localSub')));
+      next.append(message(OS_ICONS[osKey(status?.platform)] || 'server', tr('local'), tr('localSub')));
       if (/^https?:/.test(status?.url || '')) next.firstChild.append(el('b', '', status.url));
     } else if (mode === 'error') {
       next.append(addDisplay
-        ? message(tr(errorKind), tr(errorKind + 'Sub'), tr('addDisplay'), () => open(desktopItem()))
-        : message(tr(errorKind), tr(errorKind + 'Sub'), tr('retry'), reload));
+        ? message('power', tr(errorKind), tr(errorKind + 'Sub'), tr('addDisplay'), () => open(desktopItem()))
+        : message('power', tr(errorKind), tr(errorKind + 'Sub'), tr('retry'), reload));
     }
     body.replaceChildren(...next.childNodes);
     if (mode === 'pair') body.querySelector('input')?.focus();
@@ -461,7 +456,7 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
     } catch {
       list = { ...list, loaded: true };
     }
-    const now = JSON.stringify([list.windows.map((w) => [w.id, w.title]), list.apps.length]);
+    const now = JSON.stringify([list.windows.map((w) => [w.id, w.title]), list.apps.map((a) => [a.id, a.running])]);
     if (force || now !== signature) {
       signature = now;
       if (isHome()) render();
@@ -650,7 +645,7 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
   function actions(...buttons) {
     const node = el('div', 'acts');
     node.append(...buttons.map(([text, main, onclick]) => {
-      const button = el('button', main ? 'btn main' : 'btn', text);
+      const button = el('button', main ? 'btn' : 'btn quiet', text);
       button.type = 'button';
       button.onclick = onclick;
       return button;
@@ -659,7 +654,8 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
   }
 
   function addDevice() {
-    const label = el('label', 'field', tr('addr'));
+    const label = el('label', 'fl', tr('addr'));
+    const box = el('div', 'inp');
     const input = el('input');
     input.type = 'text';
     input.placeholder = tr('addrHint');
@@ -676,7 +672,8 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
       renderDevices();
     };
     input.onkeydown = (event) => event.key === 'Enter' && submit();
-    label.append(input);
+    box.append(input);
+    label.append(box);
     dialog.replaceChildren(el('h2', '', tr('add')), el('p', '', tr('addSub')), label, error,
       actions([tr('cancel'), false, () => dialog.close()], [tr('addOk'), true, submit]));
     dialog.showModal();
@@ -692,17 +689,12 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
       return node;
     };
     const segment = (options, value, change) => {
-      const node = el('div', options[0][2] ? 'pal' : 'seg');
-      for (const [key, name, color] of options) {
-        const button = el('button', '', color ? '' : name);
-        if (color) {
-          button.style.setProperty('--c', color);
-          button.setAttribute('aria-label', name);
-        }
+      const node = el('div', 'seg');
+      for (const [key, name] of options) {
+        const button = el('button', '', name);
         button.type = 'button';
         button.setAttribute('aria-pressed', String(key === value));
-        button.onclick = (event) => {
-          event.preventDefault();
+        button.onclick = () => {
           for (const other of node.children) other.setAttribute('aria-pressed', String(other === button));
           change(key);
         };
@@ -710,22 +702,38 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
       }
       return node;
     };
+    const saveLook = () => {
+      writeStorage('localStorage', SKIN_KEY, look.skin + ',' + look.night);
+      applySkin();
+    };
     const rows = [];
     if (!status?.sameDevice) {
       rows.push(row(tr('data'), tr('dataSub'), segment([['auto', tr('auto')], ['saver', tr('saver')]],
         getDataSaver() ? 'saver' : 'auto', (key) => setDataSaver(key === 'saver'))));
     }
-    rows.push(row(tr('look'), '', segment([['system', tr('system')], ['light', tr('light')], ['dark', tr('dark')]], theme(), (key) => {
-      writeStorage('localStorage', THEME_KEY, key);
-      applyTheme();
+    const picker = segment(SKINS.map((key) => [key, tr(key)]), look.skin, (key) => {
+      look.skin = key;
+      saveLook();
+    });
+    picker.className = 'skins';
+    [...picker.children].forEach((button, i) => {
+      const mini = el('span', 'mini');
+      mini.dataset.skin = SKINS[i];
+      mini.append(el('i'), el('b'), el('em'));
+      button.prepend(mini);
+    });
+    const skinRow = row(tr('skin'), '', picker);
+    skinRow.classList.add('full');
+    rows.unshift(skinRow, row(tr('night'), '', segment([['same', tr('same')], ['obsidian', tr('obsidian')], ['terminal', tr('terminal')]], look.night, (key) => {
+      look.night = key;
+      saveLook();
     })));
-    const name = $('raName').textContent;
-    rows.push(row(tr('colorOf', { name }), tr('colorSub'), segment(Object.entries(COLORS).map(([key, color]) => [key, tr(key), color]), colorOf(name), (key) => {
-      looks[name] = key;
-      writeStorage('localStorage', LOOKS_KEY, JSON.stringify(looks));
-      render();
+    rows.push(row(tr('language'), '', segment([['', tr('system')], ['zh-Hans', '中文'], ['en', 'English']], readStorage('localStorage', LANGUAGE_KEY) || '', (key) => {
+      writeStorage('localStorage', LANGUAGE_KEY, key);
+      setLocale(key);
+      settings();
     })));
-    const group = el('div', 'rows');
+    const group = el('div', 'card rows');
     group.append(...rows);
     dialog.replaceChildren(el('h2', '', tr('settings')), group, actions([tr('done'), true, () => dialog.close()]));
     if (!dialog.open) dialog.showModal();
@@ -733,9 +741,9 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
 
   /* ---------- wiring ---------- */
   function labels() {
-    $('raAdd').replaceChildren(ico('add'), el('span', '', tr('add')));
+    $('raAdd').replaceChildren(ico('plus'), el('span', '', tr('add')));
     $('raAdd').setAttribute('aria-label', tr('add'));
-    $('raSet').replaceChildren(ico('settings'), el('span', '', tr('settings')));
+    $('raSet').replaceChildren(ico('gear'), el('span', '', tr('settings')));
     $('raSet').setAttribute('aria-label', tr('settings'));
     $('raLoadText').textContent = tr('joining');
     $('raQ').placeholder = tr('search');
@@ -746,12 +754,10 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
       $(id).setAttribute('aria-label', tr(key));
     }
   }
-  for (const [id, name] of [['raBack', 'arrow_back'], ['raKeys', 'keyboard'], ['raTools', 'build'], ['raFull', 'fullscreen']]) $(id).append(ico(name));
+  for (const [id, name] of [['raBack', 'back'], ['raKeys', 'keyboard'], ['raTools', 'tools'], ['raFull', 'full']]) $(id).append(ico(name));
   $('raSearch').prepend(ico('search'));
   $('raKeys').hidden = !matchMedia('(pointer: coarse)').matches;
   $('raKeys').onclick = showKeyboard;
-  const forms = [...Object.values(SHAPES), SHAPES.cookie].map(outline).join(';');
-  $('raMorph').innerHTML = '<path><animate attributeName="d" values="' + forms + '" dur="2.4s" repeatCount="indefinite"/></path>';
   labels();
   onLanguageChange(() => {
     labels();

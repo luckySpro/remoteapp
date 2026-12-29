@@ -742,8 +742,9 @@ def main() -> int:
                   // While a window opens the launcher shows its own progress; the card is for failures.
                   overlay.classList.add('failed');
                   const probe = overlay.appendChild(document.createElement('i'));
-                  probe.style.background = 'var(--m-primary)';
-                  const primaryColor = getComputedStyle(probe).backgroundColor;
+                  probe.style.background = 'var(--btn)';
+                  const paint = (node) => (({backgroundColor, backgroundImage}) => backgroundColor + backgroundImage)(getComputedStyle(node));
+                  const primaryColor = paint(probe);
                   probe.remove();
                   const results = [];
                   for (const primary of ['reconnect', 'dataSaverButton', 'fallbackH264Button']) {
@@ -752,7 +753,7 @@ def main() -> int:
                     const buttons = [...overlay.querySelectorAll('.connectionActions button:not([hidden])')];
                     const [a, b] = buttons.map(button => button.getBoundingClientRect());
                     results.push({ids: buttons.map(button => button.id), sameRow: Math.abs(a.y - b.y) < 1,
-                      ordered: a.right < b.left, primary: getComputedStyle(buttons[0]).backgroundColor === primaryColor && primaryColor !== 'rgba(0, 0, 0, 0)'});
+                      ordered: a.right < b.left, primary: paint(buttons[0]) === primaryColor && primaryColor !== 'rgba(0, 0, 0, 0)none'});
                   }
                   return results;
                 })()""", session_id,

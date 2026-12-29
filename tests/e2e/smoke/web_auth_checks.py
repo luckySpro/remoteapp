@@ -31,7 +31,7 @@ class AuthSmokeHTTPHandler(SmokeHTTPHandler):
             self.auth_requests.append(token)
             self.auth_seen.set()
             self.auth_gate.wait(10)
-            type(self).auth_accepted = token in ('ABCDEF', 'abcdef0123456789' * 4)
+            type(self).auth_accepted = token != 'xxxxxx'
             self._send_json({} if self.auth_accepted else {'error': 'Invalid access token'},
                             200 if self.auth_accepted else 401)
             return
@@ -60,7 +60,7 @@ def run_auth_checks(ws_url, url, handler):
             if js(expression):
                 return
             time.sleep(.03)
-        raise AssertionError(f'Access code timeout: {expression}')
+        raise AssertionError(f'Password page timeout: {expression}')
 
     def type_text(text):
         for char in text:
@@ -68,10 +68,10 @@ def run_auth_checks(ws_url, url, handler):
 
     def auth_design():
         assert js("""(() => {
-          const input = document.querySelector('.ra .code input');
-          const titles = [...document.querySelectorAll('.ra h2, .ra h3, .ra b')].filter(e => e.checkVisibility() && e.textContent === input.getAttribute('aria-label'));
+          const input = document.querySelector('.ra .pw input');
+          const titles = [...document.querySelectorAll('.ra h2')].filter(e => e.checkVisibility() && e.textContent);
           return Boolean(input.getAttribute('aria-label')) && titles.length === 1 && !document.getElementById('connection').checkVisibility({visibilityProperty: true});
-        })()"""), 'Access code title, accessible label, or an overlay above it'
+        })()"""), 'Password title, accessible label, or an overlay above it'
 
     def screen(name, width=1280, height=800):
         cdp.call('Emulation.setDeviceMetricsOverride', {
@@ -83,11 +83,10 @@ def run_auth_checks(ws_url, url, handler):
         ]}, session_id=session)
         js('document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))')
         assert js("""(() => {
-          const card = document.querySelector('.ra .code').parentElement.getBoundingClientRect();
-          const cells = [...document.querySelectorAll('.ra .code span')].map(c => c.getBoundingClientRect());
-          return card.x >= 0 && card.right <= innerWidth && card.bottom <= innerHeight && cells.length === 6 &&
-            cells.every(c => c.x >= card.x && c.right <= card.right && c.width >= 40 && c.height >= 44) &&
-            Math.abs((cells[3].x - cells[2].right) - (cells[1].x - cells[0].right)) < 2;
+          const box = (query) => document.querySelector(query).getBoundingClientRect();
+          const card = box('.ra .mid');
+          return card.x >= 0 && card.right <= innerWidth && card.bottom <= innerHeight &&
+            ['.ra .pw .inp', '.ra .pw .btn'].map(box).every(c => c.x >= card.x && c.right <= card.right && c.height >= 40);
         })()"""), name
         auth_design()
         folder = os.environ.get('WEB_SMOKE_SCREEN_DIR')
@@ -97,16 +96,23 @@ def run_auth_checks(ws_url, url, handler):
             data = cdp.call('Page.captureScreenshot', {'format': 'png'}, session_id=session)['data']
             (path / (name + '.png')).write_bytes(base64.b64decode(data))
 
-    accepted = "!document.querySelector('.ra .code')"
-    rejected = "Boolean(document.querySelector('.ra .code + p.err')?.textContent)"
-    cells = "[...document.querySelectorAll('.ra .code span')].map(c => c.textContent).join('')"
-    focused = "document.activeElement === document.querySelector('.ra .code input')"
+    accepted = "!document.querySelector('.ra .pw')"
+    rejected = "Boolean(document.querySelector('.ra .pw .err')?.textContent)"
+    value = "document.querySelector('.ra .pw input').value"
+    disabled = "document.querySelector('.ra .pw input').disabled"
+    focused = "document.activeElement === document.querySelector('.ra .pw input')"
+
+    def enter():
+        for kind in ('keyDown', 'keyUp'):
+            cdp.call('Input.dispatchKeyEvent', {
+                'type': kind, 'key': 'Enter', 'code': 'Enter', 'windowsVirtualKeyCode': 13, 'text': '\r' if kind == 'keyDown' else '',
+            }, session_id=session)
 
     def open_auth():
         handler.auth_accepted = False
         cdp.call('Page.navigate', {'url': 'about:blank'}, session_id=session)
         cdp.call('Page.navigate', {'url': url}, session_id=session)
-        wait("Boolean(document.querySelector('.ra .code input')) && " + focused)
+        wait("Boolean(document.querySelector('.ra .pw input')) && " + focused)
 
     def put(text):  # a paste into a text field arrives as one insertion
         cdp.call('Input.insertText', {'text': text}, session_id=session)
@@ -114,53 +120,41 @@ def run_auth_checks(ws_url, url, handler):
     try:
         open_auth()
         screen('desktop-dark-empty')
-        type_text('ab')
-        assert js(cells) == 'AB'
-        assert js("document.querySelectorAll('.ra .code span')[2].classList.contains('cur')")
-        screen('desktop-dark-partial')
-        cdp.call('Input.dispatchKeyEvent', {'type': 'keyDown', 'key': 'Backspace', 'code': 'Backspace', 'windowsVirtualKeyCode': 8}, session_id=session)
-        cdp.call('Input.dispatchKeyEvent', {'type': 'keyUp', 'key': 'Backspace', 'code': 'Backspace', 'windowsVirtualKeyCode': 8}, session_id=session)
-        assert js(cells) == 'A'
-        type_text('bcdef')
+        enter()  # nothing typed: nothing is sent
+        type_text('abcdef')
+        assert js("document.querySelector('.ra .pw input').type") == 'password'
+        js("document.querySelector('.ra .pw .inp button').click()")
+        assert js("document.querySelector('.ra .pw input').type") == 'text' and js(focused)
+        js("document.querySelector('.ra .pw .inp button').click()")
+        assert handler.auth_requests == [], handler.auth_requests
+        enter()
         assert handler.auth_seen.wait(5), 'Missing auth request'
-        wait("document.querySelector('.ra .code input').disabled")
+        wait(disabled)
         screen('desktop-dark-full')
-        type_text('g')
-        assert js(cells) == 'ABCDEF'
-        assert handler.auth_requests == ['ABCDEF'], handler.auth_requests
+        enter()
+        assert handler.auth_requests == ['abcdef'], handler.auth_requests
         handler.auth_gate.set()
         wait(accepted)
-        for text in ('abc-def', 'abc def', 'abcdef0123456789' * 4):
+        # Spaces belong to a password, so everything is sent exactly as typed.
+        for text in (' two words ', '密码也可以是中文', 'abcdef0123456789' * 4):
             open_auth()
             before = len(handler.auth_requests)
             put(text)
+            enter()
             wait(accepted)
-            assert handler.auth_requests[before:] == [text if len(text) > 10 else 'ABCDEF']
+            assert handler.auth_requests[before:] == [text]
         open_auth()
         before = len(handler.auth_requests)
-        for text in ('a', 'ab', 'abcdef'):
-            cdp.call('Input.imeSetComposition', {
-                'text': text, 'selectionStart': len(text), 'selectionEnd': len(text),
-            }, session_id=session)
-            assert js(focused)
-            assert len(handler.auth_requests) == before
-        cdp.call('Input.insertText', {'text': 'ab'}, session_id=session)
-        assert js(cells) == 'AB' and js(focused)
-        type_text('cdef')
+        put('xxxxxx')
+        enter()
+        wait(rejected)
+        assert js(value) == 'xxxxxx' and js(focused) and not js(disabled)
+        screen('desktop-dark-error')
+        type_text('abcdef')  # the rejected text is selected, so typing replaces it
+        assert js(value) == 'abcdef'
+        enter()
         wait(accepted)
-        assert handler.auth_requests[before:] == ['ABCDEF'], handler.auth_requests[before:]
-        for wrong in ('xxxxxx', 'f' * 64):
-            open_auth()
-            put(wrong)
-            wait(rejected)
-            assert js(cells) == '' and js(focused) and not js("document.querySelector('.ra .code input').disabled")
-            screen('desktop-dark-error')
-            before = len(handler.auth_requests)
-            type_text('a')
-            assert len(handler.auth_requests) == before
-            type_text('bcdef')
-            wait(accepted)
-            assert handler.auth_requests[before:] == ['ABCDEF'], handler.auth_requests[before:]
+        assert handler.auth_requests[before:] == ['xxxxxx', 'abcdef'], handler.auth_requests[before:]
         open_auth()
         type_text('abc')
         screen('desktop-dark')
@@ -170,7 +164,7 @@ def run_auth_checks(ws_url, url, handler):
                           if error not in (f'HTTP 401 {url}api/status', f'HTTP 401 {url}api/auth')]
             assert not (diag.console_errors or diag.page_errors or unexpected), (
                 diag.console_errors, diag.page_errors, unexpected)
-        print('web_smoke.py: access code typing, navigation, paste, submit, rejection, IME, legacy, design, layout PASS')
+        print('web_smoke.py: password typing, reveal, submit, rejection, retry, design, layout PASS')
     finally:
         handler.auth_active = False
         handler.auth_gate.set()

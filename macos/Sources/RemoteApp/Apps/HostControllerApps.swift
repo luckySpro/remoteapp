@@ -6,10 +6,13 @@ extension HostController {
         case ("GET", "/api/apps"):
             var thumbnails = false
             if #available(macOS 14.0, *) { thumbnails = true }
+            // Also counts applications whose windows are closed, hidden or in the Dock.
+            let running = Set(NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+                .compactMap { $0.bundleIdentifier.map { "app:" + $0 } })
             return try .json([
                 "supported": true, "thumbnails": thumbnails,
                 "windows": AppWindows.list(),
-                "apps": InstalledApps.all().map { ["id": $0.id, "name": $0.name] }
+                "apps": InstalledApps.all().map { ["id": $0.id, "name": $0.name, "running": running.contains($0.id)] as [String: Any] }
             ] as [String: Any])
         case ("GET", "/api/apps/icon"):
             guard let id = req.query["id"], let url = InstalledApps.location(of: id),
