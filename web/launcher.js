@@ -70,11 +70,63 @@ function readLooks() {
 
 const letterTile = (name) => el('span', 'tile', [...name.trim()][0]?.toUpperCase() || '?');
 
-function appIcon(appId, name) {
+/**
+ * Pictures load a few at a time. A browser opens only six connections to a computer, and dozens of icons
+ * would keep the request that starts the video waiting.
+ */
+const PICTURES_AT_ONCE = 3;
+const waiting = [];
+const loaded = new Set();
+let loading = 0;
+let iconsAllowed = false;
+const onScreen = new IntersectionObserver((entries) => {
+  for (const { target, isIntersecting } of entries) {
+    if (!isIntersecting) continue;
+    onScreen.unobserve(target);
+    waiting.push(target);
+  }
+  loadPictures();
+});
+function loadPictures() {
+  while (loading < PICTURES_AT_ONCE) {
+    const next = waiting.findIndex((img) => iconsAllowed || !img.later);
+    if (next < 0) return;
+    const [img] = waiting.splice(next, 1);
+    if (!img.isConnected) continue;
+    loading += 1;
+    const done = () => {
+      loading -= 1;
+      loadPictures();
+    };
+    img.addEventListener('load', () => {
+      loaded.add(img.wanted);
+      done();
+    }, { once: true });
+    img.addEventListener('error', done, { once: true });
+    img.src = img.wanted;
+  }
+}
+/** `later` pictures also wait until the connection is up. */
+function setPicture(img, src, later = false) {
+  if (loaded.has(src) || !src.startsWith('/')) {
+    img.src = src;
+    return;
+  }
+  img.wanted = src;
+  img.later = later;
+  onScreen.observe(img);
+}
+function allowIcons() {
+  if (iconsAllowed) return;
+  iconsAllowed = true;
+  loadPictures();
+}
+
+function appIcon(appId, name, later) {
   const img = el('img');
   img.alt = '';
-  img.src = '/api/apps/icon?id=' + encodeURIComponent(appId);
   img.onerror = () => img.replaceWith(letterTile(name));
+  setPicture(img, '/api/apps/icon?id=' + encodeURIComponent(appId), later);
   return img;
 }
 
@@ -233,7 +285,7 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
     const img = el('img');
     img.alt = '';
     img.onerror = () => img.replaceWith(fallback());
-    img.src = src;
+    setPicture(img, src);
     frame.append(img);
     return frame;
   }
@@ -279,8 +331,7 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
       const grid = el('div', 'apps');
       for (const app of others) {
         const node = el('button', 'app');
-        node.append(appIcon(app.id, app.name), el('span', '', app.name));
-        for (const img of node.querySelectorAll('img')) img.loading = 'lazy';
+        node.append(appIcon(app.id, app.name, true), el('span', '', app.name));
         wire(node, app.id, () => launch(app));
         grid.append(node);
       }
@@ -577,6 +628,7 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
       else if (poster.hidden) $('raStat').textContent = tr('lost');
       return;
     }
+    allowIcons();
     const first = latency == null;
     if (stats.rtt != null) latency = stats.rtt;
     const now = performance.now();
@@ -739,6 +791,7 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
   });
 
   setInterval(pollStats, 2000);
+  setTimeout(allowIcons, 8000); // without a video connection the list still gets its icons
   setInterval(() => {
     if (isHome() && document.visibilityState === 'visible' && !dialog.open) refreshList();
   }, LIST_REFRESH_MS);

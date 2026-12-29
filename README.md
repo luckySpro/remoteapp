@@ -26,9 +26,9 @@ remoteapp 基于 [TailRemote](https://github.com/LewisOrton/tailremote)（作者
 | **安全码** | **设置** |
 | ![输入安全码](docs/screenshots/pair-light.png) | ![流量、外观和颜色设置](docs/screenshots/settings-light.png) |
 
-| 手机上的列表 | 手机上的窗口 | Windows 被控端 |
-| --- | --- | --- |
-| <img src="docs/screenshots/home-phone.png" width="240" alt="手机上的应用列表" /> | <img src="docs/screenshots/window-phone.png" width="240" alt="手机上操作一个窗口" /> | <img src="docs/screenshots/windows-window.jpg" width="480" alt="在浏览器中操作 Windows 的记事本" /> |
+| 手机上的列表 | 手机上的窗口 | Windows 被控端 | macOS 被控端 |
+| --- | --- | --- | --- |
+| <img src="docs/screenshots/home-phone.png" width="240" alt="手机上的应用列表" /> | <img src="docs/screenshots/window-phone.png" width="240" alt="手机上操作一个窗口" /> | <img src="docs/screenshots/windows-window.jpg" width="480" alt="在浏览器中操作 Windows 的记事本" /> | <img src="docs/screenshots/macos-window.jpg" width="480" alt="在浏览器中操作 Mac 的文本编辑" /> |
 
 每台电脑有自己的颜色和形状，打开它的窗口时整个界面跟着变色，同时管理几台电脑时不容易操作错。
 
@@ -50,7 +50,7 @@ remoteapp 基于 [TailRemote](https://github.com/LewisOrton/tailremote)（作者
 | 被控端 | 单个软件 | 整个桌面 | 说明 |
 | --- | --- | --- | --- |
 | Windows 10 / 11 | 支持 | 支持 | 在 GitHub 的 Windows 机器上实测过启动记事本、打开窗口和打字。 |
-| macOS 14 以上 | 支持 | 支持 | 代码能编译，还没有在真机上打开过窗口。窗口画面不含屏幕顶部的菜单栏。 |
+| macOS 14 以上 | 支持 | 支持 | 在 GitHub 的 Mac 上实测过启动文本编辑、打开窗口和打字，窗口画面不含屏幕顶部的菜单栏。 |
 | Linux：Sway、Hyprland | 支持 | 支持 | 在 Sway 上实测过；Hyprland 没有实测。 |
 | Linux：GNOME、KDE | 不支持 | 支持 | 这两个桌面的 Wayland 会话不向程序提供窗口列表。 |
 

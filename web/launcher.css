@@ -49,6 +49,9 @@
 .ra #raHero{display:flex;align-items:center;gap:22px;margin:30px 0 30px}
 .ra #raShape .sh{width:88px;height:88px}
 .ra h1{font-size:clamp(32px,4.4vw,48px);line-height:1.1;font-weight:700;letter-spacing:-.01em}
+.ra #raShape{flex:none}
+.ra #raHero>div:last-child{min-width:0}
+.ra #raName{overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .ra #raMeta{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .ra .chip{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 14px 0 10px;border-radius:8px;border:1px solid var(--m-outline-variant);font-size:14px;font-weight:500;color:var(--m-on-surface-variant)}
 .ra .chip i{width:18px;height:18px}

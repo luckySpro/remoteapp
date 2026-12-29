@@ -12,7 +12,8 @@ extension HostController {
                 "apps": InstalledApps.all().map { ["id": $0.id, "name": $0.name] }
             ] as [String: Any])
         case ("GET", "/api/apps/icon"):
-            guard let id = req.query["id"], let png = InstalledApps.icon(for: id) else {
+            guard let id = req.query["id"], let url = InstalledApps.location(of: id),
+                  let png = await Task.detached(operation: { InstalledApps.icon(at: url) }).value else {
                 throw PlatformError("Icon not found.", status: 404)
             }
             return HostResponse(status: 200, type: "image/png", body: png, extraHeaders: ["Cache-Control": "private, max-age=86400"])

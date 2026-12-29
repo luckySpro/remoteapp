@@ -198,11 +198,15 @@ enum InstalledApps {
         return apps
     }
 
-    static func icon(for id: String) -> Data? {
+    static func location(of id: String) -> URL? {
         let bundleID = id.hasPrefix("app:") ? String(id.dropFirst(4)) : id
-        guard let url = all().first(where: { $0.id == id })?.url
-                ?? NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first?.bundleURL,
-              let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 96, pixelsHigh: 96, bitsPerSample: 8,
+        return all().first(where: { $0.id == id })?.url
+            ?? NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first?.bundleURL
+    }
+
+    /// Drawing takes long for some icons, so callers run this away from the main actor.
+    nonisolated static func icon(at url: URL) -> Data? {
+        guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 96, pixelsHigh: 96, bitsPerSample: 8,
                                             samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
         let icon = NSWorkspace.shared.icon(forFile: url.path)
