@@ -11,7 +11,9 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <memory>
 #include <cwctype>
 
 namespace tv::apps {
@@ -305,7 +307,8 @@ std::string windowIconPng(HWND window) {
     return out;
 }
 
-std::string windowJpeg(HWND window) {
+namespace {
+std::string drawWindow(HWND window) {
     RECT whole{}, frame{};
     if (IsHungAppWindow(window) || !appwin::frameOf(window, frame) || !GetWindowRect(window, &whole)) return {};
     const SIZE full{whole.right - whole.left, whole.bottom - whole.top};
@@ -316,6 +319,31 @@ std::string windowJpeg(HWND window) {
     return thumbnail(full, part, [&](HDC target, HDC) {
         return PrintWindow(window, target, PW_RENDERFULLCONTENT) != FALSE;
     });
+}
+} // namespace
+
+std::string windowJpeg(HWND window) {
+    // The application itself paints the picture, so one that is stuck would keep us waiting forever.
+    struct Job { std::mutex mutex; std::condition_variable done; std::string picture; bool finished = false; };
+    static std::atomic_int running{0};
+    if (running.fetch_add(1) >= 4) {
+        running.fetch_sub(1);
+        return {};
+    }
+    auto job = std::make_shared<Job>();
+    std::thread([job, window] {
+        std::string picture = drawWindow(window);
+        {
+            std::lock_guard lock(job->mutex);
+            job->picture = std::move(picture);
+            job->finished = true;
+        }
+        running.fetch_sub(1);
+        job->done.notify_all();
+    }).detach();
+    std::unique_lock lock(job->mutex);
+    job->done.wait_for(lock, std::chrono::milliseconds(1500), [&] { return job->finished; });
+    return std::move(job->picture);
 }
 
 std::string displayJpeg(const RECT& bounds) {
