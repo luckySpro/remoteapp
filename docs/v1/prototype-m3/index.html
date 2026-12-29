@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-color="blue">
+<head>
+<meta charset="utf-8">
+<title>remoteapp 界面样稿 Material 3</title>
+<meta name="claude:search" content="remoteapp 远程单个应用的可点击界面样稿，采用谷歌 Material 3 规范。左侧选电脑，右侧双击正在运行的窗口进入远程画面，还有安全码配对和设置。每台电脑有自己的颜色和形状，全部是演示数据。">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="home">
+  <nav id="side" aria-label="电脑">
+    <div class="brand">remoteapp</div>
+    <button id="addBtn" class="fab"><i data-i="add"></i><span>添加电脑</span></button>
+    <div id="devices"></div>
+    <button id="setBtn" class="dest"><i data-i="settings"></i><span>设置</span></button>
+  </nav>
+  <main id="main">
+    <label id="searchBar"><i data-i="search"></i><input id="q" type="search" placeholder="搜索窗口和应用" aria-label="搜索窗口和应用" autocomplete="off"></label>
+    <header id="hero"><span id="heroShape"></span><div><h1 id="devName"></h1><div id="devMeta"></div></div></header>
+    <div id="body"></div>
+  </main>
+</div>
+<div id="session" hidden>
+  <div id="bar">
+    <button id="backBtn" class="ib" aria-label="返回应用列表" title="返回应用列表"><i data-i="arrow_back"></i></button>
+    <div id="tabs" role="tablist"></div>
+    <div id="stat"></div>
+    <div class="group">
+      <button id="kbBtn" class="ib" aria-label="屏幕键盘" title="屏幕键盘"><i data-i="keyboard"></i></button>
+      <button id="toolBtn" class="ib" aria-label="文件、剪贴板和画面设置" title="文件、剪贴板和画面设置"><i data-i="build"></i></button>
+      <button id="fullBtn" class="ib" aria-label="全屏" title="全屏"><i data-i="fullscreen"></i></button>
+    </div>
+  </div>
+  <div id="stage"><div id="frame"></div><div id="load" hidden></div></div>
+</div>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status"></div>
+<script src="icons.js"></script>
+<script src="demo.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
