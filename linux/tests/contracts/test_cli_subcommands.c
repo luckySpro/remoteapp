@@ -734,7 +734,7 @@ static void test_update_check(const char *bin, const char *path_nosd) {
 
     g_clean.stub.srv_fd = srv;
     atomic_store(&g_clean.stub.stop, false);
-    g_clean.stub.body = "{\"version\":\"1.0.0\"}";
+    g_clean.stub.body = "{\"version\":\"0.0.1\"}";
     CHECK(pthread_create(&g_clean.stub_th, NULL, http_stub_thread, &g_clean.stub) == 0);
     g_clean.stub_started = true;
 

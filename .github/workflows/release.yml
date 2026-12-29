@@ -15,7 +15,7 @@ env:
   VERSION: ${{ inputs.version }}
 
 concurrency:
-  group: release
+  group: release-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -140,8 +140,9 @@ jobs:
           path: out
           if-no-files-found: error
 
+  # Mac machines can take long to become free, so the Mac package is added when it is ready.
   publish:
-    needs: [macos, windows, linux]
+    needs: [windows, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -152,22 +153,24 @@ jobs:
           pattern: release-*
           path: files
           merge-multiple: true
-      - name: Publish the pre-release
+      - name: Publish the finished packages
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          cd files
-          test "$(ls remoteapp-* | wc -l)" = 5
-          sha256sum remoteapp-* > SHA256SUMS
-          {
-            cat "../docs/releases/v$VERSION.md"
-            printf '\n## 文件大小\n\n| 文件 | 下载 | 安装后 |\n| --- | --- | --- |\n'
-            for file in remoteapp-*; do
-              for sizes in *.installed; do
-                [[ "$file" == *"${sizes%.installed}"* ]] || continue
-                awk -v f="$file" -v d="$(stat -c %s "$file")" -v i="$(tr -dc 0-9 < "$sizes")" 'BEGIN { printf "| %s | %.2f MB | %.2f MB |\n", f, d / 1e6, i / 1e6 }'
-              done
-            done
-          } > notes.md
-          cat notes.md
-          gh release create "v$VERSION" remoteapp-* SHA256SUMS --prerelease --target "$GITHUB_SHA" --title "remoteapp $VERSION（测试版）" --notes-file notes.md
+        run: ./scripts/publish-release.sh "$VERSION" files
+
+  publish-macos:
+    needs: [macos, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: files
+          merge-multiple: true
+      - name: Publish the finished packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/publish-release.sh "$VERSION" files
