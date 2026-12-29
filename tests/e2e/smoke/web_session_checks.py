@@ -483,6 +483,11 @@ def run_unavailable_storage_check(
                 if pin_seq != ["false", "true", "false"]:
                     raise RuntimeError(f"{mode_name}: pin toggle failed: {pin_seq!r}")
 
+                # The offer can be sent before the list of displays is drawn.
+                deadline = time.monotonic() + 5.0
+                while time.monotonic() < deadline and not cdp.evaluate(
+                    "Boolean(document.querySelector('.disp-item[data-display-id=\"disp-2\"]'))", session):
+                    time.sleep(0.05)
                 offers_before_switch = len(offer_requests)
                 cdp.evaluate(
                     """(() => {

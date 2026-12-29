@@ -336,7 +336,8 @@ actor HostHTTPServer {
             && headers["x-forwarded-for"] != nil
             && boundPort.map { tailscaleProxyVerifier(request.clientIP, request.clientPort, $0) } == true
         // The local window loads its files before it can send the key. They hold nothing private.
-        if !local, host == localAuthority, headers["x-forwarded-for"] == nil, !request.path.hasPrefix("/api/") {
+        if !local, host == localAuthority, headers["x-forwarded-for"] == nil, ["GET", "HEAD"].contains(request.method),
+           let resource = Self.staticResource(for: request.path), resource.file != "index.html" {
             return await response(to: request, local: false, direct: false, origin: origin, clientIP: nil, hostHeader: host, inlineStatus: false)
         }
         guard local || isVerifiedRemote else {
