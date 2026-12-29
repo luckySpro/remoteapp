@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <termios.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -61,12 +62,31 @@ static void print_direct_summary(bool enabled, uint16_t port, const char *token,
 }
 
 static void print_direct_usage(FILE *stream) {
-    fprintf(stream, "Usage: remoteapp direct on [--port N] | off | rotate-token | port <N> | status | token\n");
+    fprintf(stream, "Usage: remoteapp direct on [--port N] | off | password | tailscale open|password | rotate-token | port <N> | status | token\n");
+}
+
+/** Read a password without showing it; piped input works too. */
+static bool read_password(char *out, size_t cap) {
+    struct termios old;
+    bool tty = isatty(STDIN_FILENO) && tcgetattr(STDIN_FILENO, &old) == 0;
+    if (tty) {
+        struct termios quiet = old;
+        quiet.c_lflag &= ~(tcflag_t)ECHO;
+        fprintf(stderr, "New password (at least 8 characters): ");
+        tcsetattr(STDIN_FILENO, TCSAFLUSH, &quiet);
+    }
+    bool ok = fgets(out, (int)cap, stdin) != NULL;
+    if (tty) {
+        tcsetattr(STDIN_FILENO, TCSAFLUSH, &old);
+        fputc('\n', stderr);
+    }
+    if (ok) out[strcspn(out, "\r\n")] = '\0';
+    return ok;
 }
 
 int tr_cli_cmd_direct(int argc, char **argv) {
     if (argc < 1) {
-        return tr_cli_fail("Usage: remoteapp direct on [--port N] | off | rotate-token | port <N> | status | token");
+        return tr_cli_fail("Usage: remoteapp direct on [--port N] | off | password | tailscale open|password | rotate-token | port <N> | status | token");
     }
 
     const char *action = argv[0];
@@ -103,6 +123,10 @@ int tr_cli_cmd_direct(int argc, char **argv) {
     bool has_port = false;
     int set_port = 0;
     bool rotate_token = false;
+    char password[TR_PASSWORD_MAX + 3] = {0};
+    char record[TR_PASSWORD_RECORD_CAP] = {0};
+    bool set_open = false;
+    bool tailnet_open = true;
 
     if (strcmp(action, "on") == 0 || strcmp(action, "enable") == 0) {
         has_enabled = true;
@@ -126,6 +150,20 @@ int tr_cli_cmd_direct(int argc, char **argv) {
     } else if (strcmp(action, "rotate-token") == 0 || strcmp(action, "rotate") == 0) {
         if (argc > 1) return tr_cli_fail("Unexpected argument for `remoteapp direct rotate-token`.");
         rotate_token = true;
+    } else if (strcmp(action, "password") == 0) {
+        if (argc > 1) return tr_cli_fail("Run `remoteapp direct password` and type the password when asked.");
+        if (!read_password(password, sizeof(password)) ||
+            !tr_password_record(password, record, sizeof(record))) {
+            return tr_cli_fail("The password must be 8 to 128 characters.");
+        }
+        has_enabled = true;
+        set_enabled = true;
+    } else if (strcmp(action, "tailscale") == 0) {
+        if (argc != 2 || (strcmp(argv[1], "open") != 0 && strcmp(argv[1], "password") != 0)) {
+            return tr_cli_fail("Usage: remoteapp direct tailscale open|password");
+        }
+        set_open = true;
+        tailnet_open = strcmp(argv[1], "open") == 0;
     } else if (strcmp(action, "port") == 0) {
         if (argc != 2 || !tr_cli_parse_int_strict(argv[1], &set_port)) {
             return tr_cli_fail("Usage: remoteapp direct port <N>");
@@ -147,6 +185,8 @@ int tr_cli_cmd_direct(int argc, char **argv) {
     if (has_enabled) tr_jb_kv_bool(&jb, "enabled", set_enabled);
     if (has_port) tr_jb_kv_int(&jb, "port", set_port);
     if (rotate_token) tr_jb_kv_bool(&jb, "rotateToken", true);
+    if (record[0]) tr_jb_kv_str(&jb, "password", password);
+    if (set_open) tr_jb_kv_bool(&jb, "tailnetOpen", tailnet_open);
     tr_jb_obj_end(&jb);
     size_t jlen = 0;
     char *payload = tr_jb_take(&jb, &jlen);
@@ -169,7 +209,20 @@ int tr_cli_cmd_direct(int argc, char **argv) {
         if (cfg.port == 0) cfg.port = TR_DIRECT_DEFAULT_PORT;
         if (has_enabled) cfg.enabled = set_enabled;
         if (has_port) cfg.port = (uint16_t)set_port;
-        if (rotate_token || (cfg.enabled && !cfg.token[0])) {
+        if (record[0]) {
+            snprintf(cfg.password, sizeof(cfg.password), "%s", record);
+            cfg.chosen = true;
+        }
+        if (set_open) {
+            if (!tailnet_open && !cfg.password[0]) return tr_cli_fail("Set a password first.");
+            cfg.tailnet_open = tailnet_open;
+            cfg.chosen = true;
+        }
+        if (cfg.password[0] && (record[0] || rotate_token)) {
+            if (!tr_session_secret(cfg.token, sizeof(cfg.token))) {
+                return tr_cli_fail("Failed to generate Direct Network token.");
+            }
+        } else if (rotate_token || (cfg.enabled && !cfg.token[0])) {
             char prev_tok[65];
             snprintf(prev_tok, sizeof(prev_tok), "%s", cfg.token);
             bool generated = false;

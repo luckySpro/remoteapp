@@ -436,9 +436,12 @@ tr_host_t *tr_host_create(const tr_host_config_t *cfg) {
     host->device_type = detect_device_type();
 
     host->direct_port = TR_DIRECT_DEFAULT_PORT;
+    tr_direct_settings_t ds;
+    tr_settings_load_direct(&ds);
+    host->tailnet_open = ds.tailnet_open;
+    host->access_chosen = ds.chosen;
+    snprintf(host->password, sizeof(host->password), "%s", ds.password);
     if (!cfg->direct_mode) {
-        tr_direct_settings_t ds;
-        tr_settings_load_direct(&ds);
         host->direct_want_enabled = tr_settings_resolve_direct_enabled(&ds, tr_tailscale_is_installed());
         if (tr_settings_is_valid_direct_port((int)ds.port, cfg->port)) {
             host->direct_port = ds.port;
@@ -455,8 +458,7 @@ tr_host_t *tr_host_create(const tr_host_config_t *cfg) {
             return NULL;
         }
         if (!cfg->direct_mode && host->direct_want_enabled) {
-            tr_direct_settings_t save_ds;
-            memset(&save_ds, 0, sizeof(save_ds));
+            tr_direct_settings_t save_ds = ds;
             save_ds.enabled = true;
             save_ds.port = host->direct_port;
             snprintf(save_ds.token, sizeof(save_ds.token), "%s", host->direct_token);

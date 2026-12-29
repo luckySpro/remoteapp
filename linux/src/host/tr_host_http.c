@@ -180,6 +180,13 @@ static void handle_direct_control(tr_host_t *host, tailhttp_conn_t *conn, const 
     bool want_rotate = tr_jv_bool(tr_jv_get(body, "rotate"), false) ||
                        tr_jv_bool(tr_jv_get(body, "rotateToken"), false);
     bool has_enabled = (en_val != NULL);
+    const char *password = tr_jv_str(tr_jv_get(body, "password"), NULL);
+    char record[TR_PASSWORD_RECORD_CAP] = {0};
+    bool set_password = password != NULL;
+    bool password_ok = !set_password || tr_password_record(password, record, sizeof(record));
+    const tr_jv_t *open_val = tr_jv_get(body, "tailnetOpen");
+    bool set_open = open_val && open_val->type == TR_JV_BOOL;
+    bool want_open = tr_jv_bool(open_val, true);
     bool want_enabled = has_enabled ? tr_jv_bool(en_val, false) : false;
     bool has_port = (port_val != NULL);
     uint16_t main_port = host->http ? tailhttp_port(host->http) : host->cfg.port;
@@ -194,9 +201,18 @@ static void handle_direct_control(tr_host_t *host, tailhttp_conn_t *conn, const 
         return;
     }
 
+    if (!password_ok) {
+        tailhttp_send_error(conn, 400, "The password must be 8 to 128 characters.", NULL, false);
+        return;
+    }
+
     pthread_mutex_lock(&host->direct_ctrl_mu);
 
     pthread_mutex_lock(&host->mu);
+    bool was_open = host->tailnet_open;
+    bool chosen = host->access_chosen || set_password || set_open;
+    if (!set_password) snprintf(record, sizeof(record), "%s", host->password);
+    bool tailnet_open = set_open ? want_open : was_open;
     bool direct_mode = host->cfg.direct_mode;
     bool was_enabled = (host->direct_http != NULL);
     uint16_t prev_port = host->direct_port ? host->direct_port : TR_DIRECT_DEFAULT_PORT;
@@ -204,8 +220,16 @@ static void handle_direct_control(tr_host_t *host, tailhttp_conn_t *conn, const 
     snprintf(cand_tok, sizeof(cand_tok), "%s", host->direct_token);
     pthread_mutex_unlock(&host->mu);
 
+    if (!tailnet_open && !record[0]) {
+        pthread_mutex_unlock(&host->direct_ctrl_mu);
+        tailhttp_send_error(conn, 400, "Set a password first.", NULL, false);
+        return;
+    }
+    want_rotate = want_rotate || set_password;
     if (want_rotate) {
-        if (tr_host_generate_direct_token(cand_tok, sizeof(cand_tok)) != 0) {
+        /* With a password there is nothing to type off the screen, so the secret can be long. */
+        if (record[0] ? !tr_session_secret(cand_tok, sizeof(cand_tok))
+                      : tr_host_generate_direct_token(cand_tok, sizeof(cand_tok)) != 0) {
             pthread_mutex_unlock(&host->direct_ctrl_mu);
             tailhttp_send_error(conn, 500, "Failed to generate Direct Network token.", NULL, false);
             return;
@@ -240,6 +264,9 @@ static void handle_direct_control(tr_host_t *host, tailhttp_conn_t *conn, const 
         ds.enabled = next_enabled;
         ds.port = target_port;
         snprintf(ds.token, sizeof(ds.token), "%s", cand_tok);
+        ds.tailnet_open = tailnet_open;
+        ds.chosen = chosen;
+        snprintf(ds.password, sizeof(ds.password), "%s", record);
         if (!tr_settings_save_direct(&ds)) {
             if (new_srv) {
                 tailhttp_stop(new_srv);
@@ -258,6 +285,11 @@ static void handle_direct_control(tr_host_t *host, tailhttp_conn_t *conn, const 
 
     pthread_mutex_lock(&host->mu);
     snprintf(host->direct_token, sizeof(host->direct_token), "%s", cand_tok);
+    snprintf(host->password, sizeof(host->password), "%s", record);
+    host->tailnet_open = tailnet_open;
+    host->access_chosen = chosen;
+    /* Whoever got in under the old rules signs in again. */
+    bool sign_out_tailnet = !tailnet_open && (was_open || want_rotate);
     if (!direct_mode) {
         if (new_srv) {
             to_stop = host->direct_http;
@@ -270,12 +302,12 @@ static void handle_direct_control(tr_host_t *host, tailhttp_conn_t *conn, const 
         host->direct_want_enabled = next_enabled;
         host->direct_error[0] = '\0';
     }
-    if (want_rotate || port_changed || (has_enabled && !want_enabled)) {
+    if (want_rotate || port_changed || sign_out_tailnet || (has_enabled && !want_enabled)) {
         auth_clear_all_failures_locked(host);
         host->direct_auth_gen++;
         for (int i = 0; i < TR_MAX_SESSIONS; ++i) {
             tr_session_t *s = host->sessions[i];
-            if (s && s->direct) {
+            if (s && (s->direct || sign_out_tailnet)) {
                 tr_host_detach_session_locked(host, s);
                 to_close[close_count++] = s;
             }
@@ -313,11 +345,31 @@ static void handle_direct_control(tr_host_t *host, tailhttp_conn_t *conn, const 
     tr_jb_kv_bool(&jb, "enabled", enabled);
     tr_jb_kv_uint(&jb, "port", port);
     tr_jb_kv_str(&jb, "token", cand_tok);
+    tr_jb_kv_bool(&jb, "tailnetOpen", tailnet_open);
+    tr_jb_kv_bool(&jb, "passwordSet", record[0] != '\0');
+    tr_jb_kv_bool(&jb, "chosen", chosen);
     tr_jb_obj_end(&jb);
     size_t jlen = 0;
     char *json = tr_jb_take(&jb, &jlen);
     tailhttp_send_json(conn, 200, json, jlen, NULL);
     free(json);
+}
+
+/** What the user types: the password, or the code shown by `remoteapp direct token`. */
+static bool access_matches(tr_host_t *host, const char *candidate, const char *token) {
+    if (tr_host_direct_token_matches(candidate, token)) return true;
+    char record[TR_PASSWORD_RECORD_CAP];
+    pthread_mutex_lock(&host->mu);
+    snprintf(record, sizeof(record), "%s", host->password);
+    pthread_mutex_unlock(&host->mu);
+    return tr_password_matches(candidate, record);
+}
+
+/** Tailscale computers find and wake each other through these; they show no screen and accept no input. */
+static bool is_device_exchange(const tailhttp_req_t *req) {
+    return (strcmp(req->method, "GET") == 0 && strcmp(req->path, "/api/device") == 0) ||
+           (strcmp(req->method, "POST") == 0 && strcmp(req->path, "/api/wake") == 0) ||
+           strcmp(req->path, "/api/control-state") == 0;
 }
 
 static void host_handle_request(tr_host_t *host, tailhttp_conn_t *conn,
@@ -337,6 +389,8 @@ static void host_handle_request(tr_host_t *host, tailhttp_conn_t *conn,
     bool local = tr_host_is_local_request(host, req, is_direct_req);
     char expected_origin[320];
     expected_origin[0] = '\0';
+    char caller_ip[64] = {0};
+    if (is_direct_req) snprintf(caller_ip, sizeof(caller_ip), "%s", req->peer_ip);
 
     if (is_direct_req) {
         snprintf(expected_origin, sizeof(expected_origin), "http://%s", host_hdr);
@@ -345,7 +399,6 @@ static void host_handle_request(tr_host_t *host, tailhttp_conn_t *conn,
         snprintf(expected_origin, sizeof(expected_origin), "http://127.0.0.1:%u",
                  (unsigned)bound_port);
     } else {
-        char caller_ip[64] = {0};
         uint16_t bound_port = host->http ? tailhttp_port(host->http) : host->cfg.port;
         if (!is_loopback_ip(req->peer_ip) ||
             !tr_tailscale_is_trusted_loopback_proxy(req->peer_ip, req->peer_port, bound_port) ||
@@ -379,16 +432,20 @@ static void host_handle_request(tr_host_t *host, tailhttp_conn_t *conn,
         }
     }
 
-    /* Direct Network authentication */
+    /* Password check: always for Direct Network, and for Tailscale once password-free access is off */
+    pthread_mutex_lock(&host->mu);
+    bool needs_auth = is_direct_req || (!local && !host->tailnet_open);
+    pthread_mutex_unlock(&host->mu);
+    const char *cookie_secure = is_direct_req ? "" : "; Secure";
     uint64_t direct_auth_gen = 0;
     bool direct_cookie_auth = false;
     bool clear_stale_cookie = false;
-    if (is_direct_req) {
+    if (needs_auth) {
         if (strcmp(req->method, "GET") == 0 &&
             (strncmp(req->path, "/T/", 3) == 0 || strncmp(req->path, "/t/", 3) == 0)) {
             const char *ptok = req->path + 3;
             if (ptok[0] && strchr(ptok, '/') == NULL) {
-                int retry_after = auth_rate_limit_retry_after(host, req->peer_ip);
+                int retry_after = auth_rate_limit_retry_after(host, caller_ip);
                 if (retry_after > 0) {
                     auth_send_rate_limited(conn, retry_after, false);
                     return;
@@ -397,20 +454,20 @@ static void host_handle_request(tr_host_t *host, tailhttp_conn_t *conn,
                 pthread_mutex_lock(&host->mu);
                 snprintf(cur_tok, sizeof(cur_tok), "%s", host->direct_token);
                 pthread_mutex_unlock(&host->mu);
-                if (tr_host_direct_token_matches(ptok, cur_tok)) {
-                    auth_clear_failures(host, req->peer_ip);
+                if (access_matches(host, ptok, cur_tok)) {
+                    auth_clear_failures(host, caller_ip);
                     char hdr[320];
                     snprintf(hdr, sizeof(hdr),
                              "Location: /\r\n"
                              "Cache-Control: no-store\r\n"
                              "Referrer-Policy: no-referrer\r\n"
                              "X-Frame-Options: DENY\r\n"
-                             "Set-Cookie: ra_auth=%s; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000\r\n",
-                             cur_tok);
+                             "Set-Cookie: ra_auth=%s; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000%s\r\n",
+                             cur_tok, cookie_secure);
                     tailhttp_send_bytes(conn, 302, "text/plain", "", 0, hdr);
                     return;
                 }
-                auth_record_failure(host, req->peer_ip);
+                auth_record_failure(host, caller_ip);
                 tailhttp_send_bytes(conn, 302, "text/plain", "", 0,
                                     "Location: /\r\nCache-Control: no-store\r\nX-Frame-Options: DENY\r\n");
                 return;
@@ -420,7 +477,7 @@ static void host_handle_request(tr_host_t *host, tailhttp_conn_t *conn,
         char qtok[128] = {0};
         if (strcmp(req->method, "GET") == 0 && strncmp(req->path, "/api/", 5) != 0 &&
             tailhttp_query_param(req, "token", qtok, sizeof(qtok)) && qtok[0]) {
-            int retry_after = auth_rate_limit_retry_after(host, req->peer_ip);
+            int retry_after = auth_rate_limit_retry_after(host, caller_ip);
             if (retry_after > 0) {
                 auth_send_rate_limited(conn, retry_after, false);
                 return;
@@ -429,22 +486,22 @@ static void host_handle_request(tr_host_t *host, tailhttp_conn_t *conn,
             pthread_mutex_lock(&host->mu);
             snprintf(cur_tok, sizeof(cur_tok), "%s", host->direct_token);
             pthread_mutex_unlock(&host->mu);
-            if (tr_host_direct_token_matches(qtok, cur_tok)) {
-                auth_clear_failures(host, req->peer_ip);
+            if (access_matches(host, qtok, cur_tok)) {
+                auth_clear_failures(host, caller_ip);
                 char cookie_hdr[256];
                 snprintf(cookie_hdr, sizeof(cookie_hdr),
                          "Cache-Control: no-store\r\n"
                          "Referrer-Policy: no-referrer\r\n"
-                         "Set-Cookie: ra_auth=%s; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000\r\n",
-                         cur_tok);
+                         "Set-Cookie: ra_auth=%s; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000%s\r\n",
+                         cur_tok, cookie_secure);
                 tr_host_handle_index_html(host, conn, req, is_direct_req, true, cookie_hdr);
                 return;
             }
-            auth_record_failure(host, req->peer_ip);
+            auth_record_failure(host, caller_ip);
         }
 
         if (strcmp(req->method, "POST") == 0 && strcmp(req->path, "/api/auth") == 0) {
-            int retry_after = auth_rate_limit_retry_after(host, req->peer_ip);
+            int retry_after = auth_rate_limit_retry_after(host, caller_ip);
             if (retry_after > 0) {
                 auth_send_rate_limited(conn, retry_after, false);
                 return;
@@ -455,25 +512,25 @@ static void host_handle_request(tr_host_t *host, tailhttp_conn_t *conn,
             pthread_mutex_lock(&host->mu);
             snprintf(cur_tok, sizeof(cur_tok), "%s", host->direct_token);
             pthread_mutex_unlock(&host->mu);
-            bool valid = tr_host_direct_token_matches(tok, cur_tok);
+            bool valid = access_matches(host, tok, cur_tok);
             tr_json_free(body);
             if (!valid) {
-                auth_record_failure(host, req->peer_ip);
-                tailhttp_send_error(conn, 401, "Invalid access token.", NULL, true);
+                auth_record_failure(host, caller_ip);
+                tailhttp_send_error(conn, 401, "Incorrect password.", NULL, true);
                 return;
             }
-            auth_clear_failures(host, req->peer_ip);
+            auth_clear_failures(host, caller_ip);
             char cookie_hdr[256];
             snprintf(cookie_hdr, sizeof(cookie_hdr),
-                     "Set-Cookie: ra_auth=%s; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000\r\n",
-                     cur_tok);
+                     "Set-Cookie: ra_auth=%s; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000%s\r\n",
+                     cur_tok, cookie_secure);
             tailhttp_send_json(conn, 200, "{}", 2, cookie_hdr);
             return;
         }
 
         char cookie_val[128] = {0};
         if (tailhttp_cookie(req, "ra_auth", cookie_val, sizeof(cookie_val))) {
-            int retry_after = auth_rate_limit_retry_after(host, req->peer_ip);
+            int retry_after = auth_rate_limit_retry_after(host, caller_ip);
             if (retry_after > 0) {
                 auth_send_rate_limited(conn, retry_after, false);
                 return;
@@ -488,8 +545,8 @@ static void host_handle_request(tr_host_t *host, tailhttp_conn_t *conn,
                 direct_cookie_auth = true;
                 direct_auth_gen = gen;
             } else {
-                auth_record_failure(host, req->peer_ip);
-                retry_after = auth_rate_limit_retry_after(host, req->peer_ip);
+                auth_record_failure(host, caller_ip);
+                retry_after = auth_rate_limit_retry_after(host, caller_ip);
                 if (retry_after > 0) {
                     auth_send_rate_limited(conn, retry_after, true);
                     return;
@@ -498,7 +555,8 @@ static void host_handle_request(tr_host_t *host, tailhttp_conn_t *conn,
             }
         }
 
-        if (strncmp(req->path, "/api/", 5) == 0 && !direct_cookie_auth) {
+        if (strncmp(req->path, "/api/", 5) == 0 && !direct_cookie_auth &&
+            (is_direct_req || !is_device_exchange(req))) {
             if (clear_stale_cookie) {
                 static const char unauth[] = "{\"error\":\"Authentication required.\",\"authRequired\":true}";
                 tailhttp_send_json(conn, 401, unauth, sizeof(unauth) - 1, TR_CLEAR_AUTH_COOKIE_HDR);
@@ -610,7 +668,7 @@ static void host_handle_request(tr_host_t *host, tailhttp_conn_t *conn,
     /* SPA entry points & static web/ assets */
     if (strcmp(req->path, "/") == 0 || strcmp(req->path, "/index.html") == 0 ||
         strncmp(req->path, "/display/", 9) == 0) {
-        bool allow_inline = !is_direct_req || direct_cookie_auth;
+        bool allow_inline = !needs_auth || direct_cookie_auth;
         const char *extra = clear_stale_cookie
             ? "Cache-Control: no-store\r\n" TR_CLEAR_AUTH_COOKIE_HDR
             : NULL;

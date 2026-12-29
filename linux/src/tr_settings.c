@@ -261,6 +261,7 @@ static void parse_direct_from_doc(const tr_jv_t *root, tr_direct_settings_t *out
     out->enabled = false;
     out->has_enabled = false;
     out->port = TR_DIRECT_DEFAULT_PORT;
+    out->tailnet_open = true;
     if (!root) return;
 
     const tr_jv_t *dn = tr_jv_get(root, "directNetwork");
@@ -278,6 +279,11 @@ static void parse_direct_from_doc(const tr_jv_t *root, tr_direct_settings_t *out
     if (tok && tok[0]) {
         snprintf(out->token, sizeof(out->token), "%s", tok);
     }
+    const tr_jv_t *open_val = tr_jv_get(dn, "tailnetOpen");
+    out->chosen = open_val && open_val->type == TR_JV_BOOL;
+    snprintf(out->password, sizeof(out->password), "%s", tr_jv_str(tr_jv_get(dn, "password"), ""));
+    /* Without a password nothing else could let a Tailscale device in. */
+    out->tailnet_open = !out->password[0] || tr_jv_bool(open_val, true);
 }
 
 static bool parse_share_tab_from_doc(const tr_jv_t *root) {
@@ -407,6 +413,8 @@ bool tr_settings_save_direct(const tr_direct_settings_t *cfg) {
     tr_jb_kv_bool(&jb, "enabled", cfg->enabled);
     tr_jb_kv_uint(&jb, "port", cfg->port ? cfg->port : TR_DIRECT_DEFAULT_PORT);
     tr_jb_kv_str(&jb, "token", cfg->token);
+    if (cfg->chosen) tr_jb_kv_bool(&jb, "tailnetOpen", cfg->tailnet_open);
+    if (cfg->password[0]) tr_jb_kv_str(&jb, "password", cfg->password);
     tr_jb_obj_end(&jb);
     tr_jb_kv_str(&jb, "shareTab", share_tab_direct ? "direct" : "tailscale");
     tr_jb_obj_end(&jb);

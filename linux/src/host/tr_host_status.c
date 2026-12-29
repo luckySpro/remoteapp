@@ -157,6 +157,9 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
         tr_jb_kv_bool(&jb, "enabled", dn_enabled);
         tr_jb_kv_uint(&jb, "port", dn_port);
         tr_jb_kv_str(&jb, "token", host->direct_token);
+        tr_jb_kv_bool(&jb, "tailnetOpen", host->tailnet_open);
+        tr_jb_kv_bool(&jb, "passwordSet", host->password[0] != '\0');
+        tr_jb_kv_bool(&jb, "chosen", host->access_chosen);
         if (host->direct_error[0]) tr_jb_kv_str(&jb, "error", host->direct_error);
         tr_jb_obj_end(&jb);
     } else if (local && host->cfg.direct_mode) {
@@ -164,6 +167,9 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
         tr_jb_kv_bool(&jb, "enabled", true);
         tr_jb_kv_uint(&jb, "port", host->http ? tailhttp_port(host->http) : host->cfg.port);
         tr_jb_kv_str(&jb, "token", host->direct_token);
+        tr_jb_kv_bool(&jb, "tailnetOpen", host->tailnet_open);
+        tr_jb_kv_bool(&jb, "passwordSet", host->password[0] != '\0');
+        tr_jb_kv_bool(&jb, "chosen", host->access_chosen);
         tr_jb_obj_end(&jb);
     }
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "tr_settings.h"
 #include "tr_host.h"
 #include "tr_capture_fit.h"
 #include "tr_vdisp_state.h"
@@ -131,6 +132,9 @@ struct tr_host {
     char hostname[128];
     const char *device_type;
     char direct_token[65];
+    char password[TR_PASSWORD_RECORD_CAP];
+    bool tailnet_open;
+    bool access_chosen;
     char local_key[65];
     bool local_key_written;
     char url[320];

@@ -128,6 +128,7 @@ set(TR_LINUX_SOURCES
   src/util/tr_diag.c
   src/util/tr_hypr.c
   src/tr_settings.c
+  src/tr_password.c
   src/tr_tailscale.c
   src/transfer/tr_transfer.c
   src/transfer/tr_transfer_clipboard.c
@@ -649,6 +650,7 @@ if(BUILD_TESTING)
     src/util/tr_curl.c
     src/tr_tailscale.c
     src/tr_settings.c
+    src/tr_password.c
     src/tr_json.c
     src/tr_proc.c
     src/util/tr_proc_spawn.c
@@ -667,7 +669,7 @@ if(BUILD_TESTING)
     -Wall -Wextra -Werror
     $<$<C_COMPILER_ID:GNU>:-Wno-format-truncation>
   )
-  target_link_libraries(test_peers_auth PRIVATE tailhttp dl pthread)
+  target_link_libraries(test_peers_auth PRIVATE tailhttp dl pthread OpenSSL::Crypto)
   add_test(NAME test_peers_auth COMMAND test_peers_auth)
 
   add_executable(test_mdns

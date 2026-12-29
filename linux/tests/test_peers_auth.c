@@ -223,6 +223,67 @@ void tr_host_handle_apps(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_
     (void)req;
 }
 
+static http_reply_t ask(uint16_t port, const char *method, const char *path, bool local, const char *ip,
+                        const char *cookie, const char *body) {
+    char req[1024];
+    char host[64];
+    if (local) snprintf(host, sizeof(host), "127.0.0.1:%u", port);
+    else snprintf(host, sizeof(host), "linux.ts.net:7543");
+    int n = snprintf(req, sizeof(req), "%s %s HTTP/1.1\r\nHost: %s\r\nOrigin: %s://%s\r\n", method, path, host,
+                     local ? "http" : "https", host);
+    if (local) n += snprintf(req + n, sizeof(req) - (size_t)n, TR_LOCAL_KEY_HEADER ": "
+                             "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\r\n");
+    if (ip) n += snprintf(req + n, sizeof(req) - (size_t)n, "X-Forwarded-For: %s\r\n", ip);
+    if (cookie) n += snprintf(req + n, sizeof(req) - (size_t)n, "Cookie: ra_auth=%s\r\n", cookie);
+    snprintf(req + n, sizeof(req) - (size_t)n, "Content-Length: %zu\r\nConnection: close\r\n\r\n%s",
+             strlen(body), body);
+    return send_http(port, req);
+}
+
+static void test_password_access(tr_host_t *host, uint16_t port) {
+    const char *phone = "100.64.0.9";
+    /* Password-free is the default for Tailscale; it cannot be turned off before a password exists. */
+    assert(ask(port, "GET", "/api/clipboard", false, phone, NULL, "").status == 404);
+    assert(ask(port, "POST", "/api/direct", true, NULL, NULL, "{\"tailnetOpen\":false}").status == 400);
+    assert(ask(port, "POST", "/api/direct", true, NULL, NULL, "{\"password\":\"short\"}").status == 400);
+    assert(ask(port, "POST", "/api/direct", false, phone, NULL, "{\"tailnetOpen\":true}").status == 403);
+
+    http_reply_t set = ask(port, "POST", "/api/direct", true, NULL, NULL,
+                           "{\"password\":\"correct horse\",\"tailnetOpen\":false}");
+    assert(set.status == 200 && strstr(set.body, "\"passwordSet\":true") && strstr(set.body, "\"chosen\":true"));
+    assert(strlen(host->direct_token) == 32 && !strstr(host->password, "correct"));
+
+    assert(ask(port, "GET", "/api/clipboard", false, phone, NULL, "").status == 401);
+    assert(ask(port, "POST", "/api/offer", false, phone, NULL, "{}").status == 401);
+    /* Computers can still find and wake each other. */
+    assert(ask(port, "GET", "/api/device", false, phone, NULL, "").status != 401);
+    assert(ask(port, "POST", "/api/auth", false, phone, NULL, "{\"token\":\"wrong horse\"}").status == 401);
+    assert(ask(port, "POST", "/api/auth", false, phone, NULL, "{\"token\":\"correct horse\"}").status == 200);
+    assert(ask(port, "GET", "/api/clipboard", false, phone, host->direct_token, "").status == 404);
+    /* The local window never needs it. */
+    assert(ask(port, "GET", "/api/clipboard", true, NULL, NULL, "").status == 404);
+
+    /* Guessing is stopped per device. */
+    for (int i = 0; i < 5; ++i)
+        assert(ask(port, "POST", "/api/auth", false, "100.64.0.10", NULL, "{\"token\":\"wrong horse\"}").status == 401);
+    assert(ask(port, "POST", "/api/auth", false, "100.64.0.10", NULL, "{\"token\":\"correct horse\"}").status == 429);
+
+    /* A new password signs the old browser out, and the choice survives a restart. */
+    char old[65];
+    snprintf(old, sizeof(old), "%s", host->direct_token);
+    assert(ask(port, "POST", "/api/direct", true, NULL, NULL, "{\"password\":\"battery staple\"}").status == 200);
+    assert(ask(port, "GET", "/api/clipboard", false, phone, old, "").status == 401);
+    tr_direct_settings_t saved;
+    tr_settings_load_direct(&saved);
+    assert(saved.chosen && !saved.tailnet_open && tr_password_matches("battery staple", saved.password));
+    assert(!tr_password_matches("correct horse", saved.password));
+
+    assert(ask(port, "POST", "/api/direct", true, NULL, NULL, "{\"tailnetOpen\":true}").status == 200);
+    assert(ask(port, "GET", "/api/clipboard", false, phone, NULL, "").status == 404);
+    snprintf(host->direct_token, sizeof(host->direct_token), "A3K9M7");
+    host->password[0] = '\0';
+}
+
 int main(void) {
     alarm(20);
     char tmpl[] = "/tmp/tr-peers-auth-XXXXXX";
@@ -271,6 +332,7 @@ int main(void) {
              "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
     snprintf(host->direct_token, sizeof(host->direct_token), "A3K9M7");
     host->ts.running = true;
+    host->tailnet_open = true;
     snprintf(host->ts.url, sizeof(host->ts.url), "https://linux.ts.net:7543");
     host->ts.peers = calloc(601, sizeof(*host->ts.peers));
     assert(host->ts.peers != NULL);
@@ -321,6 +383,8 @@ int main(void) {
     assert(host->direct_http != NULL);
     uint16_t direct_port = tailhttp_port(host->direct_http);
     assert(direct_port > 0);
+
+    test_password_access(host, main_port);
 
     char req[1024];
 
