@@ -167,6 +167,4 @@ final class TSAccessTUNTests: XCTestCase {
         XCTAssertEqual(access.url.absoluteString, "https://mac.tailnet.ts.net:\(TSAccess.remotePort)")
     }
 
-    @MainActor
-
 }

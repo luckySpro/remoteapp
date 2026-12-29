@@ -273,12 +273,6 @@ final class TSAccessTests: XCTestCase {
     }
 
     @MainActor
-
-    @MainActor
-
-    @MainActor
-
-    @MainActor
     func testTailnetRecoveryRetriesFastThenSlowAndStopsWhenConnected() async {
         var sleeps: [Duration] = []
         var attempts = 0
