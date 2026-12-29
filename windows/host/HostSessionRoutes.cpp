@@ -1,5 +1,6 @@
 #include "transfer/DropTargetProbe.h"
 #include "HostInternal.h"
+#include "apps/AppWindows.h"
 #include "I18n.h"
 #include "Service.h"
 #include "WinFs.h"
@@ -262,6 +263,7 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
             }
         }
         const bool hdr = offer.boolean("hdr", false);
+        if (offer.boolean("paused", false)) session->setPaused(true);
         std::string sdp, ansErr;
         if (!session->answer(offer.str("sdp"), hostIPs, offer.boolean("audio",false), sdp, ansErr,
                              codec, preferred, isDirect, hevcLevel, maxWidth, maxHeight, hdr)) {
@@ -330,6 +332,7 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
             std::string parseErr;
             if (!parseStreamOptions(bodyDoc.root(), opts, &parseErr)) return replyError(res, parseErr, 400);
             if (!session->updateStream(opts.fps, opts.cap, opts.showCursor, &parseErr, opts.maxSize)) return replyError(res, parseErr, 400);
+            if (const auto paused = bodyDoc.root()["paused"]; paused.isBool()) session->setPaused(paused.boolean());
             auto doc = MutJsonDoc::object();
             if (opts.maxSize) doc.root().set("maxSizeApplied", true);
             return reply(res, doc);
@@ -347,13 +350,32 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
             StreamOptions opts;
             std::string parseErr;
             if (!parseStreamOptions(body, opts, &parseErr)) return replyError(res, parseErr, 400);
+            HWND window = nullptr;
+            RECT area{};
+            HMONITOR monitor = nullptr;
+            const bool wantsWindow = displayID.starts_with("win:");
+            if (wantsWindow) {
+                window = appwin::find(displayID);
+                if (!window || !appwin::raise(window) || !appwin::shownArea(window, area, monitor)) {
+                    auto gone = MutJsonDoc::object();
+                    gone.root().set("error", "Window not found").set("code", "window-closed");
+                    return reply(res, gone, 404);
+                }
+            }
             auto outputs = available();
-            auto d = std::find_if(outputs.begin(), outputs.end(), [&](const auto& disp) { return disp.id == displayID; });
+            auto d = std::find_if(outputs.begin(), outputs.end(), [&](const auto& disp) {
+                return wantsWindow ? disp.monitor == monitor : disp.id == displayID;
+            });
             if (d == outputs.end()) return replyError(res, "Display unavailable", 404);
-            const Display targetDisplay = *d;
-            if (!session->switchDisplay(targetDisplay, opts.fps, opts.cap, opts.showCursor)) {
+            Display targetDisplay = *d;
+            targetDisplay.crop = area;
+            if (!session->switchDisplay(targetDisplay, opts.fps, opts.cap, opts.showCursor, std::nullopt, window)) {
                 return replyError(res, session->expired() ? "Session closed" : "Could not switch display",
                                   session->expired() ? 404 : 500);
+            }
+            if (wantsWindow) {
+                res.set_content(appwin::rectJson(window, targetDisplay.id, area, monitor), "application/json");
+                return;
             }
             return replyEmpty(res);
         }

@@ -19,6 +19,8 @@ struct Display {
     std::string id;
     std::wstring name;
     RECT bounds;
+    // Desktop area to show instead of the whole display; empty means everything.
+    RECT crop{};
     HWND window{};
     bool primary;
     UINT vendor;
@@ -31,6 +33,14 @@ struct Display {
     ComPtr<IDXGIAdapter1> adapter;
     ComPtr<IDXGIOutput1> output;
 };
+
+// The part of the display that is shown, always at least 2x2 pixels inside its bounds.
+inline RECT shownArea(const RECT& bounds, const RECT& crop) {
+    RECT area{};
+    if (IsRectEmpty(&crop) || !IntersectRect(&area, &bounds, &crop) ||
+        area.right - area.left < 2 || area.bottom - area.top < 2) return bounds;
+    return area;
+}
 
 std::vector<Display> displays(std::string* err = nullptr);
 std::string formatHr(HRESULT result, const char* operation);
@@ -62,6 +72,9 @@ public:
     void setSoftwareBridgeRecoveryPolicy(uint64_t probeDelayMs, uint32_t suppressedPid,
                                          uint64_t suppressedUntilMs = 0);
     bool resizeOutput(int width, int height, std::string* err);
+    // Show another part of the display; call redraw() or resizeOutput() afterwards.
+    void setCrop(const RECT& crop) { crop_ = crop; }
+    bool redraw(std::string* err) { return !capturedFrame_ || convert(capturedFrame_.Get(), err); }
     int width() const { return width_; }
     int height() const { return height_; }
     uint64_t captureTimeNs() const { return captureTimeNs_; }
@@ -87,7 +100,10 @@ private:
     bool openDefaultCapture(bool showCursor);
     HRESULT duplicateOutput(const char** opOut = nullptr);
     bool ensureCompositedSurface(UINT width, UINT height);
-    void drawCursorOnDc(HDC hdc, UINT width, UINT height);
+    void drawCursorOnDc(HDC hdc, UINT width, UINT height, POINT origin);
+    POINT origin() const { return {bounds_.left, bounds_.top}; }
+    RECT shown() const { return shownArea(bounds_, crop_); }
+    ID3D11Texture2D* cropFrame(ID3D11Texture2D* texture, std::string* err);
     void resetCachedCaptureState();
     bool tryEnableSecureGdiFallback(bool allowed, const DesktopSyncState& sync,
                                     HRESULT fallbackHr, const char* fallbackOp, std::string* err);
@@ -107,6 +123,7 @@ private:
     uint64_t captureTimeNs_ = 0;
     HMONITOR monitor_{};
     RECT bounds_{};
+    RECT crop_{};
     std::wstring displayName_;
     LUID adapterLuid_{};
     bool monitorCapture_ = false;
@@ -165,6 +182,7 @@ private:
     ComPtr<ID3D11VideoProcessorOutputView> output_;
     ComPtr<ID3D11Texture2D> lastFrame_;
     ComPtr<ID3D11Texture2D> capturedFrame_;
+    ComPtr<ID3D11Texture2D> croppedFrame_;
     ComPtr<ID3D11Texture2D> composited_;
     ComPtr<IDXGISurface1> compositedSurface_;
     ComPtr<ID3D11RenderTargetView> compositedRtv_;

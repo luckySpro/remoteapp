@@ -97,7 +97,7 @@ def main() -> int:
             cdp.call("Runtime.enable", session_id=session_id)
             cdp.call("Network.enable", session_id=session_id)
 
-            cdp.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/"}, session_id=session_id)
+            cdp.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/display/smoke"}, session_id=session_id)
 
             # Wait for app.js to boot, fetch /api/status, and render the no-display state
             deadline = time.monotonic() + 10.0

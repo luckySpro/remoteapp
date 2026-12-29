@@ -351,7 +351,8 @@ function startViewer() {
         throw new Error(t('conn.needScreenPerm'));
       }
       if (!next) {
-        launcher.fail('noScreen');
+        if (routeID === null) launcher.fail('noScreen', host.virtualDisplays !== false);
+        else launcher.openDesktop();
         showNoDisplay(host);
         return;
       }

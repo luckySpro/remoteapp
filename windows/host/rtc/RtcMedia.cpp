@@ -22,8 +22,9 @@ VideoPipeline::VideoPipeline(Display display,
                              std::function<void()> onFatalStop,
                              std::function<void(bool)> onCursorEmbedded,
                              std::function<void(const char*)> onCursorShape,
-                             bool hdr)
-    : targetBitrate_(std::max(300000, initialBitrate)) {
+                             bool hdr,
+                             bool paused)
+    : targetBitrate_(std::max(300000, initialBitrate)), viewCrop_(display.crop), viewPaused_(paused) {
     worker_ = std::jthread([this, display, stats = std::move(stats), codec, h264Profile, fitPolicy, hdr,
                             onPacket = std::move(onPacket),
                             onBoundsChanged = std::move(onBoundsChanged),
@@ -42,8 +43,9 @@ VideoPipeline::VideoPipeline(Display display,
         uint64_t lastVideoPtsUs = 0;
 
         auto targetSizeFor = [&](const Display& d, int fps) -> PixelSize {
-            const int nativeW = std::max(2, static_cast<int>(std::max<LONG>(0, d.bounds.right - d.bounds.left)));
-            const int nativeH = std::max(2, static_cast<int>(std::max<LONG>(0, d.bounds.bottom - d.bounds.top)));
+            const RECT area = shownArea(d.bounds, d.crop);
+            const int nativeW = std::max(2, static_cast<int>(std::max<LONG>(0, area.right - area.left)));
+            const int nativeH = std::max(2, static_cast<int>(std::max<LONG>(0, area.bottom - area.top)));
             const uint64_t cap = stats->maxSize.load(std::memory_order_acquire);
             return fittedPixelSize(nativeW, nativeH, fps, fitPolicy.limits, int(cap >> 32), int(uint32_t(cap)));
         };
@@ -55,7 +57,9 @@ VideoPipeline::VideoPipeline(Display display,
                     const bool boundsChanged =
                         d.bounds.left != currentDisplay.bounds.left || d.bounds.top != currentDisplay.bounds.top ||
                         d.bounds.right != currentDisplay.bounds.right || d.bounds.bottom != currentDisplay.bounds.bottom;
+                    const RECT crop = currentDisplay.crop;
                     currentDisplay = d;
+                    currentDisplay.crop = crop;
                     if (boundsChanged && onBoundsChanged) onBoundsChanged(d.bounds);
                     return true;
                 }
@@ -232,6 +236,8 @@ VideoPipeline::VideoPipeline(Display display,
                             continue;
                         }
                         currentDisplay = std::move(*pendingSwitch);
+                        viewCrop_ = currentDisplay.crop;
+                        viewPaused_ = false;
                         consecutiveErrors = 0;
                         stats->forceKeyFrame.store(true, std::memory_order_release);
                         completedSeq_ = pendingSeq;
@@ -285,12 +291,25 @@ VideoPipeline::VideoPipeline(Display display,
                     };
 
                     while (!stop.stop_requested()) {
+                        bool paused = false;
+                        RECT crop{};
                         {
                             std::lock_guard lk(switchMutex_);
                             if (pendingDisplay_) {
                                 switchRequested = true;
                                 break;
                             }
+                            paused = viewPaused_;
+                            crop = viewCrop_;
+                        }
+                        if (!EqualRect(&crop, &currentDisplay.crop)) {
+                            currentDisplay.crop = crop;
+                            desktop->setCrop(crop);
+                            if (!desktop->isSoftwareCapture() && !desktop->redraw(&iterErr)) {
+                                iterFailed = true;
+                                break;
+                            }
+                            lastSent = {};
                         }
                         const int fps = std::max(1, stats->captureFps.load(std::memory_order_relaxed));
                         const auto desiredSize = targetSizeFor(currentDisplay, fps);
@@ -372,6 +391,15 @@ VideoPipeline::VideoPipeline(Display display,
                             settleRemaining = 6;
                         }
                         valid |= changed;
+
+                        if (paused) {
+                            // Keep taking frames so that the first one after a resume is current.
+                            std::unique_lock lk(switchMutex_);
+                            switchCv_.wait_for(lk, std::chrono::milliseconds(60), [&] {
+                                return stop.stop_requested() || pendingDisplay_.has_value() || !viewPaused_;
+                            });
+                            continue;
+                        }
 
                         bool encoded = false;
                         // Resend a still frame on a fast post-motion settle burst, then every 250 ms.
@@ -604,6 +632,15 @@ bool VideoPipeline::switchDisplay(Display nextDisplay) {
     }
     if (workerExited_) return false;
     return completedSeq_ == mySeq && switchOk_;
+}
+
+void VideoPipeline::setView(const RECT& crop, bool paused) {
+    {
+        std::lock_guard lk(switchMutex_);
+        viewCrop_ = crop;
+        viewPaused_ = paused;
+    }
+    switchCv_.notify_all();
 }
 
 } // namespace tv

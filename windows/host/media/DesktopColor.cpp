@@ -1,6 +1,7 @@
 #include "Desktop.h"
 #include <d3d11_1.h>
 #include <d3dcompiler.h>
+#include <algorithm>
 
 namespace tv {
 namespace {
@@ -450,6 +451,34 @@ bool Desktop::convertWithShader(ID3D11Texture2D* texture, std::string* err) {
     return true;
 }
 
+ID3D11Texture2D* Desktop::cropFrame(ID3D11Texture2D* texture, std::string* err) {
+    const RECT area = shown();
+    if (EqualRect(&area, &bounds_)) return texture;
+    D3D11_TEXTURE2D_DESC desc{};
+    texture->GetDesc(&desc);
+    D3D11_BOX box{};
+    box.left = static_cast<UINT>(area.left - bounds_.left);
+    box.top = static_cast<UINT>(area.top - bounds_.top);
+    box.right = std::min<UINT>(desc.Width, static_cast<UINT>(area.right - bounds_.left));
+    box.bottom = std::min<UINT>(desc.Height, static_cast<UINT>(area.bottom - bounds_.top));
+    box.back = 1;
+    if (box.left >= box.right || box.top >= box.bottom) return texture;
+    desc.Width = box.right - box.left;
+    desc.Height = box.bottom - box.top;
+    D3D11_TEXTURE2D_DESC cached{};
+    if (croppedFrame_) croppedFrame_->GetDesc(&cached);
+    if (cached.Width != desc.Width || cached.Height != desc.Height || cached.Format != desc.Format) {
+        desc.Usage = D3D11_USAGE_DEFAULT;
+        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        desc.CPUAccessFlags = desc.MiscFlags = 0;
+        ComPtr<ID3D11Texture2D> cropped;
+        if (!setHrError(device_->CreateTexture2D(&desc, nullptr, &cropped), "Create window texture", err)) return nullptr;
+        croppedFrame_ = std::move(cropped);
+    }
+    context_->CopySubresourceRegion(croppedFrame_.Get(), 0, 0, 0, 0, texture, 0, &box);
+    return croppedFrame_.Get();
+}
+
 bool Desktop::convert(ID3D11Texture2D* texture, std::string* err) {
     if (texture != capturedFrame_.Get()) {
         D3D11_TEXTURE2D_DESC desc{};
@@ -468,6 +497,8 @@ bool Desktop::convert(ID3D11Texture2D* texture, std::string* err) {
         context_->CopyResource(capturedFrame_.Get(), texture);
         texture = capturedFrame_.Get();
     }
+    texture = cropFrame(texture, err);
+    if (!texture) return false;
     if (yRtv_ && uvRtv_ && fullscreenVs_ && yPs_ && uvPs_ && colorParamsCb_) {
         return convertWithShader(texture, err);
     }

@@ -45,12 +45,16 @@ public:
                   std::function<void()> onFatalStop = {},
                   std::function<void(bool)> onCursorEmbedded = {},
                   std::function<void(const char*)> onCursorShape = {},
-                  bool hdr = false);
+                  bool hdr = false,
+                  bool paused = false);
     ~VideoPipeline();
 
     void setTargetBitrate(int bps);
     int targetBitrate() const { return targetBitrate_.load(std::memory_order_relaxed); }
+    // The new display starts with its own crop; sending resumes with its first frame.
     bool switchDisplay(Display nextDisplay);
+    // Part of the display to show, and whether to send at all. Applied before the next frame leaves.
+    void setView(const RECT& crop, bool paused);
 
 private:
     std::atomic_int targetBitrate_{4000000};
@@ -61,6 +65,8 @@ private:
     uint64_t completedSeq_ = 0;
     uint64_t cancelledSeq_ = 0;
     bool switchOk_ = false;
+    RECT viewCrop_{};
+    bool viewPaused_ = false;
     bool workerExited_ = false;
     std::jthread worker_;
 };

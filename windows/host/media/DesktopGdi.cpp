@@ -44,7 +44,7 @@ bool Desktop::ensureCompositedSurface(UINT width, UINT height) {
     return true;
 }
 
-void Desktop::drawCursorOnDc(HDC hdc, UINT width, UINT height) {
+void Desktop::drawCursorOnDc(HDC hdc, UINT width, UINT height, POINT origin) {
     CURSORINFO ci{sizeof(ci)};
     if (!GetCursorInfo(&ci) || !(ci.flags & CURSOR_SHOWING) || !ci.hCursor) return;
     ICONINFO ii{};
@@ -55,8 +55,8 @@ void Desktop::drawCursorOnDc(HDC hdc, UINT width, UINT height) {
         if (ii.hbmMask) DeleteObject(ii.hbmMask);
         if (ii.hbmColor) DeleteObject(ii.hbmColor);
     }
-    const int x = ci.ptScreenPos.x - bounds_.left - hotX;
-    const int y = ci.ptScreenPos.y - bounds_.top - hotY;
+    const int x = ci.ptScreenPos.x - origin.x - hotX;
+    const int y = ci.ptScreenPos.y - origin.y - hotY;
     if (x > -256 && y > -256 && x < static_cast<int>(width) && y < static_cast<int>(height)) {
         DrawIconEx(hdc, x, y, ci.hCursor, 0, 0, 0, nullptr, DI_NORMAL);
     }
@@ -70,7 +70,7 @@ ID3D11Texture2D* Desktop::compositeCursor(ID3D11Texture2D* texture) {
     if (GetCursorInfo(&ci) && (ci.flags & CURSOR_SHOWING) && ci.hCursor) {
         HDC hdc = nullptr;
         if (SUCCEEDED(compositedSurface_->GetDC(FALSE, &hdc))) {
-            drawCursorOnDc(hdc, srcDesc.Width, srcDesc.Height);
+            drawCursorOnDc(hdc, srcDesc.Width, srcDesc.Height, origin());
             compositedSurface_->ReleaseDC(nullptr);
         }
     }
@@ -142,7 +142,7 @@ CaptureResult Desktop::captureSecureGdi(unsigned timeout, bool showCursor, std::
                               srcDc, bounds_.left, bounds_.top, SRCCOPY);
     const DWORD bltErr = bltOk ? ERROR_SUCCESS : GetLastError();
     if (bltOk && showCursor) {
-        drawCursorOnDc(dstDc, w, h);
+        drawCursorOnDc(dstDc, w, h, origin());
     }
     ::ReleaseDC(nullptr, srcDc);
     const HRESULT relHr = compositedSurface_->ReleaseDC(nullptr);
@@ -254,8 +254,9 @@ bool Desktop::initSoftwareGdiFallback(std::string* err, bool recoverable) {
     context_.Reset();
     device_.Reset();
 
-    const UINT w = static_cast<UINT>(std::max<LONG>(0, bounds_.right - bounds_.left));
-    const UINT h = static_cast<UINT>(std::max<LONG>(0, bounds_.bottom - bounds_.top));
+    const RECT area = shown();
+    const UINT w = static_cast<UINT>(std::max<LONG>(0, area.right - area.left));
+    const UINT h = static_cast<UINT>(std::max<LONG>(0, area.bottom - area.top));
     if (!ensureSoftwareGdiSurface(w, h)) {
         setHrError(E_FAIL, "Create software GDI capture surface", err);
         return false;
@@ -309,8 +310,9 @@ CaptureResult Desktop::captureSoftwareGdi(unsigned timeout, bool showCursor, std
             return CaptureResult::Timeout;
         }
     }
-    const UINT w = static_cast<UINT>(std::max<LONG>(0, bounds_.right - bounds_.left));
-    const UINT h = static_cast<UINT>(std::max<LONG>(0, bounds_.bottom - bounds_.top));
+    const RECT area = shown();
+    const UINT w = static_cast<UINT>(std::max<LONG>(0, area.right - area.left));
+    const UINT h = static_cast<UINT>(std::max<LONG>(0, area.bottom - area.top));
     if (!ensureSoftwareGdiSurface(w, h)) {
         setHrError(E_FAIL, "Create software GDI capture surface", err);
         return CaptureResult::Error;
@@ -323,10 +325,10 @@ CaptureResult Desktop::captureSoftwareGdi(unsigned timeout, bool showCursor, std
     }
     captureTimeNs_ = mediaNowNs();
     const BOOL bltOk = BitBlt(memDc_, 0, 0, static_cast<int>(w), static_cast<int>(h),
-                              srcDc, bounds_.left, bounds_.top, SRCCOPY);
+                              srcDc, area.left, area.top, SRCCOPY);
     const DWORD bltErr = bltOk ? ERROR_SUCCESS : GetLastError();
     if (bltOk && showCursor) {
-        drawCursorOnDc(memDc_, w, h);
+        drawCursorOnDc(memDc_, w, h, {area.left, area.top});
     }
     ::ReleaseDC(nullptr, srcDc);
     if (!bltOk) {

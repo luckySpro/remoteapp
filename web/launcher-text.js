@@ -27,6 +27,7 @@ const TEXT = {
   noScreen: ['还不能查看这台电脑', 'This computer can’t be viewed yet'],
   noScreenSub: ['请在那台电脑上允许屏幕录制，或确认它已登录桌面，然后重试。', 'Allow screen recording on that computer, or make sure it is signed in to a desktop, then retry.'],
   retry: ['重试', 'Retry'],
+  addDisplay: ['添加虚拟显示器', 'Add a virtual display'],
   unreachable: ['连不上这台电脑', 'Can’t reach this computer'],
   unreachableSub: ['确认它已开机并联网，然后重试。', 'Check that it is on and connected, then retry.'],
   pair: ['输入安全码', 'Enter the security code'],

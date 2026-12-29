@@ -67,6 +67,7 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
   let peer = null; // an offline device picked in the sidebar
   let mode = 'loading'; // loading | apps | local | pair | error
   let errorKind = 'unreachable';
+  let addDisplay = false;
   let selected = null;
   let tabs = [];
   let active = null;
@@ -315,7 +316,11 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
     else if (mode === 'local') {
       next.append(message(tr('local'), tr('localSub')));
       if (/^https?:/.test(status?.url || '')) next.firstChild.append(el('b', '', status.url));
-    } else if (mode === 'error') next.append(message(tr(errorKind), tr(errorKind + 'Sub'), tr('retry'), reload));
+    } else if (mode === 'error') {
+      next.append(addDisplay
+        ? message(tr(errorKind), tr(errorKind + 'Sub'), tr('addDisplay'), () => open(desktopItem()))
+        : message(tr(errorKind), tr(errorKind + 'Sub'), tr('retry'), reload));
+    }
     body.replaceChildren(...next.childNodes);
     if (mode === 'pair') body.querySelector('input')?.focus();
   }
@@ -662,9 +667,10 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
       mode = 'pair';
       showHome({ silent: true });
     },
-    fail(kind) {
+    fail(kind, canAddDisplay = false) {
       mode = 'error';
       errorKind = kind;
+      addDisplay = canAddDisplay;
       if (isHome()) render();
     },
     showHome,

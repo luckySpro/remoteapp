@@ -57,7 +57,9 @@ public:
                       std::optional<PixelSize> maxSize = std::nullopt);
     bool switchDisplay(Display display, std::optional<int> fps, std::optional<int> maxBitrate,
                        std::optional<bool> showCursor = std::nullopt,
-                       std::optional<std::string> expectedDisplayId = std::nullopt);
+                       std::optional<std::string> expectedDisplayId = std::nullopt, HWND window = nullptr);
+    // Keeps the connection and the capture ready but sends no pictures.
+    void setPaused(bool paused);
     std::string currentDisplayId() const;
     bool answer(const std::string& offer, const std::vector<std::string>& hostIps, bool audio,
                 std::string& sdpOut, std::string& errOut,
@@ -85,6 +87,7 @@ private:
     void configureStream(int fps, int maxBitrate);
     void startVideoLocked(VideoCodec codec, H264Profile h264Profile, CaptureFitPolicy fitPolicy, bool hdr = false);
     void syncAudioLocked(bool wantAudio);
+    void watchWindow(std::stop_token stop);
 
     Rtc& rtc_;
     Display display_;
@@ -119,5 +122,10 @@ private:
     mutable std::mutex livenessMutex_;
     mutable ActiveStreamLivenessState liveness_;
     std::string displayId_;
+    // What is on show. An empty window means the whole display.
+    struct View { HWND window{}; HMONITOR monitor{}; RECT crop{}; bool paused = false; };
+    std::mutex viewMutex_;
+    View view_;
+    std::jthread windowWatcher_; // started and stopped under negotiation_ or by the destructor
 };
 } // namespace tv

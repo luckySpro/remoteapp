@@ -1,5 +1,6 @@
 #pragma once
 #include "DirectNetwork.h"
+#include "apps/InstalledApps.h"
 #include "rtc/Session.h"
 #include "Tailnet.h"
 #include "transfer/Transfer.h"
@@ -48,6 +49,7 @@ struct HostState {
     AuthFailures authFailures;
     Rtc rtc;
     Transfer transfer;
+    apps::Catalog catalog;
     updater::RemoteManager updaterMgr;
     SessionMap sessions;
     bool restorePending = false;
@@ -98,5 +100,6 @@ void registerDirectAuth(http::Server& srv, HostState& state);
 void expireAuthFailures(HostState& state);
 void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state);
 void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state);
+void registerAppRoutes(http::Server& srv, HostState& state);
 void registerPeersRoute(http::Server& server, HostState& state, std::function<void()> onLocalRequest = {});
 } // namespace tv::host_detail

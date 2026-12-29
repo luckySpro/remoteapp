@@ -170,7 +170,7 @@ test('real DataChannel loss recovers input while RTP stays connected', { timeout
     cdp = await connectCdp(proc);
     await cdp.send('Page.enable');
     await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${installPeer.toString()})()` });
-    await cdp.send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` });
+    await cdp.send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/display/smoke` });
     await cdp.wait(ready);
 
     await t.test('remote input close starts a new session and restores key delivery', async () => {

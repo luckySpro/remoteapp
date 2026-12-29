@@ -1,4 +1,5 @@
 #include "Session.h"
+#include "apps/AppWindows.h"
 #include "media/MediaClock.h"
 #include "media/TimerResolution.h"
 #include "Service.h"
@@ -87,6 +88,10 @@ Session::Session(Rtc& rtc, Display display, int fps, int maxBitrate, bool showCu
 
 Session::~Session() {
     closeSession();
+    if (windowWatcher_.joinable()) {
+        windowWatcher_.request_stop();
+        windowWatcher_.join();
+    }
     if (textFocus_) textFocus_->stop();
     const bool hadTransport = (transport_ != nullptr);
     if (hadTransport) http::globalTransferPacer().sessionEnded();
@@ -214,6 +219,11 @@ void Session::startVideoLocked(VideoCodec codec, H264Profile h264Profile, Captur
             ? std::clamp(lastTargetBitrate_, kMinBitrateBps, cap)
             : std::clamp(startBitrate_, kMinBitrateBps, cap);
     }
+    bool paused = false;
+    {
+        std::lock_guard view(viewMutex_);
+        paused = view_.paused;
+    }
     auto pipeline = std::make_unique<VideoPipeline>(
         display_, stats, codec, h264Profile, fitPolicy, initialRate,
         [this](const EncodedPacket& p, uint32_t rtpTs90k) {
@@ -243,7 +253,7 @@ void Session::startVideoLocked(VideoCodec codec, H264Profile h264Profile, Captur
             if (slen > 0) std::memcpy(frame.data() + 2, shape, slen);
             sendBinary(frame);
         },
-        hdr);
+        hdr, paused);
     std::lock_guard lock(videoMutex_);
     video_ = std::move(pipeline);
     if (hasTransportTarget_) {
@@ -435,10 +445,22 @@ bool Session::updateStream(std::optional<int> fps, std::optional<int> cap, std::
 
 bool Session::switchDisplay(Display display, std::optional<int> fps, std::optional<int> cap,
                             std::optional<bool> showCursor,
-                            std::optional<std::string> expectedDisplayId) {
+                            std::optional<std::string> expectedDisplayId, HWND window) {
     std::lock_guard lock(negotiation_);
     if (closed_.load(std::memory_order_acquire) || !rateConfigured_) return false;
     if (expectedDisplayId && display_.id != *expectedDisplayId && display_.id != display.id) return true;
+    bool paused = false;
+    if (expectedDisplayId) {
+        // The display changed its mode, not what the person looks at.
+        {
+            std::lock_guard view(viewMutex_);
+            window = view_.window;
+            paused = view_.paused;
+        }
+        HMONITOR monitor = nullptr;
+        if (window && (!appwin::shownArea(window, display.crop, monitor) || monitor != display.monitor))
+            display.crop = display_.crop;
+    }
     VideoPipeline* vp = nullptr;
     {
         std::lock_guard vlock(videoMutex_);
@@ -464,7 +486,13 @@ bool Session::switchDisplay(Display display, std::optional<int> fps, std::option
         configureStream(nextFps, nextCap);
     }
 
-    if (!vp->switchDisplay(display)) {
+    const bool sameDisplay = display.id == display_.id && display.monitor == display_.monitor &&
+        EqualRect(&display.bounds, &display_.bounds) && display.refreshRate == display_.refreshRate;
+    if (sameDisplay) {
+        // Another part of a display that is already being captured: nothing has to restart.
+        vp->setView(display.crop, false);
+        stats->forceKeyFrame.store(true, std::memory_order_release);
+    } else if (!vp->switchDisplay(display)) {
         startBitrate_ = prevStartBitrate;
         stats->showCursor.store(prevCursor, std::memory_order_relaxed);
         if (rateChanged) {
@@ -473,6 +501,12 @@ bool Session::switchDisplay(Display display, std::optional<int> fps, std::option
         return false;
     }
 
+    {
+        std::lock_guard view(viewMutex_);
+        view_ = {window, display.monitor, display.crop, false};
+    }
+    if (window && !windowWatcher_.joinable())
+        windowWatcher_ = std::jthread([this](std::stop_token stop) { watchWindow(stop); });
     display_ = std::move(display);
     {
         std::lock_guard dlock(displayIdMutex_);
@@ -481,7 +515,70 @@ bool Session::switchDisplay(Display display, std::optional<int> fps, std::option
     if (textFocus_) textFocus_->cancel();
     input_.release();
     input_.setBounds(display_.bounds);
+    if (paused) setPaused(true);
     return true;
+}
+
+void Session::setPaused(bool paused) {
+    std::lock_guard lock(videoMutex_);
+    std::lock_guard view(viewMutex_);
+    if (view_.paused == paused) return;
+    view_.paused = paused;
+    if (!video_) return;
+    video_->setView(view_.crop, paused);
+    if (!paused) stats->forceKeyFrame.store(true, std::memory_order_release);
+}
+
+// Follows the window: it can move, grow a menu, change monitor or close at any time.
+void Session::watchWindow(std::stop_token stop) {
+    int misses = 0;
+    while (!stop.stop_requested()) {
+        for (int slept = 0; slept < 300 && !stop.stop_requested(); slept += 30) Sleep(30);
+        View seen;
+        {
+            std::lock_guard lock(viewMutex_);
+            seen = view_;
+        }
+        if (!seen.window || seen.paused || stop.stop_requested()) {
+            misses = 0;
+            continue;
+        }
+        RECT area{};
+        HMONITOR monitor = nullptr;
+        const bool found = appwin::shownArea(seen.window, area, monitor);
+        if (!found && ++misses < 2) continue;
+        if (found) misses = 0;
+        if (found && monitor != seen.monitor) {
+            for (auto& display : displays()) {
+                if (display.monitor != monitor) continue;
+                const std::string id = display.id;
+                display.crop = area;
+                if (switchDisplay(display, std::nullopt, std::nullopt, std::nullopt, std::nullopt, seen.window))
+                    sendMessage("window-rect:" + appwin::rectJson(seen.window, id, area, monitor));
+                break;
+            }
+            continue;
+        }
+        if (found && EqualRect(&area, &seen.crop)) continue;
+        const std::string displayId = currentDisplayId();
+        std::string message;
+        {
+            std::lock_guard video(videoMutex_);
+            std::lock_guard lock(viewMutex_);
+            if (view_.window != seen.window || view_.paused) continue;
+            if (found) {
+                view_.crop = area;
+                message = "window-rect:" + appwin::rectJson(seen.window, displayId, area, monitor);
+            } else {
+                view_.window = nullptr;
+                view_.paused = true; // never fall through to the whole desktop
+                message = "window-closed:" + appwin::idOf(seen.window);
+            }
+            if (video_) video_->setView(view_.crop, view_.paused);
+        }
+        misses = 0;
+        sendMessage(message);
+    }
 }
 
 std::string Session::currentDisplayId() const {

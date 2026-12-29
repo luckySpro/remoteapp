@@ -20,14 +20,15 @@ function direct() {
   const cli = mac ? path.join(target, 'Contents/MacOS/TailRemote') : path.join(target, 'tailremote.com');
   const run = spawnSync(cli, ['direct', 'on', '--port', String(PORT)], { encoding: 'utf8', timeout: 60000 });
   const text = `${run.stdout || ''}${run.stderr || ''}`;
-  return text.match(/https?:\/\/\S+token=\S+/)?.[0] || fail('No direct URL: ' + text);
+  const found = text.match(/(https?:\/\/[^/\s]+)\/(?:t\/|\?token=)(\w+)/) || fail('No direct URL: ' + text);
+  return { origin: found[1], href: found[0], token: found[2] };
 }
 
 let host;
 let browser;
 (async () => {
-  const url = new URL(direct());
-  const token = url.searchParams.get('token');
+  const url = direct();
+  const { token } = url;
   const log = fs.openSync(path.join(OUT, 'host.log'), 'w');
   host = mac
     ? spawn(path.join(target, 'Contents/MacOS/TailRemote'), ['--headless'], { stdio: ['ignore', log, log] })

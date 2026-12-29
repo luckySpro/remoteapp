@@ -409,8 +409,9 @@ bool Desktop::resizeOutput(int width, int height, std::string* err) {
     width_ = width;
     height_ = height;
     if (!initNv12Shader()) {
-        const UINT nativeW = std::max<LONG>(2, bounds_.right - bounds_.left);
-        const UINT nativeH = std::max<LONG>(2, bounds_.bottom - bounds_.top);
+        const RECT area = shown();
+        const UINT nativeW = std::max<LONG>(2, area.right - area.left);
+        const UINT nativeH = std::max<LONG>(2, area.bottom - area.top);
         if (!initVideoProcessorFallback(nativeW, nativeH, err)) return false;
     }
     return !capturedFrame_ || convert(capturedFrame_.Get(), err);
@@ -418,6 +419,8 @@ bool Desktop::resizeOutput(int width, int height, std::string* err) {
 
 bool Desktop::init(const Display& display, std::string* err, int targetWidth, int targetHeight, bool hdrOutput) {
     bounds_ = display.bounds;
+    crop_ = display.crop;
+    const RECT area = shown();
     displayName_ = display.name;
     monitorCapture_ = !display.window;
     monitor_ = display.monitor;
@@ -426,8 +429,8 @@ bool Desktop::init(const Display& display, std::string* err, int targetWidth, in
                      (display.bounds.top + display.bounds.bottom) / 2};
         monitor_ = MonitorFromPoint(center, MONITOR_DEFAULTTONEAREST);
     }
-    const UINT w = static_cast<UINT>(std::max<LONG>(0, display.bounds.right - display.bounds.left));
-    const UINT h = static_cast<UINT>(std::max<LONG>(0, display.bounds.bottom - display.bounds.top));
+    const UINT w = static_cast<UINT>(std::max<LONG>(0, area.right - area.left));
+    const UINT h = static_cast<UINT>(std::max<LONG>(0, area.bottom - area.top));
     const int nativeW = std::max(2, int(w) & ~1);
     const int nativeH = std::max(2, int(h) & ~1);
     width_ = targetWidth >= 2 ? std::max(2, targetWidth & ~1) : nativeW;
