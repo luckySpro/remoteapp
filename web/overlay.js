@@ -173,6 +173,7 @@ export function resetRemoteCursor() {
 }
 
 export function initOverlay({
+  showAuth,
   getHost,
   getPrefs,
   getPanels,
@@ -570,8 +571,6 @@ export function initOverlay({
     $('connectionTitle').textContent = title;
     $('unlockForm').reset();
     $('unlockForm').hidden = true;
-    $('authForm').hidden = true;
-    $('authError').hidden = true;
     $('switchDirection').hidden = true;
     $('keepDirection').hidden = true;
     $('addVirtualButton').hidden = true;
@@ -678,7 +677,7 @@ export function initOverlay({
     }, 4000);
   };
 
-  const { showAuth, showLocked } = initConnectionAuth({ showConnection, getHost, load });
+  const { showLocked } = initConnectionAuth({ showConnection, showAuth, getHost, load });
 
   $('copyForAI').onclick = async () => {
     const diag = lastAIDiag;

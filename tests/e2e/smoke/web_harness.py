@@ -272,6 +272,12 @@ class SmokeHTTPHandler(http.server.SimpleHTTPRequestHandler):
                 return
             self._send_json(self.status_state)
             return
+        if path == "/api/apps":
+            self._send_json({"supported": False, "thumbnails": False, "windows": [], "apps": []})
+            return
+        if path == "/api/peers":
+            self._send_json([])
+            return
         if path == "/api/config":
             self._send_json({})
             return

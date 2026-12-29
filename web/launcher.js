@@ -294,7 +294,6 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
     const node = message(tr('pair'), tr('pairSub'));
     const box = el('div', 'code');
     const input = el('input');
-    input.maxLength = CODE_LENGTH + 2;
     input.autocomplete = 'one-time-code';
     input.autocapitalize = 'characters';
     input.spellcheck = false;
@@ -307,15 +306,22 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
       cell.classList.toggle('on', i < input.value.length);
       cell.classList.toggle('cur', i === input.value.length);
     });
-    input.oninput = async () => {
-      input.value = input.value.replace(/[^0-9a-z]/gi, '').slice(0, CODE_LENGTH);
+    input.addEventListener('compositionend', () => input.oninput());
+    input.oninput = async (event) => {
+      if (input.disabled) return;
+      if (event?.isComposing) return show();
+      const raw = input.value.trim();
+      // A long access token from an older installation is sent exactly as pasted.
+      const long = raw.length > CODE_LENGTH && /^[a-f0-9]{16,}$/i.test(raw);
+      input.value = raw.replace(/[^0-9a-z]/gi, '').toUpperCase().slice(0, CODE_LENGTH);
       show();
       if (input.value.length < CODE_LENGTH) return;
+      const token = long ? raw : input.value;
       input.disabled = true;
       note.className = '';
       note.textContent = tr('pairing');
       try {
-        await api('/api/auth', 'POST', { token: input.value });
+        await api('/api/auth', 'POST', { token });
         reload();
       } catch (error) {
         input.disabled = false;
@@ -558,6 +564,7 @@ export function installLauncher({ openView, goHome, reload, getStats, setDataSav
       node.onkeydown = (event) => event.key === 'Enter' && event.target === node && node.onclick();
       return node;
     }));
+    $('raTabs').querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
   async function pollStats() {

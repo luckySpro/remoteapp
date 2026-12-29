@@ -62,31 +62,16 @@ def run_auth_checks(ws_url, url, handler):
             time.sleep(.03)
         raise AssertionError(f'Access code timeout: {expression}')
 
-    def key(name):
-        for kind in ('keyDown', 'keyUp'):
-            cdp.call('Input.dispatchKeyEvent', {'type': kind, 'key': name}, session_id=session)
-
     def type_text(text):
         for char in text:
             cdp.call('Input.insertText', {'text': char}, session_id=session)
 
-    def paste(text):
-        js("(() => { const data = new DataTransfer(); data.setData('text/plain', " + json.dumps(text) +
-           "); document.activeElement.dispatchEvent(new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true})); })()")
-
     def auth_design():
         assert js("""(() => {
-          const title = document.getElementById('connectionTitle');
-          const card = document.querySelector('.connectionCard');
-          const form = document.getElementById('authForm');
-          return title.textContent === 'Access code' &&
-            [...card.querySelectorAll('*')].filter(e => e.checkVisibility() && e.textContent.trim() === 'Access code').length === 1 &&
-            !document.querySelector('.connectionBadge').checkVisibility() &&
-            !document.querySelector('.alertIcon').checkVisibility() &&
-            getComputedStyle(card).borderColor === 'rgba(255, 255, 255, 0.16)' &&
-            form.querySelector('.authCode').getAttribute('aria-labelledby') === title.id &&
-            [...form.querySelectorAll('input')].every(c => c.getAttribute('aria-describedby') === 'connectionTitle authError');
-        })()"""), 'Access code title, badge, card, or accessible label'
+          const input = document.querySelector('.ra .code input');
+          const titles = [...document.querySelectorAll('.ra h2, .ra h3, .ra b')].filter(e => e.checkVisibility() && e.textContent === input.getAttribute('aria-label'));
+          return Boolean(input.getAttribute('aria-label')) && titles.length === 1 && !document.getElementById('connection').checkVisibility({visibilityProperty: true});
+        })()"""), 'Access code title, accessible label, or an overlay above it'
 
     def screen(name, width=1280, height=800):
         cdp.call('Emulation.setDeviceMetricsOverride', {
@@ -98,13 +83,12 @@ def run_auth_checks(ws_url, url, handler):
         ]}, session_id=session)
         js('document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))')
         assert js("""(() => {
-          const card = document.querySelector('.connectionCard').getBoundingClientRect();
-          const cells = [...document.querySelectorAll('.authCode input')].map(c => c.getBoundingClientRect());
-          return card.x >= 0 && card.right <= innerWidth && card.bottom <= innerHeight &&
-            cells.every(c => c.x >= card.x && c.right <= card.right && c.width >= 44 && c.height >= 44) &&
+          const card = document.querySelector('.ra .code').parentElement.getBoundingClientRect();
+          const cells = [...document.querySelectorAll('.ra .code span')].map(c => c.getBoundingClientRect());
+          return card.x >= 0 && card.right <= innerWidth && card.bottom <= innerHeight && cells.length === 6 &&
+            cells.every(c => c.x >= card.x && c.right <= card.right && c.width >= 40 && c.height >= 44) &&
             Math.abs((cells[3].x - cells[2].right) - (cells[1].x - cells[0].right)) < 2;
         })()"""), name
-        assert js("getComputedStyle(document.querySelector('.authCode')).animationName === 'none'")
         auth_design()
         folder = os.environ.get('WEB_SMOKE_SCREEN_DIR')
         if folder and name in ('desktop-dark', 'desktop-dark-error', 'mobile-dark'):
@@ -113,82 +97,70 @@ def run_auth_checks(ws_url, url, handler):
             data = cdp.call('Page.captureScreenshot', {'format': 'png'}, session_id=session)['data']
             (path / (name + '.png')).write_bytes(base64.b64decode(data))
 
+    accepted = "!document.querySelector('.ra .code')"
+    rejected = "Boolean(document.querySelector('.ra .code + p.err')?.textContent)"
+    cells = "[...document.querySelectorAll('.ra .code span')].map(c => c.textContent).join('')"
+    focused = "document.activeElement === document.querySelector('.ra .code input')"
+
     def open_auth():
         handler.auth_accepted = False
+        cdp.call('Page.navigate', {'url': 'about:blank'}, session_id=session)
         cdp.call('Page.navigate', {'url': url}, session_id=session)
-        wait("document.getElementById('authForm')?.hidden === false && document.activeElement.id === 'authToken'")
+        wait("Boolean(document.querySelector('.ra .code input')) && " + focused)
+
+    def put(text):  # a paste into a text field arrives as one insertion
+        cdp.call('Input.insertText', {'text': text}, session_id=session)
 
     try:
         open_auth()
-        assert js("document.querySelectorAll('.authCode input').length === 6 && !document.getElementById('authSubmit')")
         screen('desktop-dark-empty')
         type_text('ab')
-        assert js("document.getElementById('authToken').value === 'A' && document.getElementById('authDigit2').value === 'B' && document.activeElement.id === 'authDigit3'")
+        assert js(cells) == 'AB'
+        assert js("document.querySelectorAll('.ra .code span')[2].classList.contains('cur')")
         screen('desktop-dark-partial')
-        key('Backspace')
-        assert js("document.activeElement.id === 'authDigit2' && !document.activeElement.value")
-        type_text('b')
-        key('ArrowLeft')
-        key('Backspace')
-        assert js("document.activeElement.id === 'authDigit2' && !document.activeElement.value")
-        type_text('b')
-        key('ArrowLeft')
-        key('ArrowRight')
-        type_text('cdef')
-        wait("document.getElementById('authForm').classList.contains('pending')")
+        cdp.call('Input.dispatchKeyEvent', {'type': 'keyDown', 'key': 'Backspace', 'code': 'Backspace', 'windowsVirtualKeyCode': 8}, session_id=session)
+        cdp.call('Input.dispatchKeyEvent', {'type': 'keyUp', 'key': 'Backspace', 'code': 'Backspace', 'windowsVirtualKeyCode': 8}, session_id=session)
+        assert js(cells) == 'A'
+        type_text('bcdef')
+        assert handler.auth_seen.wait(5), 'Missing auth request'
+        wait("document.querySelector('.ra .code input').disabled")
         screen('desktop-dark-full')
         type_text('g')
-        assert js("document.getElementById('authDigit6').value === 'G'")
-        key('Backspace')
-        type_text('f')
-        js("document.getElementById('authForm').requestSubmit(); document.getElementById('authForm').requestSubmit()")
-        assert handler.auth_seen.wait(5), 'Missing auth request'
+        assert js(cells) == 'ABCDEF'
         assert handler.auth_requests == ['ABCDEF'], handler.auth_requests
         handler.auth_gate.set()
-        wait("document.getElementById('authForm').hidden")
+        wait(accepted)
         for text in ('abc-def', 'abc def', 'abcdef0123456789' * 4):
             open_auth()
             before = len(handler.auth_requests)
-            paste(text)
-            wait("document.getElementById('authForm').hidden")
+            put(text)
+            wait(accepted)
             assert handler.auth_requests[before:] == [text if len(text) > 10 else 'ABCDEF']
         open_auth()
         before = len(handler.auth_requests)
-        for text in ('a', 'ab'):
+        for text in ('a', 'ab', 'abcdef'):
             cdp.call('Input.imeSetComposition', {
                 'text': text, 'selectionStart': len(text), 'selectionEnd': len(text),
             }, session_id=session)
-            assert js("document.activeElement.id === 'authToken' && [...document.querySelectorAll('.authCode input')].slice(1).every(c => !c.value)")
+            assert js(focused)
             assert len(handler.auth_requests) == before
         cdp.call('Input.insertText', {'text': 'ab'}, session_id=session)
-        assert js("[...document.querySelectorAll('.authCode input')].map(c => c.value).join('') === 'AB' && document.activeElement.id === 'authDigit3'")
+        assert js(cells) == 'AB' and js(focused)
         type_text('cdef')
-        wait("document.getElementById('authForm').hidden")
+        wait(accepted)
         assert handler.auth_requests[before:] == ['ABCDEF'], handler.auth_requests[before:]
-        open_auth()
-        paste('xxxxxx')
-        wait("document.getElementById('authError').hidden && document.getElementById('authForm').classList.contains('invalid')")
-        assert js("[...document.querySelectorAll('.authCode input')].every(c => c.getAttribute('aria-invalid') === 'true' && !c.value) && !document.getElementById('authForm').classList.contains('pending') && document.activeElement.id === 'authToken'")
-        cdp.call('Emulation.setEmulatedMedia', {'features': [
-            {'name': 'prefers-reduced-motion', 'value': 'no-preference'},
-        ]}, session_id=session)
-        assert js("getComputedStyle(document.querySelector('.authCode')).animationName === 'authShake'")
-        screen('desktop-dark-error')
-        before = len(handler.auth_requests)
-        type_text('a')
-        assert js("document.getElementById('authError').hidden && !document.getElementById('authForm').classList.contains('invalid')")
-        assert len(handler.auth_requests) == before
-        type_text('bcdef')
-        wait("document.getElementById('authForm').hidden")
-        assert handler.auth_requests[before:] == ['ABCDEF'], handler.auth_requests[before:]
-        open_auth()
-        paste('f' * 64)
-        wait("document.getElementById('authError').hidden && document.getElementById('authForm').classList.contains('invalid')")
-        assert js("!document.getElementById('authForm').classList.contains('pending') && [...document.querySelectorAll('.authCode input')].every(c => !c.value)")
-        before = len(handler.auth_requests)
-        type_text('ABCDEF')
-        wait("document.getElementById('authForm').hidden")
-        assert handler.auth_requests[before:] == ['ABCDEF'], handler.auth_requests[before:]
+        for wrong in ('xxxxxx', 'f' * 64):
+            open_auth()
+            put(wrong)
+            wait(rejected)
+            assert js(cells) == '' and js(focused) and not js("document.querySelector('.ra .code input').disabled")
+            screen('desktop-dark-error')
+            before = len(handler.auth_requests)
+            type_text('a')
+            assert len(handler.auth_requests) == before
+            type_text('bcdef')
+            wait(accepted)
+            assert handler.auth_requests[before:] == ['ABCDEF'], handler.auth_requests[before:]
         open_auth()
         type_text('abc')
         screen('desktop-dark')

@@ -636,6 +636,7 @@ function startViewer() {
     getOverlay: () => overlay,
   });
   overlay = initOverlay({
+    showAuth: () => launcher.pair(),
     getHost,
     getPrefs,
     getPanels: () => panels,

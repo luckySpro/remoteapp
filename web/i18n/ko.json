@@ -24,7 +24,6 @@
   "conn.connecting": "데스크톱에 연결 중…",
   "conn.connectingTo": "{name}에 연결 중…",
   "conn.authPrompt": "연결하려면 액세스 코드를 입력하세요",
-  "conn.authPlaceholder": "액세스 코드",
   "conn.connect": "연결",
   "conn.badToken": "토큰이 올바르지 않습니다.",
   "conn.switchDirection": "연결 해제 후 전환",

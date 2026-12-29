@@ -99,10 +99,19 @@ let browser;
   });
   note('video', video);
   note('window', now);
-  await page.locator('#screen').click({ position: { x: 300, y: 300 } });
+  const box = await page.locator('#screen').boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2); // the stage above the video takes the input
   await page.keyboard.type('remoteapp smoke', { delay: 60 });
   await sleep(2000);
   await page.screenshot({ path: path.join(OUT, 'window.png') });
+  const typed = await page.evaluate(() => {
+    const { videoWidth: width, videoHeight: height } = document.getElementById('screen');
+    return { width, height };
+  });
+  const after = (await (await api('/api/apps')).json()).windows.find((item) => item.id === windowId);
+  note('afterTyping', { ...typed, title: after?.title });
+  // Notepad marks an edited document in its title, so this shows that the keys arrived.
+  if (process.platform === 'win32' && after?.title === now.title) fail('The typed text did not reach the window');
   if (video.high - video.low < 20) fail('The picture is blank');
   const shape = video.width / video.height / (now.width / now.height);
   if (shape < 0.9 || shape > 1.1) fail('The picture does not have the shape of the window');

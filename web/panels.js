@@ -511,12 +511,11 @@ export function installPanels({
   return { closePanel, openDisplayPanel, refreshUpdate, setDataSaver };
 }
 
-export function initConnectionAuth({ showConnection, getHost, load }) {
-  const authForm = $('authForm');
+export function initConnectionAuth({ showConnection, showAuth, getHost, load }) {
   const connection = $('connection');
   const syncAuthViewport = () => {
     const vv = window.visualViewport;
-    if (!vv || connection.hidden || (authForm.hidden && $('unlockForm').hidden)) {
+    if (!vv || connection.hidden || $('unlockForm').hidden) {
       connection.style.removeProperty('--auth-lift');
       return;
     }
@@ -532,92 +531,9 @@ export function initConnectionAuth({ showConnection, getHost, load }) {
   new MutationObserver(syncAuthViewport).observe(connection, {
     attributes: true, attributeFilter: ['hidden'], subtree: true,
   });
-  const authCells = [...authForm.querySelectorAll('.authCode input')];
-  let authPending = false;
-  let authComposing = false;
-  let legacyToken = '';
-  const authReady = () => authForm.classList.toggle('pending', authPending);
-  const canSubmitAuth = () => !authPending && (Boolean(legacyToken) || authCells.every(cell => cell.value));
-  const editAuth = () => {
-    legacyToken = '';
-    authForm.classList.remove('invalid');
-    $('authError').hidden = true;
-    for (const cell of authCells) cell.removeAttribute('aria-invalid');
-  };
-  const fillAuth = (text, index) => {
-    editAuth();
-    const raw = text.trim();
-    if (/^[a-f0-9]{7,}$/i.test(raw)) legacyToken = raw;
-    const code = raw.replace(/[\s-]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (code.length >= 6) index = 0;
-    const chars = code.slice(0, 6 - index);
-    for (let i = 0; i < chars.length; i++) authCells[index + i].value = chars[i];
-    if (!chars.length) authCells[index].value = '';
-    authCells[Math.min(index + chars.length, 5)].focus();
-    authReady();
-    if (canSubmitAuth()) authForm.requestSubmit();
-  };
-  authCells.forEach((cell, index) => {
-    cell.onfocus = () => cell.select();
-    cell.addEventListener('compositionstart', () => { authComposing = true; });
-    cell.addEventListener('compositionend', () => { authComposing = false; fillAuth(cell.value, index); });
-    cell.oninput = event => {
-      if (!authComposing && !event.isComposing) fillAuth(event.data || cell.value, index);
-    };
-    cell.onpaste = event => {
-      event.preventDefault();
-      fillAuth(event.clipboardData.getData('text'), index);
-    };
-    cell.onkeydown = event => {
-      if (authComposing || event.isComposing || event.keyCode === 229) return;
-      if (event.key === 'Backspace') {
-        event.preventDefault();
-        editAuth();
-        const target = cell.value ? index : Math.max(index - 1, 0);
-        authCells[target].value = '';
-        authCells[target].focus();
-        authReady();
-      } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-        event.preventDefault();
-        authCells[Math.max(0, Math.min(5, index + (event.key === 'ArrowLeft' ? -1 : 1)))].focus();
-      }
-    };
-  });
-  const showAuth = (invalid = false) => {
-    showConnection(t('conn.authPlaceholder'));
-    authForm.reset();
-    legacyToken = '';
-    authForm.hidden = false;
-    $('authError').textContent = '';
-    $('authError').hidden = true;
-    authForm.classList.toggle('invalid', Boolean(invalid));
-    for (const cell of authCells) cell.setAttribute('aria-invalid', String(Boolean(invalid)));
-    authReady();
-    setTimeout(() => authCells[0].focus(), 0);
-  };
   onLanguageChange(() => {
-    if (!authForm.hidden) $('connectionTitle').textContent = t('conn.authPlaceholder');
     if (!$('unlockForm').hidden) $('connectionTitle').textContent = t('unlock.title');
   });
-  authForm.onsubmit = async (event) => {
-    event.preventDefault();
-    if (authPending || (!legacyToken && !authCells.every(cell => cell.value))) return;
-    const token = legacyToken || authCells.map(cell => cell.value).join('');
-    authPending = true;
-    authReady();
-    try {
-      await api('/api/auth', 'POST', { token });
-      authForm.reset();
-      legacyToken = '';
-      showConnection(t('conn.connecting'));
-      await load();
-    } catch {
-      showAuth(true);
-    } finally {
-      authPending = false;
-      authReady();
-    }
-  };
 
   const unlockForm = $('unlockForm');
   const unlockInput = $('unlockInput');
@@ -649,7 +565,7 @@ export function initConnectionAuth({ showConnection, getHost, load }) {
       showConnection(t('conn.connecting'));
       await load();
     } catch (error) {
-      if (error.authRequired) showAuth(true);
+      if (error.authRequired) showAuth();
       else {
         unlockForm.classList.remove('invalid');
         void unlockForm.offsetWidth;
@@ -664,5 +580,5 @@ export function initConnectionAuth({ showConnection, getHost, load }) {
       $('unlockSubmit').disabled = false;
     }
   };
-  return { showAuth, showLocked };
+  return { showLocked };
 }

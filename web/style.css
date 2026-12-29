@@ -276,35 +276,12 @@ body.view-mode {
 .connectionCard:has(.authForm:not([hidden])) .connectionBadge,
 .connectionCard:has(.authForm:not([hidden])) .connectionBrand span { display: none; }
 .connectionCard:has(.authForm:not([hidden])) .connectionBrand img { width: 40px; height: 40px; border-radius: 10px; }
-.authCode { display: flex; justify-content: center; gap: 6px; }
-.authCode input {
-  box-sizing: border-box;
-  width: 44px;
-  min-width: 0;
-  height: 48px;
-  padding: 0;
-  border: 1px solid #52525b;
-  border-radius: 10px;
-  background: #27272a;
-  color: #fafafa;
-  font: 600 23px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-  outline: none;
-  caret-color: transparent;
-  transition: transform 0.12s ease;
-}
-.authCode input:focus { border-color: #60a5fa; box-shadow: 0 0 0 3px #60a5fa33; transform: translateY(-1px); }
-.authForm.invalid .authCode input { border-color: #f87171; }
-.authForm.invalid .authCode input:focus { box-shadow: 0 0 0 3px #f8717126; }
-.authForm.invalid .authCode { animation: authShake 0.28s ease; }
 @keyframes authShake {
   25%, 75% { transform: translateX(-4px); }
   50% { transform: translateX(4px); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .authCode input { transition: none; }
-  .authForm.invalid .authCode, .authForm.invalid #unlockInput { animation: none; }
+  .authForm.invalid #unlockInput { animation: none; }
 }
 #unlockSubmit {
   min-height: 44px;

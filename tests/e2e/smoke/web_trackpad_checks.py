@@ -56,6 +56,7 @@ def run_trackpad_bottom_check(cdp: Any, base_url: str, status_state: dict[str, A
               video.dispatchEvent(new Event('resize'));
             })()""", sid)
             wait_until(lambda: cdp.evaluate("document.body.classList.contains('touch-mode') && !document.getElementById('touchCursor').hidden && !document.getElementById('mouseDock').hidden", sid), 'Mobile trackpad did not render')
+            wait_until(lambda: (lambda r: abs(r['width'] * 9 / 16 - (r['bottom'] - r['top'])) < 1)(read()), 'Picture was not laid out')
             base = read()
             cy = height * 0.45
             cx = width / 2

@@ -24,7 +24,6 @@
   "conn.connecting": "Conectando a tu escritorio…",
   "conn.connectingTo": "Conectando a {name}…",
   "conn.authPrompt": "Introduce el código de acceso para conectar",
-  "conn.authPlaceholder": "Código de acceso",
   "conn.connect": "Conectar",
   "conn.badToken": "Token incorrecto.",
   "conn.switchDirection": "Desconectar y cambiar",
