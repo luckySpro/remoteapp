@@ -1,0 +1,56 @@
+/* 五套皮肤。界面只使用这里的变量，新增皮肤只需加一组。色值取自用户给的风格文件，小字颜色按对比度略微加深。 */
+:root{--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;--sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Noto Sans CJK SC","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;
+ --label-font:var(--sans);--label-size:12px;--label-space:0;--label-weight:600;--mark-r:999px;--sw-r:999px;--glow:none;--card-line:var(--line);--corner:transparent}
+/* A 液态玻璃 */
+[data-skin=glass]{color-scheme:light;
+ --stage:radial-gradient(circle at 18% 20%,#60a5fa59,transparent 48%),radial-gradient(circle at 82% 24%,#a78bfa47,transparent 45%),radial-gradient(circle at 60% 85%,#38bdf83d,transparent 50%),linear-gradient(135deg,#e4ecf8,#edf2fb 50%,#e5ebf7);
+ --win:#f5f7fbf0;--win-line:#ffffffd9;--win-shadow:0 24px 60px -15px #0f172a2e;--bar:#ffffff9e;--foot:#ffffffa6;--line:#0000000f;
+ --card:#fff;--card-shadow:0 2px 10px #0f172a0a;--soft-card:#ffffffa6;--empty-line:1px dashed #cbd5e1;--inset:#f1f5f9;--field:#fff;--field-line:#cbd5e1;
+ --text:#0f172a;--text2:#526077;--text3:#5f6d84;--accent:#0067d6;--soft:#eaf3ff;--on-soft:#0062cc;--ico:linear-gradient(135deg,#eff6ff,#dbeafe);--ico-fg:#007aff;--ico-line:#bfdbfecc;
+ --btn:linear-gradient(180deg,#0c6fe0,#0062d3);--on-btn:#fff;--btn-shadow:0 4px 12px #0070f347,inset 0 1px 0 #ffffff40;--on:#007aff;--off:#b9c4d3;--knob:#fff;
+ --seg:#0000000e;--seg-line:transparent;--seg-on:#fff;--seg-fg:#526077;--seg-on-fg:#0f172a;--seg-shadow:0 1px 3px #0000001f;
+ --ok:#047857;--ok-bg:#dff7ec;--dot:#22c55e;--warn:#92500a;--warn-bg:#fff4dd;--bad:#b42318;--corner:#007aff80;--qr:#0f172a;--qr-bg:#f8fafc;
+ --r-win:20px;--r-card:16px;--r-btn:10px;--r-ico:12px;--r-seg:999px;--r-in:999px}
+/* B 暗夜微光 */
+[data-skin=obsidian]{color-scheme:dark;
+ --stage:radial-gradient(circle at 20% 15%,#38bdf829,transparent 45%),radial-gradient(circle at 85% 80%,#6366f12e,transparent 48%),linear-gradient(145deg,#05070b,#0b0f18 55%,#070a10);
+ --win:#0e1117;--win-line:#ffffff1f;--win-shadow:0 28px 70px -15px #000000d1,inset 0 1px 0 #ffffff14;--bar:#121620;--foot:#0b0e14;--line:#ffffff14;
+ --card:linear-gradient(180deg,#171c28,#131722);--card-shadow:inset 0 1px 0 #ffffff0f;--soft-card:#121620;--empty-line:1px solid #ffffff14;--inset:#1d2432;--field:#090b10;--field-line:#364152;
+ --text:#f1f5f9;--text2:#a3b1c6;--text3:#8b9ab0;--accent:#7db4ff;--soft:#3b82f629;--on-soft:#93c5fd;--ico:#3b82f629;--ico-fg:#60a5fa;--ico-line:#60a5fa47;
+ --btn:#2563eb;--on-btn:#fff;--btn-shadow:0 0 22px #3b82f657,inset 0 1px 0 #ffffff33;--on:#3b82f6;--off:#3a475c;--knob:#fff;
+ --seg:#090b10;--seg-line:#ffffff12;--seg-on:#1d2432;--seg-fg:#8b9ab0;--seg-on-fg:#fff;--seg-shadow:inset 0 1px 0 #ffffff14;
+ --ok:#34d399;--ok-bg:#10b98121;--dot:#34d399;--warn:#fbbf24;--warn-bg:#f59e0b21;--bad:#fca5a5;--qr:#0e1117;--qr-bg:#fff;
+ --glow:radial-gradient(circle at 0 0,#3b82f638,transparent 180px);--label-space:.06em;
+ --r-win:18px;--r-card:14px;--r-btn:9px;--r-ico:10px;--r-seg:9px;--r-in:6px}
+/* C 瑞士极简 */
+[data-skin=swiss]{color-scheme:light;
+ --stage:radial-gradient(circle at 80% 15%,#d6d3ca73,transparent 50%),linear-gradient(135deg,#eceae4,#e5e2db);
+ --win:#f6f5f0;--win-line:#d8d4cc;--win-shadow:0 22px 50px -18px #18181b2e;--bar:#faf9f6;--foot:#faf9f6;--line:#e4e0d8;
+ --card:#fff;--card-shadow:none;--soft-card:#faf9f6;--empty-line:1px solid #e4e0d8;--inset:#efece5;--field:#fff;--field-line:#c7c2b8;
+ --text:#18181b;--text2:#5b5b63;--text3:#6b665f;--accent:#18181b;--soft:#efece5;--on-soft:#18181b;--ico:#f4f3ee;--ico-fg:#18181b;--ico-line:#e5e2da;
+ --btn:#18181b;--on-btn:#fff;--btn-shadow:none;--on:#18181b;--off:#b9b3a8;--knob:#fff;
+ --seg:#efece5;--seg-line:#ddd9d0;--seg-on:#fff;--seg-fg:#5b5b63;--seg-on-fg:#18181b;--seg-shadow:0 1px 2px #0000000f;
+ --ok:#15803d;--ok-bg:transparent;--dot:#16a34a;--warn:#8a4b08;--warn-bg:#f8eedb;--bad:#a4261b;--qr:#18181b;--qr-bg:#faf9f6;
+ --label-space:.08em;--mark-r:6px;--sw-r:4px;
+ --r-win:14px;--r-card:12px;--r-btn:8px;--r-ico:7px;--r-seg:8px;--r-in:6px}
+/* D 柔和便当盒 */
+[data-skin=bento]{color-scheme:light;
+ --stage:radial-gradient(circle at 15% 15%,#c4b5fd73,transparent 45%),radial-gradient(circle at 85% 20%,#93c5fd6b,transparent 45%),radial-gradient(circle at 50% 90%,#fbcfe861,transparent 50%),linear-gradient(135deg,#eef2ff,#f5f3ff 50%,#fdf2f8);
+ --win:#f7f8ff;--win-line:#ffffffeb;--win-shadow:0 26px 64px -16px #4f46e538;--bar:transparent;--foot:#ffffffd9;--line:#e0e7ff;
+ --card:linear-gradient(135deg,#eef2ff,#fff 55%,#f5f3ff);--card-line:#fff;--card-shadow:0 8px 24px -6px #6366f124;--soft-card:#ffffffeb;--empty-line:1px solid #e0e7ff;--inset:#eef2ff;--field:#fff;--field-line:#c7d0f5;
+ --text:#1e1b4b;--text2:#5a6480;--text3:#626b86;--accent:#4f46e5;--soft:#eaeeff;--on-soft:#4338ca;--ico:linear-gradient(135deg,#6366f1,#8b5cf6);--ico-fg:#fff;--ico-line:transparent;
+ --btn:linear-gradient(90deg,#4f46e5,#7c3aed);--on-btn:#fff;--btn-shadow:0 8px 20px #6366f157;--on:#6366f1;--off:#b9c2dd;--knob:#fff;
+ --seg:#ffffffe6;--seg-line:#e0e7ff;--seg-on:#e7ebff;--seg-fg:#5a6480;--seg-on-fg:#4338ca;--seg-shadow:none;
+ --ok:#047857;--ok-bg:#d1fae5d9;--dot:#10b981;--warn:#92500a;--warn-bg:#fff1d9;--bad:#b42318;--qr:#312e81;--qr-bg:#fff;--label-weight:700;
+ --r-win:24px;--r-card:20px;--r-btn:999px;--r-ico:14px;--r-seg:999px;--r-in:999px}
+/* E 极客面板 */
+[data-skin=terminal]{color-scheme:dark;
+ --stage:radial-gradient(#10b98129 1px,transparent 1px) 0 0/18px 18px,radial-gradient(circle at 75% 20%,#10b98124,transparent 45%),#06090c;
+ --win:#0b1015;--win-line:#1e2b38;--win-shadow:0 28px 70px -15px #000000e6;--bar:#0f161e;--foot:#080c10;--line:#1e2b38;
+ --card:#111922;--card-shadow:none;--soft-card:#0e141c;--empty-line:1px dashed #2c4054;--inset:#18222e;--field:#080c10;--field-line:#334659;
+ --text:#e6edf3;--text2:#9fb1c3;--text3:#8395a7;--accent:#34d399;--soft:#10b98126;--on-soft:#34d399;--ico:#10b9811f;--ico-fg:#34d399;--ico-line:#10b98152;
+ --btn:#10b981;--on-btn:#042117;--btn-shadow:none;--on:#10b981;--off:#334659;--knob:#e6edf3;
+ --seg:#080c10;--seg-line:#1e2b38;--seg-on:#10b98126;--seg-fg:#8395a7;--seg-on-fg:#34d399;--seg-shadow:inset 0 0 0 1px #10b98152;
+ --ok:#34d399;--ok-bg:#10b9811a;--dot:#34d399;--warn:#fbbf24;--warn-bg:#f59e0b1c;--bad:#fca5a5;--qr:#0b1015;--qr-bg:#fff;
+ --label-font:var(--mono);--mark-r:5px;--sw-r:4px;
+ --r-win:14px;--r-card:10px;--r-btn:7px;--r-ico:8px;--r-seg:7px;--r-in:5px}
