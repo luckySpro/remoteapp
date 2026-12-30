@@ -24,10 +24,13 @@ public static class P {
   [DllImport("Magnification")] public static extern bool MagSetFullscreenColorEffect(float[] m);
   [DllImport("Magnification")] public static extern bool MagGetFullscreenColorEffect(float[] m);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int l, t, r, b; }
+  [DllImport("gdi32")] static extern bool BitBlt(IntPtr d, int x, int y, int w, int h, IntPtr s, int a, int b, uint op);
+  [DllImport("user32")] static extern IntPtr GetDC(IntPtr h);
+  [DllImport("user32")] static extern int ReleaseDC(IntPtr h, IntPtr d);
   static void Pump(int ms) { var end = Environment.TickCount + ms; while (Environment.TickCount < end) { Application.DoEvents(); Thread.Sleep(10); } }
   static double Shot(string name) {
     var v = SystemInformation.VirtualScreen; var bmp = new Bitmap(v.Width, v.Height);
-    using (var g = Graphics.FromImage(bmp)) g.CopyFromScreen(v.Location, Point.Empty, v.Size, CopyPixelOperation.SourceCopy | CopyPixelOperation.CaptureBlt);
+    using (var g = Graphics.FromImage(bmp)) { var to = g.GetHdc(); var from = GetDC(IntPtr.Zero); BitBlt(to, 0, 0, v.Width, v.Height, from, v.X, v.Y, 0x40CC0020); ReleaseDC(IntPtr.Zero, from); g.ReleaseHdc(to); }
     bmp.Save("smoke-out/" + name + ".png"); double sum = 0; int n = 0, lit = 0;
     for (int y = 5; y < v.Height; y += 11) for (int x = 5; x < v.Width; x += 11) { var c = bmp.GetPixel(x, y); sum += c.GetBrightness(); if (c.GetBrightness() > .02) lit++; n++; }
     Console.WriteLine("SHOT " + name + " brightness=" + (sum / n).ToString("0.000") + " lit=" + (100 * lit / n) + "%"); return sum / n;
