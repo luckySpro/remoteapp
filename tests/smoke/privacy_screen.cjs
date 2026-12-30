@@ -39,11 +39,13 @@ if CommandLine.arguments.contains("move") {
   CFRunLoopRunInMode(.defaultMode, 0.6, false)
 }
 let now = CGEvent(source: nil)!.location
+// The move above goes at least 200 points. The lock puts the arrow back on a whole point, less than one away.
+let moved = hypot(now.x - from.x, now.y - from.y) > 2
 let level = Int(CGShieldingWindowLevel())
 let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as! [[String: Any]]
 let covers = list.filter { $0["kCGWindowLayer"] as? Int == level && $0["kCGWindowOwnerName"] as? String == "RemoteApp" && ($0["kCGWindowAlpha"] as? Double ?? 0) == 1 }
 let high = list.filter { ($0["kCGWindowLayer"] as? Int ?? 0) > 100 }.map { "\\($0["kCGWindowOwnerName"] ?? "") \\($0["kCGWindowLayer"] ?? "")" }
-let answer: [String: Any] = ["from": "\\(from)", "now": "\\(now)", "high": high, "moved": now != from, "arrived": arrived, "covers": covers.count, "screens": NSScreen.screens.count]
+let answer: [String: Any] = ["from": "\\(from)", "now": "\\(now)", "high": high, "moved": moved, "arrived": arrived, "covers": covers.count, "screens": NSScreen.screens.count]
 print(String(data: try! JSONSerialization.data(withJSONObject: answer), encoding: .utf8)!)`;
 const WINDOWS_TOOL = `param([switch]$move)
 Add-Type -ReferencedAssemblies System.Drawing, System.Windows.Forms -TypeDefinition @'
