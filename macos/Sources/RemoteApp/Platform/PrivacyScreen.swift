@@ -1,5 +1,6 @@
 import AppKit
 import CTailRTC
+import ImageIO
 import os
 
 struct PrivacyScreenError: LocalizedError {
@@ -27,7 +28,7 @@ final class PrivacyScreen {
     private var seed: UInt32 = 0
     private var changedAt: TimeInterval = 0
 
-    var windowNumbers: Set<CGWindowID> { Set(windows.map { CGWindowID($0.windowNumber) }) }
+    var windowNumbers: Set<CGWindowID> { Set(windows.map { CGWindowID(clamping: $0.windowNumber) }) }
 
     /// Puts the windows in place, still invisible. The captures must leave them out before `reveal`.
     func prepare(computer: String, isWanted: @escaping () -> Bool) throws {
@@ -145,7 +146,8 @@ private final class CurtainWindow: NSWindow {
         backgroundColor = .clear
         hasShadow = false
         animationBehavior = .none
-        alphaValue = 0
+        // Not quite invisible, or the list of what can be captured would leave it out.
+        alphaValue = 0.01
         art.wantsLayer = true
         contentView = art
         setFrame(screen.frame, display: true)
@@ -216,7 +218,7 @@ private enum CurtainPen {
         context.fillPath()
     }
 
-    private static func line(_ text: UnsafePointer<CChar>?, _ size: Double, _ bold: Int32, _ colour: UInt32 = 0) -> NSAttributedString {
+    private static func styled(_ text: UnsafePointer<CChar>?, _ size: Double, _ bold: Int32, _ colour: UInt32 = 0) -> NSAttributedString {
         NSAttributedString(string: text.map { String(cString: $0) } ?? "", attributes: [
             .font: NSFont.systemFont(ofSize: size, weight: bold != 0 ? .semibold : .regular),
             .foregroundColor: NSColor(cgColor: self.colour(colour)) ?? .black
@@ -228,11 +230,11 @@ private enum CurtainPen {
         ra_curtain_pen(
             context: Unmanaged.passUnretained(context).toOpaque(),
             rect: { context, colour, x, y, width, height, radius in
-                fill(target(context), CurtainPen.colour(colour), CGRect(x: x, y: y, width: width, height: height), radius)
+                CurtainPen.fill(CurtainPen.target(context), CurtainPen.colour(colour), CGRect(x: x, y: y, width: width, height: height), radius)
             },
             disc: { context, colour, x, y, radius, clip in
                 guard let clip else { return }
-                let context = target(context)
+                let context = CurtainPen.target(context)
                 context.saveGState()
                 context.clip(to: CGRect(x: clip[0], y: clip[1], width: clip[2], height: clip[3]))
                 context.setFillColor(CurtainPen.colour(colour))
@@ -241,7 +243,7 @@ private enum CurtainPen {
             },
             triangle: { context, colour, points in
                 guard let points else { return }
-                let context = target(context)
+                let context = CurtainPen.target(context)
                 context.setFillColor(CurtainPen.colour(colour))
                 context.move(to: CGPoint(x: points[0], y: points[1]))
                 context.addLine(to: CGPoint(x: points[2], y: points[3]))
@@ -249,13 +251,13 @@ private enum CurtainPen {
                 context.fillPath()
             },
             shade: { context, opacity, x, y, width, height, radius in
-                fill(target(context), CGColor(gray: 0, alpha: opacity), CGRect(x: x, y: y, width: width, height: height), radius)
+                CurtainPen.fill(CurtainPen.target(context), CGColor(gray: 0, alpha: opacity), CGRect(x: x, y: y, width: width, height: height), radius)
             },
             text: { _, colour, text, x, y, size, bold in
-                let line = line(text, size, bold, colour)
+                let line = CurtainPen.styled(text, size, bold, colour)
                 line.draw(at: NSPoint(x: x, y: y - line.size().height / 2))
             },
-            measure: { _, text, size, bold in line(text, size, bold).size().width }
+            measure: { _, text, size, bold in CurtainPen.styled(text, size, bold).size().width }
         )
     }
 }
@@ -268,7 +270,7 @@ private final class LocalInputLock: @unchecked Sendable {
     private static let unlockAfter: TimeInterval = 10
     private static let exitAfter: TimeInterval = 20
 
-    private struct State {
+    private struct State: @unchecked Sendable {
         var lastBeat = ProcessInfo.processInfo.systemUptime
         var heldKeys: Set<Int64> = []
         var heldButtons: Set<Int64> = []
@@ -310,7 +312,7 @@ private final class LocalInputLock: @unchecked Sendable {
 
     func stop() {
         if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
-        let loop = state.withLock { state in
+        let loop = state.withLockUnchecked { state in
             state.stopped = true
             return state.runLoop
         }
@@ -325,7 +327,7 @@ private final class LocalInputLock: @unchecked Sendable {
         let source = CFMachPortCreateRunLoopSource(nil, tap, 0)
         CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
         let loop = CFRunLoopGetCurrent()
-        state.withLock { $0.runLoop = loop }
+        state.withLockUnchecked { $0.runLoop = loop }
         while !state.withLock({ $0.stopped }) {
             CFRunLoopRunInMode(.defaultMode, 1, false)
             if silence > Self.exitAfter, !state.withLock({ $0.stopped }) {
