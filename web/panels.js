@@ -51,6 +51,7 @@ export function installPanels({
   getSelectionGeneration,
   isSelectionCurrent,
   connect,
+  onModeBusy,
   hdrChanged,
   onHdrChange,
   load,
@@ -352,9 +353,9 @@ export function installPanels({
         if (hdrChanged() || updated.reconnectRequired || !getCurrent()?.id || connState === 'failed' || connState === 'disconnected' || connState === 'closed') return connect();
       };
       if (hostData.platform === 'windows') {
-        disposeModes = windowsDisplayModes(modeHost, getDisplay(), modeChanged, () => getCurrent()?.id);
+        disposeModes = windowsDisplayModes(modeHost, getDisplay(), modeChanged, () => getCurrent()?.id, onModeBusy);
       } else {
-        disposeModes = displayModeControls(modeHost, getDisplay().id, modeChanged, hostData);
+        disposeModes = displayModeControls(modeHost, getDisplay().id, modeChanged, hostData, onModeBusy);
       }
     };
     syncOpenDisplayPanel = (updated) => {

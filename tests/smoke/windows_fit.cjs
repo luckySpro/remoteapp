@@ -80,6 +80,8 @@ let page;
   };
   const press = async (page) => {
     await page.click('#raFit');
+    await sleep(500);
+    await page.screenshot({ path: path.join(OUT, 'fit-moving.png') });
     await page.waitForFunction(() => !document.getElementById('raFit').disabled, null, { timeout: 90000 });
     await sleep(4000);
     console.log('message', await page.evaluate(() => document.getElementById('raToast').textContent));
@@ -143,7 +145,7 @@ let page;
   browser ||= await chromium.launch({ channel: 'chrome' }).catch(() => null);
   if (browser) {
     const page = await browser.newPage({ viewport: { width: 960, height: 684 } });
-    for (const name of ['fit-on.png', 'fit-program.png', 'fit-off.png', 'fit-failure.png', 'fit-desktop.png']) {
+    for (const name of ['fit-moving.png', 'fit-on.png', 'fit-program.png', 'fit-off.png', 'fit-failure.png', 'fit-desktop.png']) {
       const file = path.join(OUT, name);
       if (!fs.existsSync(file)) continue;
       await page.setContent(`<body style="margin:0"><img width="960" src="data:image/png;base64,${fs.readFileSync(file).toString('base64')}">`);

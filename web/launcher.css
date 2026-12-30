@@ -227,3 +227,17 @@ body.ra-open #viewer{inset:44px 0 0;border-radius:0}
 @media(prefers-reduced-motion:reduce){
 .ra *,.ra *::before{transition:none!important;animation:none!important}
 }
+/* The remote display changes its size: the last picture stretches to the new room until the new one is there */
+#morph{position:absolute;inset:0;z-index:2;overflow:hidden;pointer-events:none;background:var(--inset);transition:opacity .3s ease}
+#morph canvas{display:block;width:100%;height:100%;transform-origin:0 0;transition:transform .45s cubic-bezier(.2,.8,.2,1),filter .45s ease}
+#morph::after{content:"";position:absolute;inset:0;opacity:0;background:linear-gradient(100deg,transparent 35%,#ffffff2e 50%,transparent 65%) 0 0/250% 100%;transition:opacity .3s}
+#morph.on canvas{filter:blur(14px) saturate(1.1)}
+#morph.on::after{opacity:1;animation:morphSweep 1.5s ease-in-out infinite}
+#morph.out{opacity:0}
+@keyframes morphSweep{from{background-position:120% 0}to{background-position:-20% 0}}
+@media (prefers-reduced-motion:reduce){#morph canvas{transition:none}#morph.on::after{animation:none;opacity:0}}
+/* Pages, cards and the last picture of a window come and go softly */
+@keyframes raFade{from{opacity:0}}
+.ra #raHome,.ra #raBar,.ra #raLock,#raDialog[open]{animation:raFade .18s ease}
+#raPoster,#connection{transition:opacity .2s ease,display .2s allow-discrete}
+#raPoster[hidden],#connection[hidden]{opacity:0;pointer-events:none}

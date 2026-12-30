@@ -369,12 +369,18 @@ test('a fitted Windows desktop fills the picture area and follows its size', { t
     await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${installPeer.toString()})()` });
     await cdp.send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/display/display-1` });
     await cdp.wait(ready);
+    // A soft cover hides the jump to the new size, and is gone once the new picture is there.
+    await cdp.evaluate(`new MutationObserver((records) => {
+      for (const { addedNodes } of records) for (const node of addedNodes) if (node.id === 'morph') window.covers = (window.covers || 0) + 1;
+    }).observe(document.getElementById('viewer'), { childList: true })`);
     await cdp.evaluate("document.getElementById('raFit').click()");
     await fills();
+    await cdp.wait("window.covers === 1 && !document.getElementById('morph')");
     await cdp.wait("!document.getElementById('raFit').disabled");
     assert.equal(virtual.primary, true, 'icons and new windows stay on the other display');
     await resize(1400, 700);
     await fills();
+    await cdp.wait("window.covers === 2 && !document.getElementById('morph')");
     await delay(1500);
     assert.equal(asked.length, 3, 'one request to add it, one for its role and one for the new size');
 

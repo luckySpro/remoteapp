@@ -12,6 +12,7 @@ import { $, initOverlay } from './overlay.js';
 import { initSession } from './session.js';
 import { installLauncher } from './launcher.js';
 import { createWindowMap } from './window-map.js';
+import { createMorph } from './morph.js';
 
 function measureViewerHz() {
   return new Promise((resolve) => {
@@ -76,6 +77,7 @@ function startViewer() {
   let launcher;
   let view = null; // { id, release } while one application window is on screen
   const windowMap = createWindowMap();
+  const morph = createMorph({ video, stage, viewer: $('viewer') });
 
   const getHost = () => host;
   const getDisplay = () => display;
@@ -375,7 +377,18 @@ function startViewer() {
     }
   }
 
-  async function selectDisplay(next, push, generation = beginSelection(), matchViewer = true) {
+  /** Every change of the desktop display passes here, so this is where the picture changes over softly. */
+  async function selectDisplay(next, ...rest) {
+    const live = display && getCurrent()?.id && !launcher.isHome() && !view;
+    if (live && (next.id !== display.id || !sameSize(next, display))) morph.start();
+    try {
+      await switchToDisplay(next, ...rest);
+    } finally {
+      morph.finish(display);
+    }
+  }
+
+  async function switchToDisplay(next, push, generation = beginSelection(), matchViewer = true) {
     if (!isSelectionCurrent(generation)) return;
     const isWin = host.platform === 'windows';
     // By role: the id of a virtual display changes when its driver loads a new size.
@@ -632,6 +645,7 @@ function startViewer() {
       const follows = !touchViewer && (!roomTarget || sameSize(now, roomTarget) || sameSize(now, target));
       if (follows) roomTarget = target;
       if (now.primary && (!follows || sameSize(now, target))) return;
+      if (follows && !sameSize(now, target)) morph.start();
       const updated = await api('/api/displays/virtual/mode', 'POST',
         { ...(follows ? target : {}), primary: true, sessionID: getCurrent()?.id });
       if (stale()) return;
@@ -644,7 +658,19 @@ function startViewer() {
     } catch {
       // The picture stays usable as it is.
     } finally {
+      morph.finish(display);
       followingRoom = false;
+    }
+  }
+
+  async function softly(change) {
+    morph.start();
+    let shown;
+    try {
+      await change();
+      shown = view ? stage.getBoundingClientRect() : display;
+    } finally {
+      morph.finish(shown);
     }
   }
 
@@ -847,14 +873,14 @@ function startViewer() {
       if (toolbar.classList.contains('collapsed')) reveal(6000);
       else collapse();
     },
-    fitScreen,
-    unfitScreen,
+    fitScreen: () => softly(fitScreen),
+    unfitScreen: () => softly(unfitScreen),
     isFitted: () => Boolean(display?.isVirtual),
     onFullScreen: () => {
       reveal(3000);
       // The room for the picture is only known now, so a virtual display is matched again.
       // followRoom() does this for a Windows desktop.
-      if (display?.isVirtual && (view || host?.platform !== 'windows')) setTimeout(() => fitScreen().catch(() => {}), 500);
+      if (display?.isVirtual && (view || host?.platform !== 'windows')) setTimeout(() => softly(fitScreen).catch(() => {}), 500);
     },
     showKeyboard: () => $('dockKeyboard').click(),
     getStats: async () => {
@@ -919,6 +945,7 @@ function startViewer() {
     getSelectionGeneration,
     isSelectionCurrent,
     connect: session.connect,
+    onModeBusy: (busy) => (busy ? morph.start() : morph.finish(display)),
     hdrChanged: session.hdrChanged,
     onHdrChange: session.onHdrChange,
     load,
