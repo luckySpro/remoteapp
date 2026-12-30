@@ -105,11 +105,25 @@ bool holdsKey(bool own) {
     return down;
 }
 
+// Displays that just came or went keep moving windows and wallpaper for a while.
+void waitForStillDesktop() {
+    auto last = photograph(L"");
+    for (int still = 0, tries = 0; still < 3 && tries < 40; ++tries) {
+        Sleep(500);
+        auto now = photograph(L"");
+        const int changed = difference(last, now);
+        if (changed) std::printf("the desktop still changes by %d%%\n", changed);
+        still = changed ? 0 : still + 1;
+        last = std::move(now);
+    }
+}
+
 int run(bool service) {
     const std::wstring folder = L"smoke-out\\privacy-";
     CreateDirectoryW(L"smoke-out", nullptr);
     check(privacy::supported(), "this Windows supports it");
     check(privacy::coversShell() == service, service ? "has the rights of the service" : "has the rights of a normal program");
+    waitForStillDesktop();
     const auto before = photograph(folder + L"desktop");
     check(moves(false) && holdsKey(false), "input works before");
 
@@ -125,7 +139,7 @@ int run(bool service) {
           "it lies over every screen");
     Sleep(500);
     privacy::keepUp();
-    int changed = difference(before, photograph(L""));
+    int changed = difference(before, photograph(folder + (service ? L"capture-service" : L"capture")));
     std::printf("a capture changed by %d%%\n", changed);
     check(changed <= 3, "a capture does not see it");
     check(!moves(false), "the mouse beside the computer is blocked");
