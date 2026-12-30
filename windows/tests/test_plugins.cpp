@@ -1,6 +1,7 @@
 // Installs, updates, starts and removes a small plugin. test_plugins.py serves it.
 #include "Plugins.h"
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <string>
 #include <windows.h>
@@ -33,6 +34,11 @@ static void use(const std::string &base, const char *list) {
 }
 
 int main(int argc, char **argv) {
+    // The plugin is this program too: it writes down how it was started.
+    if (argc == 4 && std::string(argv[1]) == "--plugin") {
+        std::ofstream(std::getenv("OUT")) << argv[2] << '|' << argv[3] << '\n';
+        return 0;
+    }
     if (argc != 3) return 2;
     const std::string base = argv[1], out = argv[2];
     use(base, "1.json");
@@ -43,7 +49,7 @@ int main(int argc, char **argv) {
 
     CHECK(plugins::act("install", "demo").empty());
     CHECK(stateHas("\"installed\":{\"demo\":\"1.0.0\"}"));
-    CHECK(output(out) == "1.0.0 \"a b\"");
+    CHECK(output(out) == "1.0.0|a b");
 
     // Left running: it comes back with RemoteApp. Stopped: it does not.
     Sleep(300);

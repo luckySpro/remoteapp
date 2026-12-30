@@ -16,7 +16,7 @@
   },
   {
     "id": "mount",
-    "name": { "zh": "文件夹", "en": "Folders" },
+    "name": { "zh": "挂载文件夹", "en": "Mount folders" },
     "about": {
       "zh": "把其他电脑上的文件夹挂载到这台电脑，像本地文件夹一样打开和修改。通过 SSH 连接，文件不会全部下载。",
       "en": "Opens folders of your other computers as if they were on this one. Uses SSH and does not download everything."

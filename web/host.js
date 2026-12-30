@@ -351,7 +351,7 @@ function pluginList() {
     const state = installing ? (job.state === 'downloading' ? T(`正在下载 ${Math.round(job.progress * 100)}%`, `Downloading ${Math.round(job.progress * 100)}%`) : T('正在安装', 'Installing'))
       : ui.plugin === id ? T('请稍等', 'One moment')
         : live ? T('正在运行', 'Running') : own ? T('已停止', 'Stopped') : version ? T('未安装', 'Not installed') : T('不支持这台电脑的系统', 'Not available for this computer');
-    const facts = [state, own && T('版本 ', 'Version ') + own, (!own || newer) && size && T('下载 ', 'Download ') + megabytes(size)].filter(Boolean).join(T('，', ', '));
+    const facts = [state, own && T('版本 ', 'Version ') + own, (!own || newer) && size && (installing ? T('共 ', 'of ') : T('下载 ', 'Download ')) + megabytes(size)].filter(Boolean).join(T('，', ', '));
     const act = (name, label, cls = 'act sub') => button(name, label, cls, id, working ? 'disabled' : '');
     const guide = live ? live.origin + live.help : help;
     const problem = failed?.id === id ? failed.error : '';
@@ -360,7 +360,7 @@ function pluginList() {
      ${installing ? `<div class="prog"><i style="width:${job.state === 'downloading' ? Math.round(job.progress * 100) : 100}%"></i></div>` : ''}
      ${problem ? `<small class="err" role="alert">${esc(pluginError(problem))}</small>` : ''}
      ${ui.confirm?.id === id ? `<div class="ask" role="alert"><small>${ui.confirm.what === 'remove' ? T('确定卸载？它的设置会保留。', 'Uninstall it? Its settings are kept.') : T('它正在工作。现在停止会中断正在做的事。', 'It is working on something. Stopping interrupts that.')}</small><div class="acts">${button('plugno', T('取消', 'Cancel'), 'act sub')}${button('plugyes', ui.confirm.what === 'remove' ? T('卸载', 'Uninstall') : T('仍然停止', 'Stop anyway'), 'act')}</div></div>`
-    : `<div class="acts">${guide ? button('open', T('使用说明', 'How to use'), 'act sub', guide) : ''}${!own ? '' : act('plugremove', T('卸载', 'Uninstall'))}${live ? act('plugstop', T('停止', 'Stop')) + button('open', T('打开', 'Open'), 'act sub', live.origin) : own ? act('plugstart', T('启动', 'Start'), newer ? 'act sub' : 'act') : ''}${newer ? act('pluginstall', T(`更新到 ${esc(version)}`, `Update to ${esc(version)}`), 'act') : !own && !live && version ? act('pluginstall', problem ? T('重试', 'Try again') : T('下载并安装', 'Download and install'), 'act') : ''}</div>`}</div>`;
+    : `<div class="acts">${guide ? button('open', T('使用说明', 'How to use'), 'act sub', guide) : ''}${!own ? '' : act('plugremove', T('卸载', 'Uninstall'))}${live ? act('plugstop', T('停止', 'Stop')) + button('open', T('打开', 'Open'), 'act sub', live.origin) : own ? act('plugstart', T('启动', 'Start'), newer ? 'act sub' : 'act') : ''}${newer && !installing ? act('pluginstall', T(`更新到 ${esc(version)}`, `Update to ${esc(version)}`), 'act') : !own && !live && version && !installing ? act('pluginstall', problem ? T('重试', 'Try again') : T('下载并安装', 'Download and install'), 'act') : ''}</div>`}</div>`;
   });
   if (cards.length) return cards;
   if (!managed()) return [row(T('现在不能管理插件', 'Plugins cannot be managed here'), T('请在 RemoteApp 自己的窗口里打开这一页。', 'Open this page in the window of RemoteApp itself.'))];
@@ -369,7 +369,7 @@ function pluginList() {
 }
 
 function pluginsPage() {
-  return section(T('插件', 'Plugins')) + `<p class="lead">${T('插件是单独下载的程序，装在你面前的这台电脑上。不装插件，RemoteApp 的大小和功能都不变。', 'Plugins are separate downloads for the computer you sit at. Without them RemoteApp stays as it is.')}</p>`
+  return `<p class="lead">${T('插件是单独下载的程序，装在你面前的这台电脑上。不装插件，RemoteApp 的大小和功能都不变。', 'Plugins are separate downloads for the computer you sit at. Without them RemoteApp stays as it is.')}</p>`
     + `<div class="list rows">${pluginList().join('')}</div>`
     + `<p class="lead">${T('插件运行时，“我控制的电脑”里每台电脑旁边会多出它的按钮。', 'While a plugin runs, its button appears next to each computer under “Computers I control”.')}</p>`;
 }
@@ -395,7 +395,7 @@ function settingsPage() {
     host.autoUpdate != null && row(T('自动更新', 'Automatic updates'), T('没有人连接时安装', 'Installed when nobody is connected'), sw('auto', host.autoUpdate, T('自动更新', 'Automatic updates'))),
     row(T('语言', 'Language'), '', seg('lang', [['', T('跟随系统', 'System')], ['zh-Hans', '中文'], ['en', 'English']], language, T('语言', 'Language'))),
   ) + section(T('插件', 'Plugins')) + rows(
-    row(T('插件管理', 'Manage plugins'), plugins.length ? T('正在运行：', 'Running: ') + esc(plugins.map((item) => T(item.zh, item.en)).join(T('、', ', '))) : T('远程开发、挂载其他电脑的文件夹等，按需下载', 'Remote development, folders of other computers and more, as separate downloads'), button('plugins', T('打开', 'Open'), 'act')),
+    row(T('插件管理', 'Manage plugins'), plugins.length ? T('正在运行：', 'Running: ') + esc(plugins.map((item) => T(item.zh, item.en)).join(T('、', ', '))) : T('远程开发、挂载其他电脑的文件夹，按需下载', 'Remote development, folders of other computers and more, as separate downloads'), button('plugins', T('打开', 'Open'), 'act')),
   ) + section(T('关于', 'About')) + rows(
     row('RemoteApp ' + esc(update.current), T('开源软件，AGPL-3.0 许可，基于 TailRemote 修改', 'Open source, AGPL-3.0, based on TailRemote'), update.available ? button('update', T(`更新到 ${esc(update.available)}`, `Update to ${esc(update.available)}`), 'act') : button('check', ui.checking ? T('正在检查', 'Checking') : T('检查更新', 'Check for updates'), 'act', '', ui.checking ? 'disabled' : '')),
     row(T('源代码', 'Source code'), 'github.com/luckySpro/remoteapp', button('open', T('打开', 'Open'), 'act', 'https://github.com/luckySpro/remoteapp')),
