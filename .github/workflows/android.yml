@@ -43,7 +43,7 @@ jobs:
           export JAVA_HOME=$JAVA_HOME_21_X64
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;36.0.0' > /dev/null || true
           cd android
-          ./gradlew --no-daemon --console=plain lintDebug assembleDebug assembleRelease
+          ./gradlew --no-daemon --console=plain assembleDebug assembleRelease
           ls -l app/build/outputs/apk/*/
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -81,6 +81,10 @@ jobs:
           adb install -g android/app/build/outputs/apk/debug/app-debug.apk
           adb logcat -c
           node android/test/phone.mjs "$(cat "$RUNNER_TEMP/link")" shots || { adb logcat -d > shots/logcat.log; exit 1; }
+
+      - name: Lint
+        if: success() || failure()
+        run: cd android && ./gradlew --no-daemon --console=plain lintDebug
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()

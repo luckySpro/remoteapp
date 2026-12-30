@@ -187,7 +187,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override
-    @SuppressWarnings("deprecation") // Android 11 and 12 have nothing else.
+    @SuppressWarnings({"deprecation", "GestureBackNavigation"}) // Android 11 and 12 have nothing else.
     public void onBackPressed() {
         back();
     }
