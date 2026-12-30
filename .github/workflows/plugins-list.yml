@@ -26,7 +26,10 @@ jobs:
           for entry in plugins/community/*.json; do
             tag=$(jq -r '"\(.id)-v\(.version)"' "$entry")
             [[ "$tag" =~ ^[a-z0-9-]+-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-            if gh release view "$tag" >/dev/null 2>&1; then
+            draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null || true)
+            # An upload that was cut off leaves a draft. A published release is never replaced.
+            if [[ "$draft" == true ]]; then gh release delete "$tag" --yes; fi
+            if [[ "$draft" == false ]]; then
               gh release download "$tag" --dir "files/$tag"
               continue
             fi
@@ -43,7 +46,7 @@ jobs:
           printf '%s\n' "$SIGNING_KEY" > "$RUNNER_TEMP/key.pem"
           cmp <(openssl pkey -in "$RUNNER_TEMP/key.pem" -pubout -outform DER) <(base64 -d .github/update-key.txt)
           for id in $(jq -r '.[].id' plugins/catalog.json); do
-            tag=$(gh release list --limit 100 --exclude-drafts --json tagName --jq '.[].tagName' | grep -E "^$id-v[0-9]+\.[0-9]+\.[0-9]+$" | sort -V | tail -1 || true)
+            tag=$(gh release list --limit 1000 --exclude-drafts --json tagName --jq '.[].tagName' | grep -E "^$id-v[0-9]+\.[0-9]+\.[0-9]+$" | sort -V | tail -1 || true)
             [[ -n "$tag" ]] || continue
             gh release download "$tag" --dir "files/$tag"
             (cd "files/$tag" && sha256sum --check *.sha256)

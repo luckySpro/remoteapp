@@ -303,6 +303,7 @@ test('real DataChannel loss recovers input while RTP stays connected', { timeout
     await exited;
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
-    await rm(profile, { recursive: true, force: true });
+    // Other processes of the browser may still be writing here for a moment.
+    await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });

@@ -96,7 +96,7 @@ test('a submitted plugin is complete, honest about its name and has a port of it
   const wrong = [
     { id: 'mount' }, { id: 'mount-pro' }, { id: '../ping' }, { version: '1.0' }, { port: 4177 }, { port: 80 }, { name: { zh: '测速' } }, { name: { zh: 'RemoteApp 官方', en: 'X' } },
     { help: 'http://example.com' }, { source: undefined }, { author: 'Ann\u202e' }, { license: '' }, { access: ['root'] }, { access: undefined }, { platforms: {} }, { extra: 1 },
-    ...[{ url: 'http://example.com/a.tar.gz' }, { url: 'https://example.com/a.zip' }, { sha256: 'A'.repeat(64) }, { size: 0 }, { run: ['../ping'] }, { run: ['/bin/sh'] }, { run: [] }]
+    ...[{ url: 'http://example.com/a.tar.gz' }, { url: 'https://example.com/a.zip' }, { sha256: 'A'.repeat(64) }, { size: 0 }, { run: ['../ping'] }, { run: ['/bin/sh'] }, { run: ['sh'] }, { run: [] }]
       .map((change) => ({ platforms: { 'linux-x64': { ...entry.platforms['linux-x64'], ...change } } })),
   ];
   for (const change of wrong) assert.notDeepEqual(checkEntry(`${change.id || 'ping'}.json`, { ...entry, ...change }), [], JSON.stringify(change));

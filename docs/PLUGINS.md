@@ -153,7 +153,7 @@ http://127.0.0.1:4180/#computer?name=Mac+mini&host=mini.tail1.ts.net&os=macos
 | `help` | 安装前就能看的使用说明：怎么准备、怎么用、连不上怎么办 |
 | `license` | 必须允许别人原样分发安装包 |
 | `access` | 插件会用到的权限，见下表。没有就写 `[]` |
-| `run` | 第一项是包里的程序，后面是参数，最多 8 项。Mac 上可以写 `.app` |
+| `run` | 第一项是包里的程序，要带文件夹名，例如 `example/example`，后面是参数，最多 8 项。Mac 上可以写 `.app` |
 
 `access` 会在安装前显示给用户：
 
