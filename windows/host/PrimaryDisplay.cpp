@@ -3,6 +3,7 @@
 #include "apps/AppWindows.h"
 #include <windows.h>
 #include <algorithm>
+#include <atomic>
 #include <string>
 #include <vector>
 
@@ -98,7 +99,9 @@ bool workArea(const std::wstring& name, RECT& area) {
         MONITORINFOEXW info{};
         info.cbSize = sizeof(info);
         if (!GetMonitorInfoW(monitor, &info) || _wcsicmp(info.szDevice, wanted.name.c_str()) != 0) return TRUE;
+        // In the coordinates of WINDOWPLACEMENT, which leave out a taskbar at the top or the left.
         wanted.area = info.rcWork;
+        OffsetRect(&wanted.area, info.rcMonitor.left - info.rcWork.left, info.rcMonitor.top - info.rcWork.top);
         wanted.found = true;
         return FALSE;
     }, reinterpret_cast<LPARAM>(&search));
@@ -174,7 +177,8 @@ bool giveToVirtual() {
     if (!before || wanted == list.end()) return false;
     if (before->isVirtual) return true;
     // Remembered first, so that a crash in between still finds its way back.
-    const std::wstring id = identity(before->name);
+    // An earlier note whose display is still missing stays: that one was the person's own choice.
+    const std::wstring id = remembered().empty() ? identity(before->name) : remembered();
     if (id.empty() || RegSetKeyValueW(HKEY_CURRENT_USER, key, value, REG_SZ, id.c_str(),
                                       static_cast<DWORD>((id.size() + 1) * sizeof(wchar_t))) != ERROR_SUCCESS) return false;
     const auto windows = windowsOn(before->name);
@@ -193,16 +197,23 @@ bool restore() {
     const auto* before = primaryOf(list);
     if (!before) return false;
     const Attached* wanted = nullptr;
+    const Attached* fallback = nullptr;
     for (const auto& item : list) {
         if (item.isVirtual) continue;
-        if (!wanted || identity(item.name) == id) wanted = &item;
+        fallback = &item;
+        if (identity(item.name) == id) wanted = &item;
     }
     // Without another display the virtual one has to stay; Windows chooses again when a monitor is connected.
-    if (before->isVirtual && wanted) {
+    const Attached* target = wanted ? wanted : before->isVirtual ? fallback : nullptr;
+    if (target && !target->primary) {
         const auto windows = windowsOn(before->name);
-        if (!makePrimary(wanted->name)) return false;
-        bring(windows, wanted->name);
+        if (!makePrimary(target->name)) return false;
+        bring(windows, target->name);
     }
+    // The remembered monitor may only be asleep, so the host asks again for about a minute.
+    static std::atomic<int> missing{0};
+    if (!wanted && fallback && ++missing < 20) return false;
+    missing = 0;
     forget();
     return true;
 }

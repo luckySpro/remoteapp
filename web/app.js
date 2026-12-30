@@ -1,6 +1,6 @@
 import { api, readStorage, writeStorage } from './api.js';
 import { setAudioOffer } from './codec.js';
-import { resolveOfferMaxSize, sameOfferMaxSize, viewerMatchTarget } from './display-mode.js';
+import { getDisplayModeVersion, resolveOfferMaxSize, sameOfferMaxSize, viewerMatchTarget } from './display-mode.js';
 import { installDisplaySwitcher } from './display-switcher.js';
 import { initLanguage, onLanguageChange, t } from './i18n.js';
 import { createZoom, createDesktopView } from './zoom.js';
@@ -394,18 +394,23 @@ function startViewer() {
     // By role: the id of a virtual display changes when its driver loads a new size.
     const modeOf = (body) => api('/api/displays/virtual/mode', 'POST', { ...body, sessionID: getCurrent()?.id });
     if (matchViewer && isWin) {
+      // A follow request on its way would otherwise give the virtual display its role back after this.
+      const following = followingRoom;
+      await following;
+      if (!isSelectionCurrent(generation)) return;
       const virtual = host.displays.find((item) => item.isVirtual);
       try {
         if (!next.isVirtual) {
           // The icons and new windows belong on the display in view, so the virtual one hands its role back.
-          if (virtual?.primary) await modeOf({ primary: false });
+          if (virtual && (virtual.primary || following)) await modeOf({ primary: false });
         } else if (!launcher.isHome()) { // on the app list the room is not known yet; followRoom() matches it later
           const target = phoneViewer ? {} : viewerMatchTarget('windows', { virtual: true });
           if (!phoneViewer) roomTarget = target;
           if (!next.primary || (!phoneViewer && !sameSize(next, target))) next = await modeOf({ ...target, primary: true });
         }
       } catch {
-        // Keep the current mode if the host cannot apply this one.
+        // Keep the current mode if the host cannot apply this one, and try again at the next size.
+        if (next.isVirtual) roomTarget = sizeOf(next);
       }
     } else if (next.isVirtual && matchViewer && !phoneViewer) {
       const target = viewerMatchTarget(host.platform, { virtual: true });
@@ -618,7 +623,9 @@ function startViewer() {
 
   let roomTarget = null; // the size last asked for; another one was chosen by hand and is left alone
   let roomTimer;
-  let followingRoom = false;
+  let followingRoom = null; // the request that is on its way
+  let modeBusy = false; // the person changes the resolution in the panel
+  const sizeOf = (item) => ({ width: item.pixelWidth, height: item.pixelHeight });
   const sameSize = (item, size) => item.pixelWidth === size.width && item.pixelHeight === size.height;
 
   /**
@@ -630,20 +637,29 @@ function startViewer() {
     roomTimer = setTimeout(followRoom, 600);
   }
 
-  async function followRoom() {
+  function followRoom() {
+    if (followingRoom || modeBusy || $('raFit').disabled) return followRoomSoon();
+    followingRoom = matchRoom().finally(() => { followingRoom = null; });
+  }
+
+  async function matchRoom() {
     const wanted = () => host?.platform === 'windows' && !launcher.isHome() && !view && display?.isVirtual && prefs;
     if (!wanted()) return;
-    if (followingRoom || $('raFit').disabled) return followRoomSoon();
-    followingRoom = true;
+    let before;
+    const version = getDisplayModeVersion();
     const generation = selectionGeneration;
     const stale = () => !isSelectionCurrent(generation) || !wanted();
     try {
       const status = await api('/api/status');
       const now = status.displays.find((item) => item.isVirtual);
       if (stale() || !now) return;
+      if (modeBusy || version !== getDisplayModeVersion()) return followRoomSoon();
       const target = viewerMatchTarget('windows', { virtual: true });
       const follows = !touchViewer && (!roomTarget || sameSize(now, roomTarget) || sameSize(now, target));
-      if (follows) roomTarget = target;
+      if (follows) {
+        before = sizeOf(now);
+        roomTarget = target;
+      }
       if (now.primary && (!follows || sameSize(now, target))) return;
       if (follows && !sameSize(now, target)) morph.start();
       const updated = await api('/api/displays/virtual/mode', 'POST',
@@ -656,10 +672,10 @@ function startViewer() {
       const state = getCurrent()?.pc?.connectionState;
       if (updated.reconnectRequired || !getCurrent()?.id || ['failed', 'disconnected', 'closed'].includes(state)) await session.connect();
     } catch {
-      // The picture stays usable as it is.
+      // The picture stays usable as it is, and the next size gets another try.
+      if (before) roomTarget = before;
     } finally {
       morph.finish(display);
-      followingRoom = false;
     }
   }
 
@@ -945,7 +961,11 @@ function startViewer() {
     getSelectionGeneration,
     isSelectionCurrent,
     connect: session.connect,
-    onModeBusy: (busy) => (busy ? morph.start() : morph.finish(display)),
+    onModeBusy: (busy) => {
+      modeBusy = busy;
+      if (busy) morph.start();
+      else morph.finish(display);
+    },
     hdrChanged: session.hdrChanged,
     onHdrChange: session.onHdrChange,
     load,
