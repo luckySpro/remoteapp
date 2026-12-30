@@ -900,7 +900,7 @@ function startViewer() {
       // followRoom() does this for a Windows desktop.
       if (display?.isVirtual && (view || host?.platform !== 'windows')) setTimeout(() => softly(fitScreen).catch(() => {}), 500);
     },
-    onLeaveFullScreen: refreshPin,
+    onLeaveFullScreen: collapse,
     showKeyboard: () => $('dockKeyboard').click(),
     getStats: async () => {
       const pc = getCurrent()?.pc;

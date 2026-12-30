@@ -915,9 +915,8 @@ export function installLauncher({ fitScreen, unfitScreen, isFitted, onFullScreen
     $('raFull').hidden = !document.fullscreenEnabled || (full() && !document.fullscreenElement);
     $('raFull').replaceChildren(ico(full() ? 'unfull' : 'full'));
     labels();
-    if (isHome()) return;
-    if (full()) onFullScreen();
-    else onLeaveFullScreen();
+    if (!full()) onLeaveFullScreen();
+    else if (!isHome()) onFullScreen();
   };
   document.addEventListener('fullscreenchange', syncFull);
   systemFull.addEventListener?.('change', syncFull);
