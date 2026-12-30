@@ -274,6 +274,7 @@ private final class LocalInputLock: @unchecked Sendable {
         var lastBeat = ProcessInfo.processInfo.systemUptime
         var heldKeys: Set<Int64> = []
         var heldButtons: Set<Int64> = []
+        var pointer = CGEvent(source: nil)?.location
         var runLoop: CFRunLoop?
         var stopped = false
     }
@@ -344,12 +345,20 @@ private final class LocalInputLock: @unchecked Sendable {
             return true
         }
         let sender = event.getIntegerValueField(.eventSourceUnixProcessID)
-        if sender == Int64(getpid()) { return true }
+        let isPointer = [.mouseMoved, .leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseDown, .rightMouseUp, .rightMouseDragged,
+                         .otherMouseDown, .otherMouseUp, .otherMouseDragged].contains(type)
+        if sender == Int64(getpid()) {
+            let place = event.location
+            if isPointer { state.withLock { $0.pointer = place } }
+            return true
+        }
         // The helper for password fields and the lock screen runs as root. Real devices have no sender at all.
         if sender != 0, event.getIntegerValueField(.eventSourceUserID) == 0 { return true }
         if silence > Self.unlockAfter { return true }
         let key = event.getIntegerValueField(.keyboardEventKeycode)
         let button = event.getIntegerValueField(.mouseEventButtonNumber)
+        // Without the event no application hears of the movement, but the arrow has moved already.
+        if isPointer, let place = state.withLock({ $0.pointer }), place != event.location { CGWarpMouseCursorPosition(place) }
         return state.withLock { state in
             switch type {
             case .keyUp, .flagsChanged: return state.heldKeys.remove(key) != nil

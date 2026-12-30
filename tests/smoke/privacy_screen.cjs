@@ -20,15 +20,27 @@ const file = (name) => { pictures.push(name); return path.join(OUT, name); };
 const MAC_TOOL = `import AppKit
 let from = CGEvent(source: nil)!.location
 let to = CGPoint(x: from.x < 400 ? 600 : 100, y: from.y < 300 ? 400 : 200)
+var arrived: [String] = []
 if CommandLine.arguments.contains("move") {
-  CGEvent(mouseEventSource: CGEventSource(stateID: .combinedSessionState), mouseType: .mouseMoved, mouseCursorPosition: to, mouseButton: .left)!.post(tap: .cghidEventTap)
-  usleep(400_000)
+  // Whatever gets here would reach the applications.
+  let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .tailAppendEventTap, options: .listenOnly, eventsOfInterest: ~0, callback: { _, type, event, _ in
+    if event.getIntegerValueField(.eventSourceUnixProcessID) == Int64(getpid()) {
+      arrived.append("\\(type.rawValue) of user \\(event.getIntegerValueField(.eventSourceUserID))")
+    }
+    return Unmanaged.passUnretained(event)
+  }, userInfo: nil)
+  if let tap { CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes) } else { arrived.append("no tap") }
+  let source = CGEventSource(stateID: .combinedSessionState)
+  CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: to, mouseButton: .left)!.post(tap: .cghidEventTap)
+  for down in [true, false] { CGEvent(keyboardEventSource: source, virtualKey: 0x71, keyDown: down)!.post(tap: .cghidEventTap) }
+  CFRunLoopRunInMode(.defaultMode, 0.6, false)
 }
 let now = CGEvent(source: nil)!.location
 let level = Int(CGShieldingWindowLevel())
 let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as! [[String: Any]]
 let covers = list.filter { $0["kCGWindowLayer"] as? Int == level && $0["kCGWindowOwnerName"] as? String == "RemoteApp" && ($0["kCGWindowAlpha"] as? Double ?? 0) == 1 }
-print("{\\"moved\\":\\(now != from),\\"covers\\":\\(covers.count),\\"screens\\":\\(NSScreen.screens.count)}")`;
+let answer: [String: Any] = ["moved": now != from, "arrived": arrived, "covers": covers.count, "screens": NSScreen.screens.count]
+print(String(data: try! JSONSerialization.data(withJSONObject: answer), encoding: .utf8)!)`;
 const WINDOWS_TOOL = `param([switch]$move)
 Add-Type -ReferencedAssemblies System.Drawing, System.Windows.Forms -TypeDefinition @'
 using System; using System.Runtime.InteropServices;
@@ -119,12 +131,12 @@ let page;
     const state = local(move);
     console.log(name, JSON.stringify(state));
     if (state.covers !== state.screens) fail(name + ': not every screen is covered');
-    if (move && state.moved) fail(name + ': the mouse beside the computer still works');
+    if (move && (state.moved || state.arrived?.length)) fail(name + ': the input beside the computer still works');
   };
   const free = (name) => {
     const state = local(true);
     console.log(name, JSON.stringify(state));
-    return state.covers ? name + ': still covered' : state.moved ? '' : name + ': the mouse beside the computer does not work';
+    return state.covers ? name + ': still covered' : state.moved && (!mac || state.arrived.length === 3) ? '' : name + ': the input beside the computer does not work';
   };
 
   page = await open();
@@ -135,11 +147,11 @@ let page;
   await press(true);
   await page.screenshot({ path: file('privacy-viewer-on.png') });
   await sleep(2500);
+  if (mac) spawnSync('screencapture', ['-x', '-D', '1', file('privacy-local.png')], { timeout: 20000 });
   covered('on');
   const seen = apart(plain, await sample());
   console.log('the remote picture changed by', seen.toFixed(2));
   if (seen > 12) fail('The remote picture shows the cover');
-  if (mac) spawnSync('screencapture', ['-x', '-D', '1', file('privacy-local.png')], { timeout: 20000 });
 
   // The viewer still works the computer.
   const at = () => (mac ? spawnSync(path.join(work, 'tool'), [], { encoding: 'utf8' }) : null);
