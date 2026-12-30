@@ -27,7 +27,7 @@ public static class P {
   static void Pump(int ms) { var end = Environment.TickCount + ms; while (Environment.TickCount < end) { Application.DoEvents(); Thread.Sleep(10); } }
   static double Shot(string name) {
     var v = SystemInformation.VirtualScreen; var bmp = new Bitmap(v.Width, v.Height);
-    using (var g = Graphics.FromImage(bmp)) g.CopyFromScreen(v.Location, Point.Empty, v.Size);
+    using (var g = Graphics.FromImage(bmp)) g.CopyFromScreen(v.Location, Point.Empty, v.Size, CopyPixelOperation.SourceCopy | CopyPixelOperation.CaptureBlt);
     bmp.Save("smoke-out/" + name + ".png"); double sum = 0; int n = 0, lit = 0;
     for (int y = 5; y < v.Height; y += 11) for (int x = 5; x < v.Width; x += 11) { var c = bmp.GetPixel(x, y); sum += c.GetBrightness(); if (c.GetBrightness() > .02) lit++; n++; }
     Console.WriteLine("SHOT " + name + " brightness=" + (sum / n).ToString("0.000") + " lit=" + (100 * lit / n) + "%"); return sum / n;
