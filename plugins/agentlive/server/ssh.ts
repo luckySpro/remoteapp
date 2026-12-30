@@ -211,8 +211,7 @@ async function openChannel(remote: SSHHost | Remote, start: StartSSH = startSSH)
     const child = launch(script, params, signal ? AbortSignal.any([timeout, signal]) : timeout)
     return new Promise<Buffer>((resolve, reject) => {
       const chunks: Buffer[] = []
-      let size = 0,
-        inputFailed = false
+      let size = 0
       child.stdout.on('data', (chunk: Buffer) => {
         size += chunk.length
         if (size > limit) {
@@ -220,16 +219,16 @@ async function openChannel(remote: SSHHost | Remote, start: StartSSH = startSSH)
           reject(new PublicError('远端响应超过大小限制。'))
         } else chunks.push(chunk)
       })
-      child.stdin.on('error', () => {
-        inputFailed = true
-      })
+      // A command may exit before it reads all input. Its exit code and output decide, not a closed pipe:
+      // uploads compare the size remotely, and every response is parsed strictly.
+      child.stdin.on('error', () => {})
       child.on('error', (err: NodeJS.ErrnoException) => {
         if (signal?.aborted) reject(signal.reason)
         else if (timeout.aborted) reject(new PublicError(sshNotices.timeout))
         else reject(err.code === 'ENOENT' ? missingClient() : failure(null))
       })
       child.on('close', (code) => {
-        if (code !== 0 || inputFailed)
+        if (code !== 0)
           reject(failure(code, script === preflight ? project : undefined))
         else resolve(Buffer.concat(chunks))
       })
