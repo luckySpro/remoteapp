@@ -142,6 +142,8 @@ private final class CurtainWindow: NSWindow {
         collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         // The viewer's clicks go to the windows below.
         ignoresMouseEvents = true
+        // It has to show even when RemoteApp itself is hidden.
+        canHide = false
         // The picture is opaque. The window does not say so, or the applications below would stop drawing.
         isOpaque = false
         backgroundColor = .clear

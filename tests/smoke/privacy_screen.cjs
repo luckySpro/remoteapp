@@ -155,6 +155,15 @@ let page;
   if (problem) report(problem);
   const plain = await sample();
   await page.screenshot({ path: file('privacy-viewer-off.png') });
+  if (mac) {
+    // Someone may have hidden RemoteApp, or it starts hidden with the computer.
+    fs.writeFileSync(path.join(work, 'hide.swift'), `import AppKit
+for app in NSWorkspace.shared.runningApplications where app.executableURL?.lastPathComponent == "RemoteApp" { print("hide", app.processIdentifier, app.hide()) }
+RunLoop.main.run(until: Date(timeIntervalSinceNow: 1))
+for app in NSWorkspace.shared.runningApplications where app.executableURL?.lastPathComponent == "RemoteApp" { print("hidden", app.processIdentifier, app.isHidden) }`);
+    spawnSync('swiftc', ['hide.swift', '-o', 'hide'], { cwd: work });
+    console.log(spawnSync(path.join(work, 'hide'), [], { encoding: 'utf8' }).stdout.trim());
+  }
   await press(true);
   await page.screenshot({ path: file('privacy-viewer-on.png') });
   await sleep(2500);
@@ -234,6 +243,31 @@ let page;
   if (problem) report(problem);
   console.log('free again after', Math.round((Date.now() - left) / 1000), 's');
 
+  // One application instead of the whole desktop.
+  if (mac) {
+    const { windows } = await (await fetch(origin + '/api/apps', { headers })).json();
+    const target = windows[0] || fail('No window to open');
+    page = await (await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'zh-CN' })).newPage();
+    await page.goto(href, { waitUntil: 'domcontentloaded' });
+    const card = page.locator(`.win[data-key="${target.id}"]`);
+    await card.waitFor({ timeout: 20000 });
+    await sleep(4000);
+    await card.dblclick();
+    await page.waitForFunction(() => performance.getEntriesByName('ra-live').length, null, { timeout: 30000 });
+    await sleep(3000);
+    const alone = await sample();
+    await press(true);
+    await sleep(2500);
+    covered('with one application');
+    const changed = apart(alone, await sample());
+    console.log('the picture of the application changed by', changed.toFixed(2));
+    await page.screenshot({ path: file('privacy-application.png') });
+    if (changed > 12) report('The picture of one application shows the cover');
+    await press(false);
+    await page.context().close();
+    await sleep(1000);
+  }
+
   // The host dies.
   page = await open();
   await press(true);
@@ -260,6 +294,8 @@ let page;
       console.log(`PICTURE ${name.replace(/\W\w+$/, '.jpg')} ${(await copy.screenshot({ type: 'jpeg', quality: 60, fullPage: true })).toString('base64')}`);
     }
   }
+  const hostLog = path.join(OUT, 'privacy-host.log');
+  if (fs.existsSync(hostLog)) for (const line of fs.readFileSync(hostLog, 'utf8').split('\n')) if (/privacy/i.test(line)) console.log('HOST', line.slice(0, 300));
   fs.rmSync(work, { recursive: true, force: true });
   await browser?.close();
   host?.kill();
