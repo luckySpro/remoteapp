@@ -279,7 +279,8 @@ function App() {
       if (!info.local) return setError('请在控制端本机添加主机。')
       const known = info.hosts.filter((h) => isComputer(h, picked))
       const projects = known.flatMap((h) => h.projects)
-      if (projects.length === 1) return navigate({ project: projects[0].id, id: lastSession.current.get(projects[0].id) ?? '' })
+      // A name alone is a hint: show the saved host and let the person pick, never enter it directly.
+      if (picked.host && projects.length === 1) return navigate({ project: projects[0].id, id: lastSession.current.get(projects[0].id) ?? '' })
       setComputer(picked)
       setDialog('projects')
     }
