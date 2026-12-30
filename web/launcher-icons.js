@@ -12,6 +12,7 @@ export const ICON = {
   lock: '<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>',
   eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.7"/>',
   keyboard: '<rect x="2" y="6" width="20" height="12" rx="2.5"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/>',
+  hide: '<path d="m6 9.5 6 6 6-6"/>',
   tools: '<rect x="5" y="4.5" width="14" height="16.5" rx="2.5"/><path d="M9 3h6v3.500H9zM9 12h6M9 16h4"/>',
   full: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
   fit: '<rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8.500 20.500h7M6.500 10.500h11M9 8l-2.500 2.500L9 13M15 8l2.500 2.500L15 13"/>',

@@ -246,6 +246,8 @@ function startViewer() {
   document.addEventListener('fullscreenchange', () => {
     const active = Boolean(document.fullscreenElement);
     syncFullscreenButton();
+    // A computer's picture is wide, so full screen turns it even while the phone keeps its own rotation locked. iPhones cannot.
+    if (active && phoneViewer && video.videoWidth > video.videoHeight) screen.orientation?.lock?.('landscape').catch(() => {});
     refreshBadges();
     if (active) navigator.keyboard?.lock?.()?.catch?.(() => {});
     else {
@@ -733,6 +735,7 @@ function startViewer() {
   }
 
   function pauseView() {
+    closeKeyboard();
     view = null;
     desktopRelease = null;
     windowMap.set(null);
@@ -940,7 +943,10 @@ function startViewer() {
       if (display?.isVirtual && (view || host?.platform !== 'windows')) setTimeout(() => softly(fitScreen).catch(() => {}), 500);
     },
     onLeaveFullScreen: collapse,
-    showKeyboard: () => $('dockKeyboard').click(),
+    showKeyboard: () => {
+      collapse(); // the tools would cover the keys
+      $('dockKeyboard').click();
+    },
     getStats: async () => {
       const pc = getCurrent()?.pc;
       if (pc?.connectionState !== 'connected') return null;
@@ -1035,7 +1041,7 @@ function startViewer() {
     restoreStageFocus,
     getMoreLabel: () => t('toolbar.displayTitle'),
   });
-  const { refreshTouchMode } = installMobileUI({
+  const { refreshTouchMode, closeKeyboard } = installMobileUI({
     touchViewer,
     zoom,
     input,

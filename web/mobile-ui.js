@@ -1,13 +1,6 @@
-import { t } from './i18n.js';
+import { createKeyPanel } from './key-panel.js';
 
 const $ = (id) => document.getElementById(id);
-
-function el(tag, text, css) {
-  const n = document.createElement(tag);
-  if (text) n.textContent = text;
-  if (css) n.className = css;
-  return n;
-}
 
 export function installMobileUI({
   touchViewer,
@@ -277,7 +270,7 @@ export function installMobileUI({
     kbClosedAt = performance.now();
     if (closeInput) input.closeSoftKeyboard();
     if (force || !keyBar.hidden) {
-      keyBar.hidden = true;
+      panel.close();
       zoom?.setKeyboardInset?.(0);
       refreshTouchMode();
     }
@@ -290,6 +283,7 @@ export function installMobileUI({
   function syncKeyBarPosition() {
     if (window.scrollY !== 0 || window.scrollX !== 0) window.scrollTo(0, 0);
     const { currentWidth, currentHeight, kbOffset } = currentKeyboardMetrics();
+    panel.fitWidth();
     keyBar.style.setProperty('--kb-offset', kbOffset + 'px');
     if (keyBar.hidden) {
       cancelKbDismissTimer();
@@ -338,10 +332,10 @@ export function installMobileUI({
       if (effectiveKbHeight >= 80) {
         hadVisibleKeyboard = true;
         cancelKbDismissTimer();
-      } else if (hadVisibleKeyboard && effectiveKbHeight < 75 && !kbDismissTimer) {
+      } else if (panel.mode === 'ime' && hadVisibleKeyboard && effectiveKbHeight < 75 && !kbDismissTimer) {
         kbDismissTimer = setTimeout(() => {
           kbDismissTimer = 0;
-          if (keyBar.hidden) return;
+          if (keyBar.hidden || panel.mode !== 'ime') return;
           const m = currentKeyboardMetrics();
           const shrink = Math.max(0, kbBaselineHeight - m.currentHeight);
           if (Math.max(m.kbOffset, shrink) < 75) {
@@ -351,8 +345,7 @@ export function installMobileUI({
       }
     }
     const barHeight = keyBar.offsetHeight || 82;
-    const rowHeight = keyBar.firstElementChild?.offsetHeight || 32;
-    const rowMargin = rowHeight + 4;
+    const rowMargin = 36;
     const inset = keyBar.hidden ? 0 : kbOffset + barHeight;
     zoom?.setKeyboardInset?.(inset, input.getAnchorClientY?.(), rowMargin);
   }
@@ -365,110 +358,24 @@ export function installMobileUI({
     }, { capture: true, passive: true });
   }
 
-  const modButtons = new Map();
-  input.onModifiersChange = () => {
-    for (const [code, b] of modButtons) {
-      b.setAttribute('aria-pressed', String(input.hasModifier(code)));
-    }
+  const panel = createKeyPanel({
+    root: keyBar,
+    input,
+    getPlatform: () => getHost()?.platform,
+    onMode(mode) {
+      cancelKbDismissTimer();
+      hadVisibleKeyboard = false;
+      if (mode === 'ime') input.openSoftKeyboard();
+      else input.closeSoftKeyboard();
+    },
+    onClose: () => closeKeyboard(),
+    onResize: () => syncKeyBarPosition(),
+  });
+
+  /** Only in the typing mode does the panel close together with the phone's own keyboard. */
+  const phoneKeyboardClosed = () => {
+    if (panel.mode === 'ime') resetKeyboardUi();
   };
-
-  function buildKeyBar() {
-    keyBar.replaceChildren();
-    modButtons.clear();
-    const platform = getHost()?.platform;
-    const isWin = platform === 'windows';
-    const isLinux = platform === 'linux';
-    const mods = isWin
-      ? [
-          ['ControlLeft', 'Ctrl'],
-          ['MetaLeft', 'Win'],
-          ['AltLeft', 'Alt'],
-          ['ShiftLeft', 'Shift'],
-        ]
-      : isLinux
-        ? [
-            ['ControlLeft', 'Ctrl'],
-            ['MetaLeft', 'Super'],
-            ['AltLeft', 'Alt'],
-            ['ShiftLeft', 'Shift'],
-          ]
-        : [
-            ['ControlLeft', '⌃'],
-            ['AltLeft', '⌥'],
-            ['MetaLeft', '⌘'],
-            ['ShiftLeft', '⇧'],
-          ];
-    const quickCombos =
-      isWin || isLinux
-        ? [
-            ['ControlLeft', 'KeyC', '^C'],
-            ['ControlLeft', 'KeyV', '^V'],
-          ]
-        : [
-            ['MetaLeft', 'KeyC', '⌘C'],
-            ['MetaLeft', 'KeyV', '⌘V'],
-          ];
-
-    const preventBlur = (btn) => {
-      btn.addEventListener('pointerdown', (e) => e.preventDefault());
-      btn.addEventListener('mousedown', (e) => e.preventDefault());
-    };
-
-    const addTap = (row, code, label) => {
-      const b = el('button', label);
-      b.type = 'button';
-      preventBlur(b);
-      b.onclick = () => input.keyTap(code);
-      row.append(b);
-    };
-
-    const addMod = (row, code, label) => {
-      const b = el('button', label);
-      b.type = 'button';
-      b.setAttribute('aria-pressed', String(input.hasModifier(code)));
-      preventBlur(b);
-      b.onclick = () => input.toggleModifier(code);
-      modButtons.set(code, b);
-      row.append(b);
-    };
-
-    const topRow = el('div', null, 'keyBarRow');
-    addTap(topRow, 'Escape', 'Esc');
-    addTap(topRow, 'Tab', 'Tab');
-    const arrowGroup = el('div', null, 'keyBarArrows');
-    for (const [code, label] of [
-      ['ArrowUp', '▲'],
-      ['ArrowDown', '▼'],
-      ['ArrowLeft', '◀'],
-      ['ArrowRight', '▶'],
-    ]) {
-      addTap(arrowGroup, code, label);
-    }
-    topRow.append(arrowGroup);
-    addTap(topRow, 'Delete', 'Del');
-
-    const botRow = el('div', null, 'keyBarRow');
-    for (const [code, label] of mods) addMod(botRow, code, label);
-    for (const [modCode, keyCode, label] of quickCombos) {
-      const b = el('button', label);
-      b.type = 'button';
-      preventBlur(b);
-      b.onclick = () => input.keyCombo(modCode, keyCode);
-      botRow.append(b);
-    }
-
-    const hideBtn = el('button', '⌄', 'keyBarHide');
-    hideBtn.type = 'button';
-    hideBtn.setAttribute('aria-label', t('keys.hide'));
-    preventBlur(hideBtn);
-    hideBtn.onclick = () => {
-      resetKeyboardUi({ closeInput: true });
-      if (input.isAndroidProxy?.()) hideBtn.blur?.();
-      else restoreStageFocus?.(hideBtn);
-    };
-    botRow.append(hideBtn);
-    keyBar.append(topRow, botRow);
-  }
 
   function onSoftKeyboardOpened() {
     if (!touchViewer) return;
@@ -479,8 +386,7 @@ export function installMobileUI({
     kbOpenWidth = currentWidth;
     kbMinHeight = currentHeight;
     kbBaselineHeight = unobstructedHeightByWidth.get(currentWidth) ?? (fullViewportHeight || currentHeight);
-    buildKeyBar();
-    keyBar.hidden = false;
+    if (keyBar.hidden) panel.open();
     refreshTouchMode();
     syncKeyBarPosition();
     setTimeout(syncKeyBarPosition, 120);
@@ -488,23 +394,23 @@ export function installMobileUI({
   if (input.isAndroidProxy?.()) {
     input.setOnSoftKeyboardStateChange?.((open) => {
       if (open) onSoftKeyboardOpened();
-      else resetKeyboardUi();
+      else phoneKeyboardClosed();
     });
   } else {
     softKeyboard.addEventListener('focus', onSoftKeyboardOpened);
-    softKeyboard.addEventListener('blur', () => {
-      resetKeyboardUi();
-    });
+    softKeyboard.addEventListener('blur', phoneKeyboardClosed);
+  }
+
+  function closeKeyboard() {
+    if (!keyBar.hidden) resetKeyboardUi({ closeInput: true });
   }
 
   const toggleSoftKeyboard = () => {
     input.flushPendingTap?.();
     closePanel();
-    if (input.isSoftKeyboardOpen()) {
-      input.closeSoftKeyboard();
-    } else {
-      input.openSoftKeyboard();
-    }
+    if (!keyBar.hidden) closeKeyboard();
+    else if (panel.mode === 'ime') input.openSoftKeyboard();
+    else onSoftKeyboardOpened();
   };
   if (dockKeyboard) {
     dockKeyboard.onclick = (e) => {
@@ -513,5 +419,5 @@ export function installMobileUI({
     };
   }
 
-  return { refreshTouchMode };
+  return { refreshTouchMode, closeKeyboard };
 }

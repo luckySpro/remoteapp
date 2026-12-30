@@ -1883,70 +1883,317 @@ body:not(.touch-mode) .touch-only {
   #toolbar.has-quick-displays #displaySwitcher { display: none; }
   #toolbar.has-quick-displays #displayButton { display: inline-flex; }
 }
+/* The keyboard on a phone. It wears the skin of the launcher. */
 #keyBar {
   position: fixed;
   z-index: 6;
   left: 0;
-  right: 0;
+  right: var(--rail, 0px);
   bottom: var(--kb-offset, 0px);
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 6px max(8px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left));
-  background: rgba(20, 20, 24, 0.88);
-  -webkit-backdrop-filter: blur(12px) saturate(140%);
-  backdrop-filter: blur(12px) saturate(140%);
-  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  gap: 6px;
+  padding: 6px 6px max(6px, calc(env(safe-area-inset-bottom) - 12px)) max(6px, env(safe-area-inset-left));
+  background: var(--solid);
+  border-top: 1px solid var(--rule);
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.14);
+  color: var(--text);
+  font: 14px/1.2 var(--sans);
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
 }
-.keyBarRow {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  width: 100%;
+#keyBar[hidden] {
+  display: none;
 }
-.keyBarHide {
-  flex: none !important;
-  width: 40px;
+#keyBar[data-mode='ime'],
+#keyBar.naming {
+  padding-bottom: 6px;
 }
 #keyBar button {
   flex: 1 1 0;
   min-width: 0;
-  height: 32px;
-  padding: 0 4px;
-  border-radius: 7px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.09);
-  color: #f4f4f5;
-  font-size: 12.5px;
-  font-weight: 560;
+  height: 40px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: min(var(--r-btn), 9px);
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--rule), 0 1px 2px rgba(0, 0, 0, 0.12);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 500;
+  text-align: center;
   white-space: nowrap;
+  overflow: hidden;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+#keyBar :is(.kbSide, .kbMod) {
+  background: var(--inset);
+  color: var(--text2);
+  font-size: 13px;
+  font-weight: 600;
+}
+#keyBar button:is(.down, :active) {
+  background: var(--soft);
+  color: var(--on-soft);
+  transform: none;
 }
 #keyBar button[aria-pressed='true'] {
-  background: rgba(59, 130, 246, 0.42);
-  border-color: rgba(96, 165, 250, 0.65);
-  color: #dbeafe;
+  background: var(--soft);
+  box-shadow: inset 0 0 0 1.5px var(--on);
+  color: var(--on-soft);
 }
-#keyBar .keyBarArrows {
-  flex: 4 1 0;
-  min-width: 0;
+#keyBar button.locked {
+  background: var(--btn);
+  color: var(--on-btn);
+}
+#keyBar button:disabled {
+  opacity: 0.45;
+}
+#keyBar .kbTabs {
   display: flex;
-  border-radius: 7px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.05);
+  gap: 4px;
+}
+#keyBar .kbTabs button {
+  height: 32px;
+  background: none;
+  box-shadow: none;
+  color: var(--text2);
+  font-size: 13px;
+  font-weight: 600;
+}
+#keyBar .kbTabs button[aria-selected='true'] {
+  background: var(--soft);
+  color: var(--on-soft);
+}
+#keyBar .kbTabs .kbClose {
+  flex: 0 0 44px;
+  display: grid;
+  place-items: center;
+}
+#keyBar .kbClose svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#keyBar .kbStrip {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  margin: -2px -6px;
+  padding: 2px 6px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  touch-action: pan-x;
+}
+#keyBar .kbStrip button {
+  flex: none;
+  min-width: 42px;
+  height: 36px;
+  padding: 0 10px;
+  font-size: 13.5px;
+  touch-action: pan-x;
+}
+#keyBar .kbStrip:has(+ .kbStrip) button {
+  flex: 1 1 0;
+  padding: 0 4px;
+}
+#keyBar .kbRows {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+}
+#keyBar .kbRow {
+  display: flex;
+  gap: 5px;
+}
+#keyBar .kbHot {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+}
+#keyBar .kbHotBar {
+  display: flex;
+  gap: 6px;
+}
+#keyBar .kbHotBar button {
+  height: 36px;
+  font-size: 13px;
+  font-weight: 600;
+  background: var(--inset);
+  color: var(--text2);
+}
+#keyBar .kbGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(102px, 1fr));
+  align-content: start;
+  gap: 6px;
+  max-height: 224px;
+  margin: -2px;
+  padding: 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  touch-action: pan-y;
+}
+#keyBar .kbGrid button {
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  height: 50px;
+  touch-action: pan-y;
+}
+#keyBar .kbChip :is(b, small) {
   overflow: hidden;
+  text-overflow: ellipsis;
 }
-#keyBar .keyBarArrows button {
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  font-size: 10.5px;
-  color: rgba(244, 244, 245, 0.86);
+#keyBar .kbChip b {
+  font-size: 13.5px;
+  font-weight: 600;
 }
-#keyBar .keyBarArrows button + button {
-  border-left: 1px solid rgba(255, 255, 255, 0.1);
+#keyBar .kbChip small {
+  color: var(--text2);
+  font-size: 11.5px;
 }
-#keyBar .keyBarArrows button:active {
-  background: rgba(255, 255, 255, 0.16);
+#keyBar .kbChip.edit {
+  box-shadow: inset 0 0 0 1.5px var(--on);
+}
+#keyBar .kbDraft {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+#keyBar .kbDraftKeys {
+  flex: 1 1 100%;
+  overflow: hidden;
+  padding: 2px 4px;
+  font-size: 16px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#keyBar .kbDraftKeys.empty {
+  color: var(--text2);
+  font-weight: 500;
+}
+#keyBar .kbDraft input {
+  flex: 1 1 90px;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--field-line);
+  border-radius: min(var(--r-btn), 9px);
+  outline: 0;
+  background: var(--field);
+  color: var(--text);
+  font: 16px var(--sans); /* a smaller size makes iPhones zoom in */
+  user-select: text;
+  -webkit-user-select: text;
+}
+#keyBar .kbDraft input:focus {
+  border-color: var(--on);
+}
+#keyBar .kbDraft button {
+  flex: none;
+  height: 36px;
+  padding: 0 14px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+#keyBar .kbDraft .main {
+  background: var(--btn);
+  color: var(--on-btn);
+}
+#keyBar .kbDraft .bad {
+  color: var(--bad);
+}
+#keyBar.naming .kbRows {
+  display: none;
+}
+/* A phone lying down has width to spare and hardly any height: the tabs stand beside the keys. */
+@media (min-width: 560px) and (max-height: 500px) {
+  #keyBar:not([data-mode='draft']) {
+    flex-direction: row;
+  }
+  #keyBar .kbTabs {
+    flex: 0 0 66px;
+    flex-direction: column;
+  }
+  #keyBar .kbTabs button {
+    flex: 1 1 0;
+    padding: 0 4px;
+    font-size: 12px;
+  }
+  #keyBar .kbTabs .kbClose {
+    flex: 1 1 0;
+  }
+  #keyBar[data-mode='ime'] {
+    align-items: center;
+  }
+  #keyBar[data-mode='ime'] .kbTabs {
+    flex: none;
+    flex-direction: row;
+  }
+  #keyBar[data-mode='ime'] .kbTabs button {
+    flex: none;
+    padding: 0 6px;
+  }
+  #keyBar .kbStrip {
+    flex: 1;
+    margin: 0;
+    padding: 2px;
+  }
+  #keyBar .kbStrip button {
+    min-width: 36px;
+    height: 32px;
+    padding: 0 8px;
+  }
+  #keyBar .kbRows {
+    gap: 4px;
+  }
+  #keyBar .kbRow button {
+    height: 30px;
+  }
+  #keyBar .kbRow {
+    gap: 4px;
+  }
+  #keyBar .kbHot {
+    flex-direction: row-reverse;
+  }
+  #keyBar .kbHotBar {
+    flex: 0 0 104px;
+    flex-direction: column;
+  }
+  #keyBar .kbHotBar button {
+    flex: none;
+  }
+  #keyBar .kbGrid {
+    flex: 1;
+    max-height: 158px;
+  }
+  #keyBar .kbGrid button {
+    height: 46px;
+  }
+  #keyBar .kbDraft {
+    flex-wrap: nowrap;
+  }
+  #keyBar .kbDraftKeys {
+    flex: 1 1 0;
+  }
+  #keyBar .kbDraft :is(input, button) {
+    height: 32px;
+  }
 }
 body.touch-mode #full,
 body.touch-mode #toolbar .divider {
