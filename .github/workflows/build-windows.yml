@@ -128,7 +128,7 @@ jobs:
 
       - name: Fit the desktop to a browser window
         shell: pwsh
-        timeout-minutes: 8
+        timeout-minutes: 10
         run: |
           Get-Process RemoteApp, notepad -ErrorAction SilentlyContinue | Stop-Process -Force
           $env:NODE_PATH = "$env:RUNNER_TEMP/smoke/node_modules"

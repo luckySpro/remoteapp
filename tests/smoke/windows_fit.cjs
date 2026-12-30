@@ -26,8 +26,19 @@ function desktop() {
   return { ...state, primary: state.screens.find((item) => item.primary)?.name };
 }
 
+/** A photo of the whole desktop, which also shows a system prompt that waits for an answer. */
+function photo(name) {
+  spawnSync('powershell', ['-NoProfile', '-Command', `
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $area = [System.Windows.Forms.SystemInformation]::VirtualScreen
+    $bitmap = New-Object System.Drawing.Bitmap $area.Width, $area.Height
+    [System.Drawing.Graphics]::FromImage($bitmap).CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
+    $bitmap.Save('${path.join(OUT, name)}')`], { timeout: 30000 });
+}
+
 let host;
 let browser;
+let page;
 (async () => {
   const run = spawnSync(path.join(target, 'remoteapp.com'), ['direct', 'on', '--port', '17600'], { encoding: 'utf8', timeout: 60000 });
   const text = `${run.stdout}${run.stderr}`;
@@ -41,6 +52,14 @@ let browser;
   console.log('before', JSON.stringify(before), JSON.stringify(desktop()));
   const real = before.find((item) => item.primary);
   const realName = desktop().primary;
+  // Installing the driver takes long, so it happens before the clock of the page runs.
+  const started = Date.now();
+  const send = (method, route, body) => fetch(origin + route, { method, body: body && JSON.stringify(body),
+    headers: { Cookie: 'ra_direct=' + token, Origin: origin, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(200000) });
+  const added = await send('POST', '/api/displays', { width: 1280, height: 720 });
+  console.log('driver', added.status, (await added.text()).slice(0, 400), Date.now() - started, 'ms');
+  if (!added.ok) fail('The virtual display could not be added');
+  console.log('removed', (await send('DELETE', '/api/displays/virtual')).status, JSON.stringify(await displays()));
   spawn('notepad.exe', [], { detached: true, stdio: 'ignore' }).unref();
   await sleep(3000);
 
@@ -48,6 +67,11 @@ let browser;
   const open = async () => {
     const page = await (await browser.newContext({ viewport: { width: 1200, height: 855 }, locale: 'zh-CN' })).newPage();
     page.on('pageerror', (error) => console.log('page error:', error.message));
+    page.on('requestfinished', async (request) => {
+      if (!/\/api\/(displays|sessions\/[^/]+\/display|offer)/.test(request.url()) || request.method() === 'GET') return;
+      const answer = await request.response().catch(() => null);
+      console.log('request', request.method(), new URL(request.url()).pathname, request.postData()?.slice(0, 120), answer?.status(), Math.round(request.timing().responseEnd), 'ms');
+    });
     await page.goto(href, { waitUntil: 'domcontentloaded' });
     await page.goto(origin + '/display/' + encodeURIComponent(real.id));
     await page.waitForFunction(() => document.getElementById('screen')?.videoWidth > 0, null, { timeout: 30000 });
@@ -84,7 +108,7 @@ let browser;
     return Object.values(state.windows).every((screen) => screen === realName) ? '' : 'A window did not come back';
   };
 
-  let page = await open();
+  page = await open();
   await press(page);
   await fitted(page, 'fit-on');
   spawn('mspaint.exe', [], { detached: true, stdio: 'ignore' }).unref();
@@ -107,11 +131,17 @@ let browser;
     if (!problem) break;
   }
   if (problem) fail(problem + ' after the viewer left');
-})().then(() => console.log('PASS'), (error) => { console.error('FAIL', error.message); process.exitCode = 1; }).finally(async () => {
+})().then(() => console.log('PASS'), async (error) => {
+  console.error('FAIL', error.message);
+  process.exitCode = 1;
+  console.log('state', JSON.stringify(desktop()));
+  photo('fit-desktop.png');
+  if (page && !page.isClosed()) await page.screenshot({ path: path.join(OUT, 'fit-failure.png') }).catch(() => {});
+}).finally(async () => {
   // Small copies in the log, for reviewers who cannot download the artifacts.
   if (browser) {
     const page = await browser.newPage({ viewport: { width: 960, height: 684 } });
-    for (const name of ['fit-on.png', 'fit-program.png', 'fit-off.png']) {
+    for (const name of ['fit-on.png', 'fit-program.png', 'fit-off.png', 'fit-failure.png', 'fit-desktop.png']) {
       const file = path.join(OUT, name);
       if (!fs.existsSync(file)) continue;
       await page.setContent(`<body style="margin:0"><img width="960" src="data:image/png;base64,${fs.readFileSync(file).toString('base64')}">`);
