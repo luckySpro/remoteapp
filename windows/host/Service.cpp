@@ -1,5 +1,6 @@
 #include "Service.h"
 #include "SetupError.h"
+#include "input/OwnInput.h"
 #include "media/DesktopSync.h"
 #include "Firewall.h"
 #include "SettingsStore.h"
@@ -99,6 +100,9 @@ HANDLE launchHostInSession(DWORD sessionId) {
         return nullptr;
     if (!SetTokenInformation(dupToken, TokenSessionId, &sessionId, sizeof(sessionId)))
         return nullptr;
+    // Lets the privacy screen lie above the start menu and notifications. Everything else works without it.
+    DWORD uiAccess = 1;
+    SetTokenInformation(dupToken, TokenUIAccess, &uiAccess, sizeof(uiAccess));
 
     std::wstring dir = executableDirectory();
     std::wstring cmd = L"\"" + fs::join(dir, L"RemoteApp.exe") + L"\" --host";
@@ -376,7 +380,7 @@ void wakeDisplay() {
     INPUT nudge{};
     nudge.type = INPUT_MOUSE;
     nudge.mi.dwFlags = MOUSEEVENTF_MOVE;
-    SendInput(1, &nudge, sizeof(nudge));
+    sendOwnInput(1, &nudge);
 }
 
 bool syncInputDesktop() {

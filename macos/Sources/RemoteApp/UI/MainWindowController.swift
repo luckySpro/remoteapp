@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import WebKit
 
 /// The RemoteApp window: the shared page `/host.html` of the local server, with the system's own window buttons on top.
@@ -28,7 +29,7 @@ final class HubWindow: NSWindow {
 }
 
 @MainActor
-final class MainWindowController: NSObject, WKScriptMessageHandler, WKNavigationDelegate, NSWindowDelegate {
+final class MainWindowController: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate {
     private static let width: CGFloat = 540
     private static let minHeight: CGFloat = 420
 
@@ -65,6 +66,7 @@ final class MainWindowController: NSObject, WKScriptMessageHandler, WKNavigation
         config.userContentController.add(self, name: "remoteapp")
         let web = WKWebView(frame: NSRect(x: 0, y: 0, width: Self.width, height: 600), configuration: config)
         web.navigationDelegate = self
+        web.uiDelegate = self
         web.setValue(false, forKey: "drawsBackground")
         web.allowsMagnification = false
 
@@ -134,6 +136,18 @@ final class MainWindowController: NSObject, WKScriptMessageHandler, WKNavigation
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         load()
+    }
+
+    /// A file field of the page, such as the one for the picture of the privacy screen.
+    func webView(
+        _ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping @MainActor ([URL]?) -> Void
+    ) {
+        guard let window else { return completionHandler(nil) }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        panel.beginSheetModal(for: window) { completionHandler($0 == .OK ? panel.urls : nil) }
     }
 
     static func color(_ hex: String) -> NSColor? {

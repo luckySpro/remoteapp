@@ -543,6 +543,45 @@ bool update(const std::function<void(MutJsonVal)>& mutate, std::string* err) {
     return true;
 }
 
+std::string readPrivacyPicture() {
+    std::lock_guard lock(gSettingsMutex);
+    const auto settingsPath = resolveSettingsPath();
+    if (settingsPath.empty() || isPathReparsePoint(fs::parentPath(settingsPath))) return {};
+    return readFileBytes(fs::join(fs::parentPath(settingsPath), L"privacy.jpg"));
+}
+
+bool writePrivacyPicture(std::string_view jpeg, std::string* err) {
+    std::lock_guard lock(gSettingsMutex);
+    const auto settingsPath = resolveSettingsPath();
+    if (settingsPath.empty()) {
+        if (err) *err = "Could not resolve settings directory";
+        return false;
+    }
+    const auto parent = fs::parentPath(settingsPath), path = fs::join(parent, L"privacy.jpg");
+    if (isPathReparsePoint(parent) || isPathReparsePoint(path)) {
+        if (err) *err = "Invalid picture path";
+        return false;
+    }
+    if (jpeg.empty()) {
+        fs::removePath(path);
+        if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return true;
+        if (err) *err = "Could not remove the picture";
+        return false;
+    }
+    if (jpeg.size() > kPrivacyPictureLimit || !jpeg.starts_with("\xFF\xD8\xFF")) {
+        if (err) *err = "Expected a JPEG picture";
+        return false;
+    }
+    if (!createPrivateDirectory(parent) || !ensurePrivateMachineDirAcl(parent, settingsPath)) {
+        if (err) *err = "Could not secure settings directory";
+        return false;
+    }
+    if (!writeAtomicNoReparse(path, jpeg, "picture", err)) return false;
+    if (securePathHandle(path, false)) return true;
+    if (err) *err = "Could not secure the picture";
+    return false;
+}
+
 std::string generateLocalKey() {
     uint8_t bytes[kLocalKeyBytes]{};
     if (BCryptGenRandom(nullptr, bytes, sizeof(bytes), BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) {

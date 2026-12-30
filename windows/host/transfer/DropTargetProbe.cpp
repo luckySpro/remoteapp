@@ -1,4 +1,5 @@
 #include "DropTargetProbe.h"
+#include "input/OwnInput.h"
 #include "media/DesktopSync.h"
 #include "I18n.h"
 #include "WinFs.h"
@@ -258,7 +259,7 @@ bool pasteAtDropPoint(double normX, double normY, const RECT& displayBounds) {
     click[1].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
     click[2].type = INPUT_MOUSE;
     click[2].mi.dwFlags = MOUSEEVENTF_LEFTUP;
-    if (SendInput(3, click, sizeof(INPUT)) != 3) return false;
+    if (sendOwnInput(3, click) != 3) return false;
 
     Sleep(45);
 
@@ -273,7 +274,7 @@ bool pasteAtDropPoint(double normX, double normY, const RECT& displayBounds) {
     keys[3].type = INPUT_KEYBOARD;
     keys[3].ki.wVk = VK_CONTROL;
     keys[3].ki.dwFlags = KEYEVENTF_KEYUP;
-    return SendInput(4, keys, sizeof(INPUT)) == 4;
+    return sendOwnInput(4, keys) == 4;
 }
 
 } // namespace tv

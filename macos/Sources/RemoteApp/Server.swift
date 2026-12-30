@@ -520,7 +520,8 @@ actor HostHTTPServer {
                 return .error("Open this action from RemoteApp.", status: 403)
             }
             // JSON can encode each clipboard byte as a six-byte Unicode escape.
-            let maxBytes = request.path == "/api/clipboard" ? (12 * 1024 * 1024 + 4096) : (512 * 1024)
+            let maxBytes = request.path == "/api/clipboard" ? (12 * 1024 * 1024 + 4096)
+                : request.path == "/api/privacy/picture" ? PrivacyScreen.pictureLimit : (512 * 1024)
             let token = direct ? directConfig.token : nil
             do {
                 let input = HostRequest(

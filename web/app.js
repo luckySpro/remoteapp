@@ -11,6 +11,7 @@ import { installPanels } from './panels.js';
 import { $, initOverlay } from './overlay.js';
 import { initSession } from './session.js';
 import { installLauncher } from './launcher.js';
+import { tr } from './launcher-text.js';
 import { createWindowMap } from './window-map.js';
 import { createMorph } from './morph.js';
 
@@ -342,6 +343,8 @@ function startViewer() {
         launcher.setStatus(host);
         return;
       }
+      // Someone who comes back, also from another device, finds it as it was.
+      if (!privacyWanted) privacyWanted = privacyShown = host.privacyScreen === 'on';
       launcher.setStatus(host);
       const routeID =
         location.pathname.split('/')[1] === 'display'
@@ -740,6 +743,33 @@ function startViewer() {
     api(sessionPath(cur, '/stream'), 'POST', { paused: true }).catch(() => {});
   }
 
+  /**
+   * The cover over the screens of the host. The host ends it together with the connection, so a new connection of
+   * this page asks for it again.
+   */
+  let privacyWanted = false;
+  let privacyShown = false;
+  const PRIVACY_ERRORS = { 'screen-locked': 'privacyLocked', 'privacy-unsupported': 'privacyUnsupported', 'privacy-permission': 'privacyPermission' };
+  function showPrivacy(on) {
+    privacyShown = on;
+    launcher.refreshBar();
+  }
+  async function setPrivacy(on, again = false) {
+    const cur = getCurrent();
+    if (!cur?.id) return;
+    privacyWanted = on;
+    try {
+      const { partial } = await api(sessionPath(cur, '/privacy'), 'POST', { on });
+      showPrivacy(on);
+      if (!again) launcher.toast(tr(!on ? 'privacyOff' : partial ? 'privacyPartial' : 'privacyOn'));
+    } catch (error) {
+      if (cur !== getCurrent()) return; // the next connection asks again
+      if (on) privacyWanted = false;
+      if (on) showPrivacy(false);
+      launcher.toast(again ? tr('privacyEnded') : PRIVACY_ERRORS[error.code] ? tr(PRIVACY_ERRORS[error.code]) : on ? tr('privacyFail') : error.message);
+    }
+  }
+
   function leaveWindow(then) {
     view = null;
     windowMap.set(null);
@@ -769,6 +799,7 @@ function startViewer() {
     },
     onDisplayChange: createDisplayConfigHandler,
     onSessionReady: () => {
+      if (privacyWanted) setPrivacy(true, true);
       applyViewerFps();
       if (!launcher.isHome() && (view || getCurrent()?.offeredPaused)) showView();
       followRoomSoon();
@@ -787,6 +818,12 @@ function startViewer() {
       }
       if (text === 'screen-locked' || text === 'screen-unlocked') {
         launcher.screenLocked(text === 'screen-locked');
+        return true;
+      }
+      if (text === 'privacy-off') {
+        privacyWanted = false;
+        showPrivacy(false);
+        launcher.toast(tr('privacyEnded'));
         return true;
       }
       if (text.startsWith('window-closed:')) {
@@ -891,6 +928,8 @@ function startViewer() {
       if (toolbar.classList.contains('collapsed')) reveal(6000);
       else collapse();
     },
+    setPrivacy,
+    isPrivate: () => privacyShown,
     fitScreen: () => softly(fitScreen),
     unfitScreen: () => softly(unfitScreen),
     isFitted: () => Boolean(display?.isVirtual),

@@ -1,4 +1,5 @@
 #include "AppWindows.h"
+#include "input/OwnInput.h"
 #include "json/Json.h"
 #include <dwmapi.h>
 #include <algorithm>
@@ -133,7 +134,7 @@ bool raise(HWND window) {
     // Windows only lets the process behind the latest input change the front window.
     INPUT nothing{};
     nothing.type = INPUT_MOUSE;
-    SendInput(1, &nothing, sizeof(nothing));
+    sendOwnInput(1, &nothing);
     HWND target = GetLastActivePopup(window);
     if (!target || !IsWindowVisible(target)) target = window;
     SetForegroundWindow(target);

@@ -312,6 +312,12 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/smoke" --no-save playwright@1.56.1
           NODE_PATH="$RUNNER_TEMP/smoke/node_modules" node tests/smoke/single_window.cjs macos macos/.build/RemoteApp.app
 
+      - name: Cover the screens with the privacy screen
+        if: '!cancelled()'
+        run: |
+          pkill -x RemoteApp || true
+          NODE_PATH="$RUNNER_TEMP/smoke/node_modules" node tests/smoke/privacy_screen.cjs macos macos/.build/RemoteApp.app
+
       - name: Upload app and smoke evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

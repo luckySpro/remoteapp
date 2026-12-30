@@ -1,6 +1,7 @@
 #include <winsock2.h>
 #include "Host.h"
 #include "HostInternal.h"
+#include "privacy/Curtain.h"
 #include "EasyTier.h"
 #include "mdns/DirectMdns.h"
 #include "DisplayModes.h"
@@ -465,6 +466,25 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
     registerPeersRoute(server, state, [&] {
         if (!test) updaterMgr.checkIfStale(resolvedLanguage(), skippedUpdateVersion());
     });
+    auto privacyPicture = [&](const Req& r, Res& res) {
+        if (!state.local(r)) return replyError(res, "Local access required.", 403);
+        if (r.method == "GET") {
+            const auto jpeg = settings::readPrivacyPicture();
+            if (jpeg.empty()) return replyError(res, "No picture chosen", 404);
+            res.set_header("Cache-Control", "no-store");
+            res.set_content(jpeg, "image/jpeg");
+            return;
+        }
+        if (test) return replyError(res, "Unavailable in test mode", 400);
+        std::string err;
+        if (r.method == "POST" && r.body.empty()) return replyError(res, "Expected a JPEG picture", 400);
+        if (!settings::writePrivacyPicture(r.method == "POST" ? std::string_view(r.body) : std::string_view(), &err))
+            return replyError(res, err, 400);
+        replyEmpty(res);
+    };
+    server.Get("/api/privacy/picture", privacyPicture);
+    server.Post("/api/privacy/picture", privacyPicture);
+    server.Delete("/api/privacy/picture", privacyPicture);
     server.Post("/api/settings", [&](const Req& r,Res& res){
         if (!state.local(r) || test) return replyError(res, "Local settings required", 403);
         auto bodyDoc = parseBody(r.body);
@@ -620,6 +640,26 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                     for (const auto& s : targets) s->sendMessage(locked ? "screen-locked" : "screen-unlocked");
                 }
             }
+            {
+                std::lock_guard privacyLock(state.privacyMutex);
+                if (!state.privacyOwner.empty()) {
+                    const bool locked = isCurrentProcessSessionLocked();
+                    std::vector<std::shared_ptr<Session>> targets;
+                    {
+                        std::lock_guard lock(mutex);
+                        for (const auto& [k, active] : sessions)
+                            if (viewerOf(k, active) == state.privacyOwner) targets.push_back(active.session);
+                    }
+                    if (!targets.empty() && !locked && privacy::active()) {
+                        privacy::keepUp();
+                    } else {
+                        // Locking the screen is also the way out for whoever sits at this computer.
+                        privacy::turnOff();
+                        state.privacyOwner.clear();
+                        for (const auto& s : targets) s->sendMessage("privacy-off");
+                    }
+                }
+            }
             if (hasSessions != powerActive) {
                 powerActive = hasSessions;
                 if (powerActive) {
@@ -702,6 +742,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
     stopDirectServer();
     maintenance.request_stop();
     maintenance.join();
+    privacy::turnOff();
     directMdns.stop();
     updaterMgr.setOnStateChanged(nullptr);
     sessions.clear();
