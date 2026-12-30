@@ -330,10 +330,12 @@ export function Message({
         )}
         {effort && (usage || idle) && (
           <div className="replyUsage" title={usage && usageDetail(usage)}>
-            <span>{usage?.reportedModel || '模型未报告'}</span>
-            <span title={effort.detail}>
-              {effort.label} {effort.level ? <strong>{effort.level}</strong> : '跟随远端'}
-            </span>
+            {(claude.agent ?? 'claude') === 'claude' && <>
+              <span>{usage?.reportedModel || '模型未报告'}</span>
+              <span title={effort.detail}>
+                {effort.label} {effort.level ? <strong>{effort.level}</strong> : '跟随远端'}
+              </span>
+            </>}
             <span>{usage?.total === undefined ? 'Token 未报告' : `本轮 ${count(usage.total)} Tokens`}</span>
           </div>
         )}

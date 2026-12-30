@@ -8,6 +8,13 @@ import { ClaudePicker } from '../src/ClaudePicker.js'
 import { TokenStats } from '../src/TokenStats.js'
 import { threadMessages } from '../src/usage.js'
 
+test('Other agents never show Claude model or effort details', () => {
+  const html = render('ok', { service: 'claude', agent: 'codex', usage: { total: 30 } })
+  assert.match(html, /Codex/)
+  assert.match(html, /本轮 30 Tokens/)
+  assert.doesNotMatch(html, /模型未报告|级别|Claude/)
+})
+
 function render(text: string, claude?: ClaudeCall, idle = true) {
   return renderToStaticMarkup(createElement(Message, {
     msg: { id: 'reply', role: 'assistant', text },
