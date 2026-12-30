@@ -324,6 +324,7 @@ struct RemoteManager::Impl {
     bool checking = false;
     bool installPending = false;
     std::shared_ptr<AutomaticInstall> automatic;
+    bool reopenAsked = false;
     std::string lastLanguage = "en";
     ULONGLONG lastCheckedAtMs = 0;
 
@@ -525,7 +526,10 @@ bool RemoteManager::installAvailable(bool relaunchPanel,
             impl_->state.phase == RemotePhase::Verifying ||
             impl_->state.phase == RemotePhase::Installing) {
             // Somebody asked for the update that was already on its way, so it no longer waits for a quiet moment.
-            if (!automatic) impl_->automatic.reset();
+            if (!automatic) {
+                impl_->automatic.reset();
+                impl_->reopenAsked = impl_->reopenAsked || relaunchPanel;
+            }
             return true;
         }
         if ((impl_->state.phase != RemotePhase::Available && impl_->state.phase != RemotePhase::Error &&
@@ -536,6 +540,7 @@ bool RemoteManager::installAvailable(bool relaunchPanel,
         refreshLanguage = manualRefreshLang.empty() ? impl_->lastLanguage : manualRefreshLang;
         impl_->installPending = true;
         impl_->automatic = std::move(automatic);
+        impl_->reopenAsked = relaunchPanel;
         pending = impl_->snapshotLocked();
     }
     impl_->notify(pending);
@@ -638,7 +643,11 @@ bool RemoteManager::installAvailable(bool relaunchPanel,
                 auto impl = weak.lock();
                 if (!impl) return false;
                 std::shared_ptr<AutomaticInstall> automatic;
-                { std::lock_guard lock(impl->mutex); automatic = impl->automatic; }
+                {
+                    std::lock_guard lock(impl->mutex);
+                    automatic = impl->automatic;
+                    reopenWindow = impl->reopenAsked;
+                }
                 if (!automatic) return true;
                 if (!automatic->allowed || !automatic->claim(release.version)) return false;
                 reopenWindow = automatic->reopenWindow;
