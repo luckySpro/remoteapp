@@ -85,12 +85,13 @@ export function installPanels({
     updateButton.dataset.state = state;
     const pct = Math.round(Math.min(1, Math.max(0, Number(update?.progress) || 0)) * 100);
     updateButton.style.setProperty('--update-progress', state === 'downloading' ? pct : 30);
-    updateButton.title = t('update.buttonTitle', { version: update?.available || '' });
-    updateButton.querySelector('.btnLabel').textContent = state === 'downloading'
-      ? pct + '%'
-      : ['verifying', 'installing'].includes(state)
-        ? t('update.' + state)
-        : update?.available ? t('update.to', { version: update.available }) : t('update.action');
+    // The bar has no room for a sentence, so the ring alone turns while it verifies and installs.
+    const finishing = ['verifying', 'installing'].includes(state);
+    const label = updateButton.querySelector('.btnLabel');
+    label.hidden = finishing;
+    if (state === 'downloading') label.textContent = pct + '%';
+    else label.textContent = update?.available ? t('update.to', { version: update.available }) : t('update.action');
+    updateButton.title = finishing ? t('update.' + state) : t('update.buttonTitle', { version: update?.available || '' });
     if (panel.open && activeTrigger === updateButton) {
       if (update) renderUpdate();
       else closePanel();

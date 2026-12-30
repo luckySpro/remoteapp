@@ -268,6 +268,8 @@ function startViewer() {
   let hasPlayedFirstFrame = false;
   let initialHideUntil = 0;
   let toolbarPinned = readStorage('localStorage', 'remoteapp.pinBar') === '1';
+  // Only full screen has a pin. Elsewhere the bar always stays, and on a phone the tools must fold away again.
+  const staysOpen = () => toolbarPinned && document.body.classList.contains('ra-full');
   function refreshPin() {
     const btn = $('pinBarButton');
     btn.setAttribute('aria-pressed', String(toolbarPinned));
@@ -293,17 +295,17 @@ function startViewer() {
   }
   function collapse() {
     clearTimeout(hideTimer);
-    if (!hasPlayedFirstFrame || toolbarPinned || panel.open || !$('connection').hidden) return;
+    if (!hasPlayedFirstFrame || staysOpen() || panel.open || !$('connection').hidden) return;
     toolbar.classList.add('collapsed');
     $('revealBar').classList.add('visible');
   }
   function scheduleHide(delay = 2400) {
     clearTimeout(hideTimer);
-    if (!hasPlayedFirstFrame || toolbarPinned || panel.open || !$('connection').hidden) return;
+    if (!hasPlayedFirstFrame || staysOpen() || panel.open || !$('connection').hidden) return;
     const baseMs = typeof delay === 'number' ? delay : 2400;
     const waitMs = Math.max(baseMs, initialHideUntil - performance.now());
     hideTimer = setTimeout(() => {
-      if (toolbarPinned || toolbar.matches(':focus-within') || panel.open) return;
+      if (staysOpen() || toolbar.matches(':focus-within') || panel.open) return;
       collapse();
     }, waitMs);
   }
