@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"os/user"
 	"path/filepath"
 	"runtime"
@@ -98,6 +100,58 @@ func TestOnlyItsOwnPageControlsDisks(t *testing.T) {
 	}
 }
 
+// The folder is used from a second process, as in real life. A Go program that reads a mount which it serves
+// itself can block: its garbage collector waits for the read, and the read waits for the program.
+func TestMain(m *testing.M) {
+	step, place := os.Getenv("MOUNT_TEST_STEP"), os.Getenv("MOUNT_TEST_PLACE")
+	var err error
+	switch step {
+	case "":
+		os.Exit(m.Run())
+	case "work":
+		err = work(place)
+	case "later":
+		for end := time.Now().Add(40 * time.Second); ; time.Sleep(time.Second) {
+			if _, err = os.Stat(filepath.Join(place, "later.txt")); err == nil || time.Now().After(end) {
+				break
+			}
+		}
+	}
+	if err != nil {
+		fmt.Println(err)
+		os.Exit(1)
+	}
+}
+
+var big = bytes.Repeat([]byte("0123456789abcdef"), 300000)
+
+func work(place string) error {
+	in := func(name ...string) string { return filepath.Join(append([]string{place}, name...)...) }
+	if data, err := os.ReadFile(in("hello.txt")); err != nil || string(data) != "remote" {
+		return fmt.Errorf("read %q: %v", data, err)
+	}
+	for _, do := range []func() error{
+		func() error { return os.Mkdir(in("文件夹"), 0o755) },
+		func() error { return os.WriteFile(in("文件夹", "a.tmp"), big, 0o644) },
+		func() error { return os.Rename(in("文件夹", "a.tmp"), in("文件夹", "a.bin")) },
+		func() error { return os.WriteFile(in("hello.txt"), []byte("changed here"), 0o644) },
+		func() error { return os.WriteFile(in("gone.txt"), []byte("x"), 0o644) },
+		func() error { return os.Remove(in("gone.txt")) },
+	} {
+		if err := do(); err != nil {
+			return err
+		}
+	}
+	f, err := os.OpenFile(in("hello.txt"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	if _, err := io.WriteString(f, "!"); err != nil {
+		return err
+	}
+	return f.Close()
+}
+
 // Needs an SSH server that lets the current user in without questions: MOUNT_TEST_SSH=user@host:port.
 // It uses the real ssh client and the real mount of this system.
 func TestRealMount(t *testing.T) {
@@ -144,30 +198,19 @@ func TestRealMount(t *testing.T) {
 		place += `\`
 	}
 	t.Log("mounted at", place)
-	data, err := os.ReadFile(filepath.Join(place, "hello.txt"))
-	if err != nil || string(data) != "remote" {
-		t.Fatal(string(data), err)
-	}
-	big := bytes.Repeat([]byte("0123456789abcdef"), 300000)
-	must(os.Mkdir(filepath.Join(place, "文件夹"), 0o755))
-	must(os.WriteFile(filepath.Join(place, "文件夹", "a.tmp"), big, 0o644))
-	must(os.Rename(filepath.Join(place, "文件夹", "a.tmp"), filepath.Join(place, "文件夹", "a.bin")))
-	must(os.WriteFile(filepath.Join(place, "hello.txt"), []byte("changed here"), 0o644))
-	must(os.WriteFile(filepath.Join(place, "gone.txt"), []byte("x"), 0o644))
-	must(os.Remove(filepath.Join(place, "gone.txt")))
-	f, err := os.OpenFile(filepath.Join(place, "hello.txt"), os.O_APPEND|os.O_WRONLY, 0)
-	must(err)
-	_, err = io.WriteString(f, "!")
-	must(err)
-	must(f.Close())
-	must(os.WriteFile(filepath.Join(remote, "later.txt"), []byte("later"), 0o600))
-	for end := time.Now().Add(40 * time.Second); ; time.Sleep(time.Second) {
-		if _, err := os.Stat(filepath.Join(place, "later.txt")); err == nil {
-			break
-		} else if time.Now().After(end) {
-			t.Fatal("a file made on the other computer does not show up: ", err)
+	use := func(step string) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, os.Args[0])
+		cmd.Env = append(os.Environ(), "MOUNT_TEST_STEP="+step, "MOUNT_TEST_PLACE="+place)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v %s", step, err, out)
 		}
 	}
+	use("work")
+	must(os.WriteFile(filepath.Join(remote, "later.txt"), []byte("later"), 0o600))
+	use("later")
 	if code, out := call("POST", "/api/disks/"+disk.ID+"/unmount", page, nil); code != 200 {
 		t.Fatal(out)
 	}
