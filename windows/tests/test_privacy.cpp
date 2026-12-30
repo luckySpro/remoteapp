@@ -124,7 +124,7 @@ int run(bool service) {
     check(privacy::supported(), "this Windows supports it");
     check(privacy::coversShell() == service, service ? "has the rights of the service" : "has the rights of a normal program");
     waitForStillDesktop();
-    const auto before = photograph(folder + L"desktop");
+    const auto before = photograph(folder + (service ? L"desktop-service" : L"desktop"));
     check(moves(false) && holdsKey(false), "input works before");
 
     std::string err;
