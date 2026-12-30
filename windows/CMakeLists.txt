@@ -333,12 +333,16 @@ if(REMOTEAPP_BUILD_TESTS)
   set_tests_properties(test_peer_discovery test_peers_auth PROPERTIES RESOURCE_LOCK peer_https)
 
 
+  # Needs a desktop, so the workflow runs it beside the other tests on a real session.
+  add_executable(test_privacy tests/test_privacy.cpp)
+  target_link_libraries(test_privacy PRIVATE host)
+
   add_executable(test_wgc_seh tests/test_wgc_seh.cpp)
   target_link_libraries(test_wgc_seh PRIVATE media)
   add_test(NAME test_wgc_seh COMMAND test_wgc_seh)
 
   if(MSVC)
-    foreach(_tv_test test_json test_capture_fit test_software_pipeline test_encoder_async test_transfer_path test_tailopus test_lzma_bcj test_wake_on_lan test_direct_network test_easytier test_plugins test_input test_stylus test_wheel test_tailnet_serve test_session_bitrate test_transfer_download test_privileged_boundaries test_peers_auth test_peer_discovery test_wgc_seh)
+    foreach(_tv_test test_json test_capture_fit test_software_pipeline test_encoder_async test_transfer_path test_tailopus test_lzma_bcj test_wake_on_lan test_direct_network test_easytier test_plugins test_input test_stylus test_wheel test_tailnet_serve test_session_bitrate test_transfer_download test_privileged_boundaries test_peers_auth test_peer_discovery test_privacy test_wgc_seh)
       target_compile_options(${_tv_test} PRIVATE /utf-8)
     endforeach()
   endif()

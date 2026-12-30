@@ -449,7 +449,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
         if (!test) updaterMgr.checkIfStale(resolvedLanguage(), skippedUpdateVersion());
     });
     auto privacyPicture = [&](const Req& r, Res& res) {
-        if (!local(r)) return replyError(res, "Local access required.", 403);
+        if (!state.local(r)) return replyError(res, "Local access required.", 403);
         if (r.method == "GET") {
             const auto jpeg = settings::readPrivacyPicture();
             if (jpeg.empty()) return replyError(res, "No picture chosen", 404);
