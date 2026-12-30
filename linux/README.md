@@ -6,16 +6,16 @@ Native C11 Wayland host with PipeWire audio, Wayland/portal capture and input, h
 
 - **Arch Linux / Omarchy (x86_64):**
   ```sh
-  sudo pacman -U tailremote-*.pkg.tar.zst
-  systemctl --user enable --now tailremote-host.service
+  sudo pacman -U remoteapp-*.pkg.tar.zst
+  systemctl --user enable --now remoteapp-host.service
   ```
 - **Ubuntu 24.04+ / Debian (amd64 / arm64):**
   ```sh
-  sudo apt install ./tailremote*amd64.deb   # or tailremote*arm64.deb
-  systemctl --user enable --now tailremote-host.service
+  sudo apt install ./remoteapp*amd64.deb   # or remoteapp*arm64.deb
+  systemctl --user enable --now remoteapp-host.service
   ```
 
-Enable HTTPS Certificates in your [Tailscale Admin Console](https://login.tailscale.com/admin/dns) (or switch TailRemote to **LAN / VPN** mode), then run `tailremote status` or open the Hub UI (`tailremote`) to connect.
+Enable HTTPS Certificates in your [Tailscale Admin Console](https://login.tailscale.com/admin/dns) (or switch RemoteApp to **LAN / VPN** mode), then run `remoteapp status` or open the Hub UI (`remoteapp`) to connect.
 
 ## Support Matrix
 
@@ -43,7 +43,7 @@ May work via standard Wayland protocols, without per-compositor guarantees:
 
 ### Not Supported
 
-- **X11 sessions** (Wayland only; if you need X11, there is an unofficial community fork at [iamcheyan/tailremotex11](https://github.com/iamcheyan/tailremotex11), which is third-party and not maintained or endorsed by TailRemote).
+- **X11 sessions** (Wayland only; if you need X11, there is an unofficial community fork at [iamcheyan/remoteappx11](https://github.com/iamcheyan/remoteappx11), which is third-party and not maintained or endorsed by RemoteApp).
 - Legacy distributions without PipeWire and `xdg-desktop-portal`.
 
 ## Requesting New Distros or Compositors

@@ -21,7 +21,7 @@ enum class ServeRouteState {
     Conflict,
 };
 
-inline bool isOwnServeWebEntry(JsonVal webEntry, uint16_t localPort = 17581) {
+inline bool isOwnServeWebEntry(JsonVal webEntry, uint16_t localPort = 17591) {
     if (!webEntry.isObject()) return false;
     auto handlers = webEntry["Handlers"];
     if (!handlers.isObject() || handlers.size() != 1) return false;
@@ -36,8 +36,8 @@ inline bool isOwnServeWebEntry(JsonVal webEntry, uint16_t localPort = 17581) {
 inline ServeRouteState evaluateServeConfig(
     JsonVal config,
     std::string_view authority,
-    uint16_t remotePort = 7443,
-    uint16_t localPort = 17581) {
+    uint16_t remotePort = 7543,
+    uint16_t localPort = 17591) {
     const std::string portKey = std::to_string(remotePort);
     const std::string portSuffix = ":" + portKey;
     bool publicFunnel = false;
@@ -366,16 +366,16 @@ inline bool configureServeWith(const Tailnet& net, std::string& err, TailnetErrK
         case ServeRouteState::AlreadyConfigured:
             return true;
         case ServeRouteState::PublicFunnel:
-            return failFatal("Port 7443 has public Funnel access enabled");
+            return failFatal("Port 7543 has public Funnel access enabled");
         case ServeRouteState::Conflict:
-            return failFatal("Tailscale port 7443 already serves a different application.");
+            return failFatal("Tailscale port 7543 already serves a different application.");
         case ServeRouteState::NeedsConfigure:
             break;
     }
     if (net.certDomains.empty())
         return failFatal("Enable MagicDNS and HTTPS Certificates in your Tailscale Admin Console (https://login.tailscale.com/admin/dns).");
     std::string ignored;
-    return runTailscale(L"serve --bg --https=7443 http://127.0.0.1:17581", ignored, err, kindOut);
+    return runTailscale(L"serve --bg --https=7543 http://127.0.0.1:17591", ignored, err, kindOut);
 }
 
 std::wstring executableDirectory();

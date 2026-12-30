@@ -16,7 +16,7 @@
 
 static void write_update_json(tr_jb_t *jb, const tr_update_info_t *upd, const char *error, bool launching) {
     tr_jb_obj_begin(jb);
-    tr_jb_kv_str(jb, "current", TAILREMOTE_VERSION);
+    tr_jb_kv_str(jb, "current", REMOTEAPP_VERSION);
     tr_jb_kv_str(jb, "state", error && error[0] ? "error" :
                    upd && upd->available && upd->latest[0] ? "available" : "idle");
     tr_jb_kv_bool(jb, "launching", launching);
@@ -474,7 +474,7 @@ void tr_host_handle_device(tr_host_t *host, tailhttp_conn_t *conn,
     tr_jb_init(&jb, 256);
     tr_jb_obj_begin(&jb);
     char device_id[64] = {0};
-    tr_jb_kv_str(&jb, "service", "tailremote");
+    tr_jb_kv_str(&jb, "service", "remoteapp");
     if (!host->cfg.direct_mode && tr_settings_load_or_create_device_id(device_id, sizeof(device_id))) {
         tr_jb_kv_str(&jb, "deviceId", device_id);
     }

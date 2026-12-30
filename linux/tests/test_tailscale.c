@@ -59,7 +59,7 @@ static int test_large_tailnet(const char *dir) {
     CHECK(fclose(f) == 0);
     CHECK(chmod(path, 0700) == 0);
     tr_ts_status_t st = {0}, snapshot = {0};
-    CHECK(tr_tailscale_query_with_bin(path, &st, 7443) == 0);
+    CHECK(tr_tailscale_query_with_bin(path, &st, 7543) == 0);
     CHECK(st.peer_count == 600);
     CHECK(strcmp(st.peers[254].id, "p254") == 0);
     CHECK(!st.peers[254].mullvad_exit_node);
@@ -73,7 +73,7 @@ static int test_large_tailnet(const char *dir) {
     CHECK(tr_tailscale_peer_network_path(&st, "100.64.2.68", network_path, sizeof(network_path)));
     CHECK(strcmp(network_path, "relay:fra") == 0);
     CHECK(tr_ts_status_copy(&snapshot, &st));
-    CHECK(tr_tailscale_query_with_bin(path, &st, 7443) == 0);
+    CHECK(tr_tailscale_query_with_bin(path, &st, 7543) == 0);
     tr_ts_status_free(&st);
     CHECK(tr_tailscale_peer_network_path(&snapshot, "fd7a:115c:a1e0::245", network_path, sizeof(network_path)));
     CHECK(strcmp(network_path, "relay:fra") == 0);
@@ -134,14 +134,14 @@ int main(void) {
         "EOF\n";
     CHECK(write_script(tmpdir, "ts_ok_warn.sh", ok_warn_script, path, sizeof(path)) == 0);
     tr_ts_status_t st = {0};
-    CHECK(tr_tailscale_query_with_bin(path, &st, 7443) == 0);
+    CHECK(tr_tailscale_query_with_bin(path, &st, 7543) == 0);
     CHECK(st.available);
     CHECK(st.running);
     CHECK(strcmp(st.hostname, "arch-box") == 0);
     CHECK(strcmp(st.dns, "arch-box.tailnet.ts.net") == 0);
     CHECK(strcmp(st.ipv4, "100.64.0.10") == 0);
     CHECK(strcmp(st.ipv6, "fd7a:115c:a1e0::10") == 0);
-    CHECK(strcmp(st.url, "https://arch-box.tailnet.ts.net:7443") == 0);
+    CHECK(strcmp(st.url, "https://arch-box.tailnet.ts.net:7543") == 0);
     CHECK(st.peer_count == 2);
     CHECK(strcmp(st.peers[0].hostname, "laptop") == 0);
     CHECK(st.peers[0].online);
@@ -157,7 +157,7 @@ int main(void) {
         "#!/bin/sh\n"
         "echo 'not valid json'\n";
     CHECK(write_script(tmpdir, "ts_bad_json.sh", bad_json_script, path, sizeof(path)) == 0);
-    CHECK(tr_tailscale_query_with_bin(path, &st, 7443) == -1);
+    CHECK(tr_tailscale_query_with_bin(path, &st, 7543) == -1);
     CHECK(st.available);
     CHECK(strcmp(st.error, "Invalid tailscale status JSON") == 0);
     unlink(path);
@@ -168,7 +168,7 @@ int main(void) {
         "echo 'failed to connect to local tailscaled' >&2\n"
         "exit 1\n";
     CHECK(write_script(tmpdir, "ts_fail.sh", fail_script, path, sizeof(path)) == 0);
-    CHECK(tr_tailscale_query_with_bin(path, &st, 7443) == -1);
+    CHECK(tr_tailscale_query_with_bin(path, &st, 7543) == -1);
     CHECK(strcmp(st.error, "tailscale is not running") == 0);
     unlink(path);
 
@@ -176,11 +176,11 @@ int main(void) {
         "#!/bin/sh\n"
         "exit 127\n";
     CHECK(write_script(tmpdir, "ts_127.sh", notfound_script, path, sizeof(path)) == 0);
-    CHECK(tr_tailscale_query_with_bin(path, &st, 7443) == -1);
+    CHECK(tr_tailscale_query_with_bin(path, &st, 7543) == -1);
     CHECK(strcmp(st.error, "Cannot run tailscale CLI") == 0);
     unlink(path);
 
-    CHECK(tr_tailscale_query_with_bin(NULL, &st, 7443) == -1);
+    CHECK(tr_tailscale_query_with_bin(NULL, &st, 7543) == -1);
     CHECK(strcmp(st.error, "tailscale CLI not found") == 0);
 
     /* 4. Serve failure preserves stderr diagnostics with trailing newlines stripped */
@@ -190,7 +190,7 @@ int main(void) {
         "exit 1\n";
     CHECK(write_script(tmpdir, "ts_serve_fail.sh", serve_fail_script, path, sizeof(path)) == 0);
     char err[256] = {0};
-    CHECK(tr_tailscale_serve_start_with_bin(path, 7442, 7443, err, sizeof(err)) == -1);
+    CHECK(tr_tailscale_serve_start_with_bin(path, 7542, 7543, err, sizeof(err)) == -1);
     CHECK(strcmp(err, "sending serve config: 401 Unauthorized: must be root to serve a path or Unix socket") == 0);
     unlink(path);
 
@@ -201,7 +201,7 @@ int main(void) {
         "exit 0\n";
     CHECK(write_script(tmpdir, "ts_serve_ok.sh", serve_ok_script, path, sizeof(path)) == 0);
     err[0] = '\0';
-    CHECK(tr_tailscale_serve_start_with_bin(path, 7442, 7443, err, sizeof(err)) == 0);
+    CHECK(tr_tailscale_serve_start_with_bin(path, 7542, 7543, err, sizeof(err)) == 0);
     unlink(path);
 
     tr_ts_status_free(&st);

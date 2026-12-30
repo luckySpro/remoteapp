@@ -99,17 +99,17 @@ static void test_manifest_parsing(void) {
         "  \"platforms\": {"
         "    \"linux-arch-x86_64\": {"
         "      \"version\": \"2.2.0\","
-        "      \"urls\": [\"https://github.com/LewisOrton/tailremote/releases/download/v2.2.0/tailremote-2.2.0-1-x86_64.pkg.tar.zst\"],"
+        "      \"urls\": [\"https://github.com/LewisOrton/tailremote/releases/download/v2.2.0/remoteapp-2.2.0-1-x86_64.pkg.tar.zst\"],"
         "      \"sha256\": \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789ABCDEF\""
         "    },"
         "    \"linux-deb-amd64\": {"
         "      \"version\": \"2.2.0\","
-        "      \"urls\": [\"https://github.com/LewisOrton/tailremote/releases/download/v2.2.0/tailremote_2.2.0_amd64.deb\"],"
+        "      \"urls\": [\"https://github.com/LewisOrton/tailremote/releases/download/v2.2.0/remoteapp_2.2.0_amd64.deb\"],"
         "      \"sha256\": \"fedcba9876543210\""
         "    },"
         "    \"linux-deb-arm64\": {"
         "      \"version\": \"2.2.1\","
-        "      \"urls\": [\"https://dl.tailremote.com/releases/v2.2.1/tailremote_2.2.1_arm64.deb\"],"
+        "      \"urls\": [\"https://dl.tailremote.com/releases/v2.2.1/remoteapp_2.2.1_arm64.deb\"],"
         "      \"sha256\": \"1122334455667788\""
         "    }"
         "  }"
@@ -124,19 +124,19 @@ static void test_manifest_parsing(void) {
     CHECK(strcmp(info.latest, "2.2.0") == 0);
     CHECK(strcmp(info.notes, "Linux update notifications and bug fixes.") == 0);
     CHECK(strcmp(info.release_url, "https://github.com/LewisOrton/tailremote/releases/tag/v2.2.0") == 0);
-    CHECK(strcmp(info.pkg_url, "https://github.com/LewisOrton/tailremote/releases/download/v2.2.0/tailremote-2.2.0-1-x86_64.pkg.tar.zst") == 0);
+    CHECK(strcmp(info.pkg_url, "https://github.com/LewisOrton/tailremote/releases/download/v2.2.0/remoteapp-2.2.0-1-x86_64.pkg.tar.zst") == 0);
     CHECK(strcmp(info.sha256, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef") == 0);
 
     CHECK(tr_update_parse_manifest_for_platform(full_json, strlen(full_json), "2.1.0", "linux-deb-amd64", &info));
     CHECK(info.available == true);
     CHECK(strcmp(info.latest, "2.2.0") == 0);
-    CHECK(strcmp(info.pkg_url, "https://github.com/LewisOrton/tailremote/releases/download/v2.2.0/tailremote_2.2.0_amd64.deb") == 0);
+    CHECK(strcmp(info.pkg_url, "https://github.com/LewisOrton/tailremote/releases/download/v2.2.0/remoteapp_2.2.0_amd64.deb") == 0);
     CHECK(info.sha256[0] == '\0');
 
     CHECK(tr_update_parse_manifest_for_platform(full_json, strlen(full_json), "2.2.0", "linux-deb-arm64", &info));
     CHECK(info.available == true);
     CHECK(strcmp(info.latest, "2.2.1") == 0);
-    CHECK(strcmp(info.pkg_url, "https://dl.tailremote.com/releases/v2.2.1/tailremote_2.2.1_arm64.deb") == 0);
+    CHECK(strcmp(info.pkg_url, "https://dl.tailremote.com/releases/v2.2.1/remoteapp_2.2.1_arm64.deb") == 0);
 
     /* Up-to-date and downgrade cases */
     CHECK(tr_update_parse_manifest_for_platform(full_json, strlen(full_json), "2.2.0", "linux-arch-x86_64", &info));
@@ -148,11 +148,11 @@ static void test_manifest_parsing(void) {
 
     /* Minimal manifest with custom releaseUrl */
     const char *min_json =
-        "{\"version\":\"v2.2.1\",\"releaseUrl\":\"https://tailremote.com/releases/v2.2.1\"}";
+        "{\"version\":\"v2.2.1\",\"releaseUrl\":\"https://github.com/luckySpro/remoteapp/releases/v2.2.1\"}";
     CHECK(tr_update_parse_manifest(min_json, strlen(min_json), "2.1.0", &info));
     CHECK(info.available == true);
     CHECK(strcmp(info.latest, "2.2.1") == 0);
-    CHECK(strcmp(info.release_url, "https://tailremote.com/releases/v2.2.1") == 0);
+    CHECK(strcmp(info.release_url, "https://github.com/luckySpro/remoteapp/releases/v2.2.1") == 0);
 
     /* Platform-specific version overrides top-level version */
     const char *plat_override =
@@ -184,26 +184,26 @@ static void test_command_formatting(void) {
     /* Arch: downloads into private mktemp -d, verifies sha256sum when provided, installs local file with pacman -U */
     CHECK(tr_update_format_command_for_platform(
         "2.2.0",
-        "https://github.com/LewisOrton/tailremote/releases/download/v2.2.0/tailremote-2.2.0-1-x86_64.pkg.tar.zst?download=1",
+        "https://github.com/LewisOrton/tailremote/releases/download/v2.2.0/remoteapp-2.2.0-1-x86_64.pkg.tar.zst?download=1",
         good_sha,
         "linux-arch-x86_64",
         cmd, sizeof(cmd)));
     CHECK(strstr(cmd, "d=$(mktemp -d)") != NULL);
     CHECK(strstr(cmd, "trap 'rm -rf \"$d\"' EXIT") != NULL);
-    CHECK(strstr(cmd, "/tmp/tailremote") == NULL);
-    CHECK(strstr(cmd, "f=\"$d/tailremote-2.2.0-1-x86_64.pkg.tar.zst\"; curl -fsSL -o \"$f\" 'https://github.com/LewisOrton/tailremote/releases/download/v2.2.0/tailremote-2.2.0-1-x86_64.pkg.tar.zst?download=1'") != NULL);
+    CHECK(strstr(cmd, "/tmp/remoteapp") == NULL);
+    CHECK(strstr(cmd, "f=\"$d/remoteapp-2.2.0-1-x86_64.pkg.tar.zst\"; curl -fsSL -o \"$f\" 'https://github.com/LewisOrton/tailremote/releases/download/v2.2.0/remoteapp-2.2.0-1-x86_64.pkg.tar.zst?download=1'") != NULL);
     CHECK(strstr(cmd, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef") != NULL);
     CHECK(strstr(cmd, "sha256sum -c -") != NULL);
     CHECK(strstr(cmd, "sudo pacman -U \"$f\"") != NULL);
     CHECK(strstr(cmd, "systemctl --user daemon-reload") != NULL);
-    CHECK(strstr(cmd, "systemctl --user reenable tailremote-host.service") != NULL);
-    CHECK(strstr(cmd, "systemctl --user restart tailremote-host.service") != NULL);
+    CHECK(strstr(cmd, "systemctl --user reenable remoteapp-host.service") != NULL);
+    CHECK(strstr(cmd, "systemctl --user restart remoteapp-host.service") != NULL);
 
     /* Arch without sha256 or with malformed/injection sha256 omits sha256sum cleanly */
     CHECK(tr_update_format_command_for_platform(
         "2.2.0", NULL, "bad;rm -rf /", "linux-arch-x86_64", cmd, sizeof(cmd)));
     CHECK(strstr(cmd, "d=$(mktemp -d)") != NULL);
-    CHECK(strstr(cmd, "/tmp/tailremote") == NULL);
+    CHECK(strstr(cmd, "/tmp/remoteapp") == NULL);
     CHECK(strstr(cmd, "sha256sum") == NULL);
     CHECK(strstr(cmd, "rm -rf /") == NULL);
     CHECK(strstr(cmd, "sudo pacman -U \"$f\"") != NULL);
@@ -217,7 +217,7 @@ static void test_command_formatting(void) {
         "linux-arch-x86_64",
         cmd, sizeof(cmd)));
     CHECK(strstr(cmd, "a'b") == NULL);
-    CHECK(strstr(cmd, "'https://github.com/LewisOrton/tailremote/releases/download/v2.2.0/tailremote-2.2.0-1-x86_64.pkg.tar.zst'") != NULL);
+    CHECK(strstr(cmd, "'https://github.com/LewisOrton/tailremote/releases/download/v2.2.0/remoteapp-2.2.0-1-x86_64.pkg.tar.zst'") != NULL);
 
     /* Untrusted / shell-injection pkg URL falls back to canonical GitHub URL */
     CHECK(tr_update_format_command_for_platform(
@@ -227,25 +227,25 @@ static void test_command_formatting(void) {
         "linux-arch-x86_64",
         cmd, sizeof(cmd)));
     CHECK(strstr(cmd, "evil.example.com") == NULL);
-    CHECK(strstr(cmd, "'https://github.com/LewisOrton/tailremote/releases/download/v2.2.0/tailremote-2.2.0-1-x86_64.pkg.tar.zst'") != NULL);
+    CHECK(strstr(cmd, "'https://github.com/LewisOrton/tailremote/releases/download/v2.2.0/remoteapp-2.2.0-1-x86_64.pkg.tar.zst'") != NULL);
 
     /* Debian/Ubuntu amd64: private mktemp -d + trusted URL + sha256sum + apt-get install */
     CHECK(tr_update_format_command_for_platform(
         "2.4.0",
-        "https://dl.tailremote.com/releases/v2.4.0/tailremote_2.4.0_amd64.deb",
+        "https://dl.tailremote.com/releases/v2.4.0/remoteapp_2.4.0_amd64.deb",
         good_sha,
         "linux-deb-amd64",
         cmd, sizeof(cmd)));
     CHECK(strstr(cmd, "d=$(mktemp -d)") != NULL);
     CHECK(strstr(cmd, "trap 'rm -rf \"$d\"' EXIT") != NULL);
-    CHECK(strstr(cmd, "/tmp/tailremote") == NULL);
-    CHECK(strstr(cmd, "f=\"$d/tailremote-2.4.0-amd64.deb\"") != NULL);
-    CHECK(strstr(cmd, "'https://dl.tailremote.com/releases/v2.4.0/tailremote_2.4.0_amd64.deb'") != NULL);
+    CHECK(strstr(cmd, "/tmp/remoteapp") == NULL);
+    CHECK(strstr(cmd, "f=\"$d/remoteapp-2.4.0-amd64.deb\"") != NULL);
+    CHECK(strstr(cmd, "'https://dl.tailremote.com/releases/v2.4.0/remoteapp_2.4.0_amd64.deb'") != NULL);
     CHECK(strstr(cmd, "sha256sum -c -") != NULL);
     CHECK(strstr(cmd, "sudo apt-get install -y \"$f\"") != NULL);
     CHECK(strstr(cmd, "systemctl --user daemon-reload") != NULL);
-    CHECK(strstr(cmd, "systemctl --user reenable tailremote-host.service") != NULL);
-    CHECK(strstr(cmd, "systemctl --user restart tailremote-host.service") != NULL);
+    CHECK(strstr(cmd, "systemctl --user reenable remoteapp-host.service") != NULL);
+    CHECK(strstr(cmd, "systemctl --user restart remoteapp-host.service") != NULL);
 
     /* Debian/Ubuntu arm64: untrusted URL falls back to canonical GitHub arm64 .deb URL */
     CHECK(tr_update_format_command_for_platform(
@@ -256,9 +256,9 @@ static void test_command_formatting(void) {
         cmd, sizeof(cmd)));
     CHECK(strstr(cmd, "evil.example.com") == NULL);
     CHECK(strstr(cmd, "d=$(mktemp -d)") != NULL);
-    CHECK(strstr(cmd, "/tmp/tailremote") == NULL);
-    CHECK(strstr(cmd, "f=\"$d/tailremote-2.4.0-arm64.deb\"") != NULL);
-    CHECK(strstr(cmd, "'https://github.com/LewisOrton/tailremote/releases/download/v2.4.0/tailremote_2.4.0_arm64.deb'") != NULL);
+    CHECK(strstr(cmd, "/tmp/remoteapp") == NULL);
+    CHECK(strstr(cmd, "f=\"$d/remoteapp-2.4.0-arm64.deb\"") != NULL);
+    CHECK(strstr(cmd, "'https://github.com/LewisOrton/tailremote/releases/download/v2.4.0/remoteapp_2.4.0_arm64.deb'") != NULL);
     CHECK(strstr(cmd, "sudo apt-get install -y \"$f\"") != NULL);
 
     /* Default platform key is either a supported key or NULL on unsupported distros */
@@ -268,7 +268,7 @@ static void test_command_formatting(void) {
               strcmp(plat, "linux-deb-amd64") == 0 ||
               strcmp(plat, "linux-deb-arm64") == 0);
         CHECK(tr_update_format_command("2.4.0", NULL, NULL, cmd, sizeof(cmd)));
-        CHECK(strstr(cmd, "systemctl --user restart tailremote-host.service") != NULL);
+        CHECK(strstr(cmd, "systemctl --user restart remoteapp-host.service") != NULL);
     } else {
         CHECK(!tr_update_format_command("2.4.0", NULL, NULL, cmd, sizeof(cmd)));
     }
@@ -311,7 +311,7 @@ static void test_fetch_cancellation(void) {
 
     char url[128];
     snprintf(url, sizeof(url), "http://127.0.0.1:%u/latest.json", (unsigned)ntohs(addr.sin_port));
-    CHECK(setenv("TAILREMOTE_UPDATE_URL", url, 1) == 0);
+    CHECK(setenv("REMOTEAPP_UPDATE_URL", url, 1) == 0);
 
     atomic_bool stop = false;
     cancel_ctx_t ctx = { .stop_flag = &stop, .result = true };
@@ -325,7 +325,7 @@ static void test_fetch_cancellation(void) {
     CHECK(pthread_join(th, NULL) == 0);
     int64_t elapsed = now_ms() - t0;
 
-    unsetenv("TAILREMOTE_UPDATE_URL");
+    unsetenv("REMOTEAPP_UPDATE_URL");
     close(srv);
 
     CHECK(ctx.result == false);
@@ -351,9 +351,9 @@ static void *manifest_server_thread(void *arg) {
     manifest_srv_ctx_t *ctx = (manifest_srv_ctx_t *)arg;
     static const char kBody[] =
         "{\"version\":\"9.9.9\",\"notes\":\"Web update test\",\"platforms\":{"
-        "\"linux-arch-x86_64\":{\"version\":\"9.9.9\",\"urls\":[\"https://dl.tailremote.com/releases/v9.9.9/tailremote-9.9.9-1-x86_64.pkg.tar.zst\"],\"sha256\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"},"
-        "\"linux-deb-amd64\":{\"version\":\"9.9.9\",\"urls\":[\"https://dl.tailremote.com/releases/v9.9.9/tailremote_9.9.9_amd64.deb\"],\"sha256\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"},"
-        "\"linux-deb-arm64\":{\"version\":\"9.9.9\",\"urls\":[\"https://dl.tailremote.com/releases/v9.9.9/tailremote_9.9.9_arm64.deb\"],\"sha256\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}}}";
+        "\"linux-arch-x86_64\":{\"version\":\"9.9.9\",\"urls\":[\"https://dl.tailremote.com/releases/v9.9.9/remoteapp-9.9.9-1-x86_64.pkg.tar.zst\"],\"sha256\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"},"
+        "\"linux-deb-amd64\":{\"version\":\"9.9.9\",\"urls\":[\"https://dl.tailremote.com/releases/v9.9.9/remoteapp_9.9.9_amd64.deb\"],\"sha256\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"},"
+        "\"linux-deb-arm64\":{\"version\":\"9.9.9\",\"urls\":[\"https://dl.tailremote.com/releases/v9.9.9/remoteapp_9.9.9_arm64.deb\"],\"sha256\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}}}";
     while (!atomic_load(&ctx->stop)) {
         struct pollfd pfd = { .fd = ctx->srv_fd, .events = POLLIN, .revents = 0 };
         if (poll(&pfd, 1, 50) <= 0) continue;
@@ -406,7 +406,7 @@ static void test_advancing_manifest_refresh(void) {
     CHECK(pthread_create(&thread, NULL, manifest_server_thread, &ctx) == 0);
     char url[128];
     snprintf(url, sizeof(url), "http://127.0.0.1:%u/latest.json", port);
-    CHECK(setenv("TAILREMOTE_UPDATE_URL", url, 1) == 0);
+    CHECK(setenv("REMOTEAPP_UPDATE_URL", url, 1) == 0);
     tr_update_info_t cached = {0};
     uint64_t checked = 0;
     CHECK(tr_update_refresh_if_stale("2.3.0", NULL, &cached, &checked, 1000, 300000));
@@ -434,7 +434,7 @@ static void test_advancing_manifest_refresh(void) {
     close(ctx.srv_fd);
     CHECK(!tr_update_refresh_if_stale("2.3.0", NULL, &cached, &checked, 424000, 60000));
     CHECK(cached.available && strcmp(cached.latest, "2.4.0") == 0);
-    unsetenv("TAILREMOTE_UPDATE_URL");
+    unsetenv("REMOTEAPP_UPDATE_URL");
 }
 
 static int http_req(uint16_t port, const char *method, const char *path,
@@ -456,7 +456,7 @@ static int http_req(uint16_t port, const char *method, const char *path,
                      "Connection: close\r\n\r\n%s",
                      method, path, (unsigned)port,
                      origin ? "Origin: " : "", origin ? origin : "", origin ? "\r\n" : "",
-                     cookie ? "Cookie: tr_auth=" : "", cookie ? cookie : "", cookie ? "\r\n" : "",
+                     cookie ? "Cookie: ra_auth=" : "", cookie ? cookie : "", cookie ? "\r\n" : "",
                      body ? "Content-Type: application/json\r\nContent-Length: " : "Content-Length: ",
                      body ? strlen(body) : (size_t)0, body ? body : "");
     CHECK(n > 0 && (size_t)n < sizeof(req));
@@ -571,8 +571,8 @@ static void test_http_update_contract(const char *host_bin) {
             dup2(devnull, STDERR_FILENO);
             close(devnull);
         }
-        setenv("TAILREMOTE_UPDATE_URL", upd_url, 1);
-        setenv("TAILREMOTE_SETTINGS_PATH", settings_path, 1);
+        setenv("REMOTEAPP_UPDATE_URL", upd_url, 1);
+        setenv("REMOTEAPP_SETTINGS_PATH", settings_path, 1);
         setenv("PATH", bin_dir, 1);
         setenv("XDG_RUNTIME_DIR", tmpdir, 1);
         unsetenv("WAYLAND_DISPLAY");

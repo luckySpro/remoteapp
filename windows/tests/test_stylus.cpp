@@ -308,12 +308,12 @@ void testLiveSyntheticPenInjection() {
     WNDCLASSW wc{};
     wc.lpfnWndProc = livePenWndProc;
     wc.hInstance = GetModuleHandleW(nullptr);
-    wc.lpszClassName = L"TailRemoteStylusLiveTest";
+    wc.lpszClassName = L"RemoteAppStylusLiveTest";
     RegisterClassW(&wc);
 
     LiveWmCapture cap;
     HWND hwnd = CreateWindowExW(
-        WS_EX_TOPMOST, wc.lpszClassName, L"TailRemote Stylus Live Test",
+        WS_EX_TOPMOST, wc.lpszClassName, L"RemoteApp Stylus Live Test",
         WS_POPUP | WS_VISIBLE, 100, 100, 400, 400,
         nullptr, nullptr, wc.hInstance, nullptr);
     CHECK(hwnd != nullptr);

@@ -1,27 +1,27 @@
 import Foundation
 import XCTest
-@testable import TailRemote
+@testable import RemoteApp
 
 final class DirectBonjourTests: XCTestCase {
     func testTXTRecordContractContainsExactFieldsAndNoSecrets() {
         let txt = DirectNetworkAdvertiser.buildTXTRecord(
             name: "Studio Mac",
             host: "192.168.1.42",
-            port: 7444,
+            port: 7544,
             scheme: "http"
         )
         let decoded = txt.mapValues { String(decoding: $0, as: UTF8.self) }
         XCTAssertEqual(decoded["name"], "Studio Mac")
         XCTAssertEqual(decoded["os"], "macOS")
         XCTAssertEqual(decoded["host"], "192.168.1.42")
-        XCTAssertEqual(decoded["port"], "7444")
+        XCTAssertEqual(decoded["port"], "7544")
         XCTAssertEqual(decoded["scheme"], "http")
         XCTAssertNil(decoded["token"])
         XCTAssertEqual(decoded.count, 5)
     }
 
     func testLiveBonjourPublishResolveAndStop() throws {
-        let serviceName = "TailRemoteTest-\(ProcessInfo.processInfo.processIdentifier)"
+        let serviceName = "RemoteAppTest-\(ProcessInfo.processInfo.processIdentifier)"
         let advertiser = DirectNetworkAdvertiser()
         XCTAssertFalse(advertiser.isAdvertising)
 
@@ -47,7 +47,7 @@ final class DirectBonjourTests: XCTestCase {
 
         let exp = expectation(description: "bonjour resolve")
         let resolver = Resolver(exp)
-        let probe = NetService(domain: "local.", type: "_tailremote._tcp.", name: serviceName)
+        let probe = NetService(domain: "local.", type: "_remoteapp._tcp.", name: serviceName)
         probe.delegate = resolver
         probe.schedule(in: .main, forMode: .common)
         probe.resolve(withTimeout: 5.0)
@@ -69,11 +69,11 @@ final class DirectBonjourTests: XCTestCase {
     }
 
     func testTailscaleServeTXTRecordContractContainsURLAndNoDirectFields() {
-        let serveURL = "https://studio-mac.tail1234.ts.net:7443"
+        let serveURL = "https://studio-mac.tail1234.ts.net:7543"
         let txt = DirectNetworkAdvertiser.buildTXTRecord(
             name: "Studio Mac",
             host: nil,
-            port: 7443,
+            port: 7543,
             scheme: "",
             url: serveURL,
             deviceId: "01234567-89ab-cdef-0123-456789abcdef"
@@ -92,7 +92,7 @@ final class DirectBonjourTests: XCTestCase {
         let dualTxt = DirectNetworkAdvertiser.buildTXTRecord(
             name: "Studio Mac",
             host: "192.168.1.42",
-            port: 7444,
+            port: 7544,
             scheme: "http",
             url: serveURL,
             deviceId: "01234567-89ab-cdef-0123-456789abcdef"
@@ -103,18 +103,18 @@ final class DirectBonjourTests: XCTestCase {
         XCTAssertEqual(dualDecoded["id"], "01234567-89ab-cdef-0123-456789abcdef")
         XCTAssertEqual(dualDecoded["url"], serveURL)
         XCTAssertEqual(dualDecoded["host"], "192.168.1.42")
-        XCTAssertEqual(dualDecoded["port"], "7444")
+        XCTAssertEqual(dualDecoded["port"], "7544")
         XCTAssertEqual(dualDecoded["scheme"], "http")
         XCTAssertNil(dualDecoded["token"])
         XCTAssertEqual(dualDecoded.count, 7)
     }
 
     func testDeviceIDPersistencePreservesSiblingSettings() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("TailRemote-devid-\(UUID())")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("RemoteApp-devid-\(UUID())")
         defer { try? FileManager.default.removeItem(at: dir) }
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let settingsURL = dir.appendingPathComponent("settings.json")
-        try SettingsStore.saveDirectNetwork(DirectNetworkConfig(enabled: true, port: 7446, token: "ABCD23"), to: settingsURL)
+        try SettingsStore.saveDirectNetwork(DirectNetworkConfig(enabled: true, port: 7546, token: "ABCD23"), to: settingsURL)
 
         let id1 = try XCTUnwrap(SettingsStore.loadOrCreateDeviceID(from: settingsURL))
         XCTAssertTrue(SettingsStore.isValidDeviceID(id1))
@@ -123,7 +123,7 @@ final class DirectBonjourTests: XCTestCase {
 
         let reloadedDirect = SettingsStore.loadDirectNetwork(from: settingsURL, tailscaleInstalled: { true })
         XCTAssertTrue(reloadedDirect.enabled)
-        XCTAssertEqual(reloadedDirect.port, 7446)
+        XCTAssertEqual(reloadedDirect.port, 7546)
         XCTAssertEqual(reloadedDirect.token, "ABCD23")
 
         let blockerFile = dir.appendingPathComponent("not-a-dir")
@@ -133,13 +133,13 @@ final class DirectBonjourTests: XCTestCase {
     }
 
     func testLiveBonjourTailscaleServePublishResolveAndStop() throws {
-        let serviceName = "TailRemoteTS-\(ProcessInfo.processInfo.processIdentifier)"
-        let serveURL = "https://studio-mac.tail1234.ts.net:7443"
+        let serviceName = "RemoteAppTS-\(ProcessInfo.processInfo.processIdentifier)"
+        let serveURL = "https://studio-mac.tail1234.ts.net:7543"
         let deviceID = "01234567-89ab-cdef-0123-456789abcdef"
         let advertiser = DirectNetworkAdvertiser()
         XCTAssertFalse(advertiser.isAdvertising)
 
-        advertiser.start(name: serviceName, host: nil, port: 7443, scheme: "", url: serveURL, deviceId: deviceID)
+        advertiser.start(name: serviceName, host: nil, port: 7543, scheme: "", url: serveURL, deviceId: deviceID)
         defer { advertiser.stop() }
         XCTAssertTrue(advertiser.isAdvertising)
 
@@ -161,7 +161,7 @@ final class DirectBonjourTests: XCTestCase {
 
         let exp = expectation(description: "bonjour tailscale resolve")
         let resolver = Resolver(exp)
-        let probe = NetService(domain: "local.", type: "_tailremote._tcp.", name: serviceName)
+        let probe = NetService(domain: "local.", type: "_remoteapp._tcp.", name: serviceName)
         probe.delegate = resolver
         probe.schedule(in: .main, forMode: .common)
         probe.resolve(withTimeout: 5.0)
@@ -170,7 +170,7 @@ final class DirectBonjourTests: XCTestCase {
         probe.stop()
         probe.remove(from: .main, forMode: .common)
 
-        XCTAssertEqual(resolver.resolvedPort, 7443)
+        XCTAssertEqual(resolver.resolvedPort, 7543)
         XCTAssertEqual(resolver.txt["name"], serviceName)
         XCTAssertEqual(resolver.txt["os"], "macOS")
         XCTAssertEqual(resolver.txt["id"], deviceID)

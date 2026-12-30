@@ -33,7 +33,7 @@ struct Snapshot {
     int displays = 0, connections = 0;
     bool reachable = false, login = false, remoteUnlock = false, writeFailed = false;
     bool directEnabled = false;
-    int directPort = 7444;
+    int directPort = 7544;
     std::wstring directError;
     std::vector<DirectAddress> directAddresses;
     std::string language = tv::i18n::detectSystemLanguage();
@@ -47,19 +47,19 @@ struct Snapshot {
 inline uint16_t apiPort() {
     static const uint16_t cached = []() -> uint16_t {
         wchar_t buf[16]{};
-        DWORD n = GetEnvironmentVariableW(L"TAILREMOTE_PANEL_PORT", buf, ARRAYSIZE(buf));
+        DWORD n = GetEnvironmentVariableW(L"REMOTEAPP_PANEL_PORT", buf, ARRAYSIZE(buf));
         if (n > 0 && n < ARRAYSIZE(buf)) {
             wchar_t *end = nullptr;
             unsigned long v = wcstoul(buf, &end, 10);
             if (end && *end == L'\0' && v >= 1024 && v <= 65535)
                 return static_cast<uint16_t>(v);
         }
-        return 17581;
+        return 17591;
     }();
     return cached;
 }
 inline bool isIsolated() {
-    return apiPort() != 17581;
+    return apiPort() != 17591;
 }
 inline std::wstring originHeader() {
     std::wstring hdr = L"Origin: http://127.0.0.1:" + std::to_wstring(apiPort()) + L"\r\n";
@@ -80,7 +80,7 @@ inline bool serviceInstalled() {
     SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
     if (!scm)
         return false;
-    SC_HANDLE svc = OpenServiceW(scm, L"TailRemote", SERVICE_QUERY_STATUS);
+    SC_HANDLE svc = OpenServiceW(scm, L"RemoteApp", SERVICE_QUERY_STATUS);
     bool ok = false;
     if (svc) {
         SERVICE_STATUS_PROCESS ssp{};
@@ -149,7 +149,7 @@ inline Snapshot fetch(std::optional<bool> setting) {
     s.remoteUnlock = status.boolean("remoteUnlock", s.remoteUnlock);
     if (auto d = status["direct"]; d.isObject()) {
         s.directEnabled = d.boolean("enabled", false);
-        s.directPort = d.i32("port", 7444);
+        s.directPort = d.i32("port", 7544);
         s.directError = wide(d.str("error"));
         d["addresses"].forEachArray([&](tv::JsonVal a) {
             if (!a.isObject()) return;
@@ -250,7 +250,7 @@ inline std::optional<std::vector<Peer>> discover(bool refresh = false) {
         std::optional<int> latencyMs;
         if (auto lat = p["latencyMs"]; lat.isInt()) latencyMs = lat.i32();
         auto urlStr = p.str("url");
-        std::wstring url = urlStr.empty() ? (dns.empty() ? std::wstring() : (L"https://" + dns + L":7443")) : wide(urlStr);
+        std::wstring url = urlStr.empty() ? (dns.empty() ? std::wstring() : (L"https://" + dns + L":7543")) : wide(urlStr);
         std::string dtype = p.str("deviceType", "laptop") == "desktop" ? "desktop" : "laptop";
         bool viewing = p.boolean("viewing", false);
         bool available = p.boolean("available", true);
@@ -281,7 +281,7 @@ inline WakeCallResult wakePeer(const std::string &peerKey) {
     opts.maxBytes = 32768;
     auto resp = tv::http::requestDirect(L"127.0.0.1", apiPort(), opts, 2000, 2000, 3000, 12000);
     if (!resp.transportOk) {
-        res.error = "TailRemote host did not respond.";
+        res.error = "RemoteApp host did not respond.";
         return res;
     }
     auto doc = tv::JsonDoc::parse(resp.body);

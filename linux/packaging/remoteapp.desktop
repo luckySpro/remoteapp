@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=RemoteApp
+Comment=Zero-client remote desktop over Tailscale
+Exec=/usr/bin/remoteapp panel
+Icon=remoteapp
+StartupWMClass=remoteapp
+Terminal=false
+Categories=Network;RemoteAccess;

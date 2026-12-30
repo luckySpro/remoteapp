@@ -131,7 +131,7 @@ static void testGoldenMatrices() {
         "#.....#..##.#...#..##.#.##.#.",
         "#######.#.###....###.####.#..",
     };
-    verifyGoldenMatrix("https://desktop.tail1a2b3c.ts.net:7443", 29, kMagicDnsV3);
+    verifyGoldenMatrix("https://desktop.tail1a2b3c.ts.net:7543", 29, kMagicDnsV3);
 
     static const char *const kDirectIpv4V4[33] = {
         "#######..#......#.###..#..#######",
@@ -168,7 +168,7 @@ static void testGoldenMatrices() {
         "#.....#.###.##....##.#.#..###.#..",
         "#######.##..#.#####.#...#.#.#..#.",
     };
-    verifyGoldenMatrix("http://192.168.1.42:7444/?token=0123456789abcdef0123456789abcdef", 33, kDirectIpv4V4);
+    verifyGoldenMatrix("http://192.168.1.42:7544/?token=0123456789abcdef0123456789abcdef", 33, kDirectIpv4V4);
 }
 
 static void testVersionCapacityBoundaries() {
@@ -202,12 +202,12 @@ static void testVersionCapacityBoundaries() {
     }
 }
 
-static void testTailRemoteUrlsAndUtf8() {
+static void testRemoteAppUrlsAndUtf8() {
     const std::vector<std::string> urls = {
-        "https://desktop.tail1a2b3c.ts.net:7443",
-        "http://192.168.100.254:7444/?token=0123456789abcdef0123456789abcdef",
-        "http://[fd7a:115c:a1e0:ab12:4843:cd96:6258:b249]:7444/?token=0123456789abcdef0123456789abcdef012",
-        "https://t\xC3\xA4il-\xE4\xB8\xAD\xE6\x96\x87-\xF0\x9F\x9A\x80.ts.net:7443/?k=1",
+        "https://desktop.tail1a2b3c.ts.net:7543",
+        "http://192.168.100.254:7544/?token=0123456789abcdef0123456789abcdef",
+        "http://[fd7a:115c:a1e0:ab12:4843:cd96:6258:b249]:7544/?token=0123456789abcdef0123456789abcdef012",
+        "https://t\xC3\xA4il-\xE4\xB8\xAD\xE6\x96\x87-\xF0\x9F\x9A\x80.ts.net:7543/?k=1",
     };
     for (const auto &u : urls) {
         uint8_t qr[MINIQR_BUF_LEN]{};
@@ -260,7 +260,7 @@ static void testAlphanumericMode() {
     uint8_t qr[MINIQR_BUF_LEN]{};
 
     // Short LAN QR URLs must fit in Version 2 (25x25).
-    const char *lanUrl = "HTTP://192.168.100.100:7444/T/A3K9M7";
+    const char *lanUrl = "HTTP://192.168.100.100:7544/T/A3K9M7";
     CHECK(miniqr_encode(reinterpret_cast<const uint8_t *>(lanUrl), std::strlen(lanUrl), qr));
     verifyMatrixInvariants(qr, 25);
 
@@ -306,7 +306,7 @@ int main() {
     testGoldenMatrices();
     testVersionCapacityBoundaries();
     testAlphanumericMode();
-    testTailRemoteUrlsAndUtf8();
+    testRemoteAppUrlsAndUtf8();
     testOverflowAndErrorHandling();
     std::printf("PASS test_miniqr (%d checks)\n", g_checks);
     return 0;

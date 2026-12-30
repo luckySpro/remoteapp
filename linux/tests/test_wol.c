@@ -323,7 +323,7 @@ static void test_cidr_and_relay_and_cache(void) {
     /* Persistent WoL cache + query resolution + 0600 permissions */
     char cache_tmp[128];
     snprintf(cache_tmp, sizeof(cache_tmp), "/tmp/tr_test_wol_cache_%ld.json", (long)getpid());
-    setenv("TAILREMOTE_WOL_CACHE_PATH", cache_tmp, 1);
+    setenv("REMOTEAPP_WOL_CACHE_PATH", cache_tmp, 1);
 
     tr_wol_cached_peer_t item;
     memset(&item, 0, sizeof(item));
@@ -401,7 +401,7 @@ static void test_cidr_and_relay_and_cache(void) {
     char cache_lock[160];
     snprintf(cache_lock, sizeof(cache_lock), "%s.lock", cache_tmp);
     unlink(cache_lock);
-    unsetenv("TAILREMOTE_WOL_CACHE_PATH");
+    unsetenv("REMOTEAPP_WOL_CACHE_PATH");
 }
 
 static void check_port_json(const char *json_num, uint16_t host_port, bool expect_ok, uint16_t expect_port) {
@@ -423,27 +423,27 @@ static void test_settings_persistence(void) {
     snprintf(settings_dir, sizeof(settings_dir), "/tmp/tr_test_settings_%ld", (long)getpid());
     snprintf(settings_tmp, sizeof(settings_tmp), "%s/settings.json", settings_dir);
     snprintf(settings_lock, sizeof(settings_lock), "%s.lock", settings_tmp);
-    setenv("TAILREMOTE_SETTINGS_PATH", settings_tmp, 1);
+    setenv("REMOTEAPP_SETTINGS_PATH", settings_tmp, 1);
 
-    CHECK(tr_settings_is_valid_direct_port(7444, 7442));
-    CHECK(tr_settings_is_valid_direct_port(8444, 7442));
-    CHECK(!tr_settings_is_valid_direct_port(80, 7442));
-    CHECK(!tr_settings_is_valid_direct_port(7443, 7442));
-    CHECK(!tr_settings_is_valid_direct_port(17581, 7442));
-    CHECK(!tr_settings_is_valid_direct_port(7442, 7442));
+    CHECK(tr_settings_is_valid_direct_port(7544, 7542));
+    CHECK(tr_settings_is_valid_direct_port(8444, 7542));
+    CHECK(!tr_settings_is_valid_direct_port(80, 7542));
+    CHECK(!tr_settings_is_valid_direct_port(7543, 7542));
+    CHECK(!tr_settings_is_valid_direct_port(17591, 7542));
+    CHECK(!tr_settings_is_valid_direct_port(7542, 7542));
 
     /* Exact JSON port validation: reject fractional, int64-truncating, non-numeric */
-    check_port_json("7444", 7442, true, 7444);
-    check_port_json("8444.0", 7442, true, 8444);
-    check_port_json("7444.5", 7442, false, 0);
-    check_port_json("4294974740", 7442, false, 0); /* (1<<32) + 7444 */
-    check_port_json("1e20", 7442, false, 0);
-    check_port_json("-7444", 7442, false, 0);
-    check_port_json("\"7444\"", 7442, false, 0);
-    check_port_json("true", 7442, false, 0);
-    check_port_json("7443", 7442, false, 0);
-    check_port_json("17581", 7442, false, 0);
-    check_port_json("7442", 7442, false, 0);
+    check_port_json("7544", 7542, true, 7544);
+    check_port_json("8444.0", 7542, true, 8444);
+    check_port_json("7544.5", 7542, false, 0);
+    check_port_json("4294974740", 7542, false, 0); /* (1<<32) + 7544 */
+    check_port_json("1e20", 7542, false, 0);
+    check_port_json("-7544", 7542, false, 0);
+    check_port_json("\"7544\"", 7542, false, 0);
+    check_port_json("true", 7542, false, 0);
+    check_port_json("7543", 7542, false, 0);
+    check_port_json("17591", 7542, false, 0);
+    check_port_json("7542", 7542, false, 0);
 
     tr_direct_settings_t unset_cfg;
     tr_settings_load_direct(&unset_cfg);
@@ -461,7 +461,7 @@ static void test_settings_persistence(void) {
     tr_direct_settings_t ds;
     memset(&ds, 0, sizeof(ds));
     ds.enabled = false;
-    ds.port = 7444;
+    ds.port = 7544;
     CHECK(tr_settings_save_direct(&ds));
     tr_direct_settings_t disabled_cfg;
     tr_settings_load_direct(&disabled_cfg);
@@ -508,16 +508,16 @@ static void test_settings_persistence(void) {
     tr_settings_load_direct(&loaded);
     CHECK(loaded.enabled == true && loaded.port == 8444);
 
-    /* Corrupted fractional/overflow port in settings.json falls back to default 7444 */
+    /* Corrupted fractional/overflow port in settings.json falls back to default 7544 */
     const char *bad_port_json = "{\"directNetwork\":{\"enabled\":true,\"port\":4294974740,\"token\":\"abc\"}}";
     CHECK(tr_settings_write_atomic_0600(settings_tmp, bad_port_json, strlen(bad_port_json)));
     tr_settings_load_direct(&loaded);
-    CHECK(loaded.enabled == true && loaded.port == 7444);
+    CHECK(loaded.enabled == true && loaded.port == 7544);
 
     unlink(settings_tmp);
     unlink(settings_lock);
     rmdir(settings_dir);
-    unsetenv("TAILREMOTE_SETTINGS_PATH");
+    unsetenv("REMOTEAPP_SETTINGS_PATH");
 }
 
 int main(void) {

@@ -15,7 +15,7 @@ export const SUPPORTED_LOCALES = [
 const SUPPORTED_SET = new Set(SUPPORTED_LOCALES);
 const DEFAULT_CDN_BASE = 'https://dl.tailremote.com/i18n';
 const DEFAULT_FETCH_TIMEOUT_MS = 4000;
-const STORAGE_PREFIX = 'tailremote.i18n.';
+const STORAGE_PREFIX = 'remoteapp.i18n.';
 
 const EN_DICT = {
   "stage.aria": "Remote desktop",
@@ -58,12 +58,12 @@ const EN_DICT = {
   "conn.diagNoVideo": "Connected · waiting for video…",
   "conn.diagDecode": "Connected · starting video…",
   "conn.addVirtual": "Add virtual display",
-  "conn.sameDevice": "This is your own desktop. Choose another desktop from the TailRemote menu.",
+  "conn.sameDevice": "This is your own desktop. Choose another desktop from the RemoteApp menu.",
   "conn.displayGone": "This display is no longer connected.",
   "conn.needScreenPerm": "Enable Screen Recording on the host to view its desktop.",
   "conn.noDisplay": "No display connected on this device.",
   "conn.desktopUnavailable": "Sign in to your Linux desktop to start streaming.",
-  "conn.desktopRoot": "Sign in to your Linux desktop and run TailRemote as your regular user instead of root.",
+  "conn.desktopRoot": "Sign in to your Linux desktop and run RemoteApp as your regular user instead of root.",
   "conn.activeOtherTab": "This display is active in another tab.",
   "conn.noWebRTC": "This browser cannot show the remote desktop. Try another browser.",
   "conn.directionSwitched": "Control switched to the other desktop.",
@@ -115,12 +115,12 @@ const EN_DICT = {
   "panel.off": "Off",
   "panel.on": "On",
   "panel.sendCad": "Send Ctrl+Alt+Del",
-  "sas.requiresUnlock": "Enable Remote Unlock in the Windows TailRemote app to send Ctrl+Alt+Del.",
+  "sas.requiresUnlock": "Enable Remote Unlock in the Windows RemoteApp app to send Ctrl+Alt+Del.",
   "panel.advanced": "Advanced & diagnostics",
   "panel.swapCtrlCmd": "Swap Ctrl / Cmd",
   "panel.relayFixAction": "Copy AI fix prompt",
   "panel.relayFixCopied": "Copied",
-  "panel.relayFixPrompt": "Read https://tailremote.com/SKILL.md and diagnose why TailRemote on {host} is relayed via {path}{detail}, then help me switch to a direct P2P connection.",
+  "panel.relayFixPrompt": "Read https://raw.githubusercontent.com/luckySpro/remoteapp/HEAD/SKILL.md and diagnose why RemoteApp on {host} is relayed via {path}{detail}, then help me switch to a direct P2P connection.",
   "mode.retina": "Retina",
   "mode.retinaAria": "Retina scaling",
   "mode.retinaNote": "macOS uses 1× or 2× scaling.",
@@ -236,7 +236,7 @@ function writeCachedPack(lang, pack) {
 }
 
 function resolveBaseUrl() {
-  const custom = typeof globalThis !== 'undefined' ? globalThis.__TAILREMOTE_I18N_BASE__ : null;
+  const custom = typeof globalThis !== 'undefined' ? globalThis.__REMOTEAPP_I18N_BASE__ : null;
   if (typeof custom === 'string' && custom.trim()) {
     return custom.trim().replace(/\/+$/, '');
   }
@@ -244,7 +244,7 @@ function resolveBaseUrl() {
 }
 
 function resolveTimeoutMs() {
-  const custom = typeof globalThis !== 'undefined' ? globalThis.__TAILREMOTE_I18N_TIMEOUT_MS__ : null;
+  const custom = typeof globalThis !== 'undefined' ? globalThis.__REMOTEAPP_I18N_TIMEOUT_MS__ : null;
   return Number.isFinite(custom) && custom > 0 ? custom : DEFAULT_FETCH_TIMEOUT_MS;
 }
 
@@ -436,7 +436,7 @@ export function localizeError(raw, code, status) {
   }
   if (code === 'no-physical-monitor') return t('mode.noPhysicalMonitor');
   if (code === 'vdd-not-installed') {
-    return "Virtual display isn't installed yet. Add it in TailRemote on Windows.";
+    return "Virtual display isn't installed yet. Add it in RemoteApp on Windows.";
   }
   if (code === 'reverse-control') {
     return 'Another device is already controlling this host.';

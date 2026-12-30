@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 import XCTest
-@testable import TailRemote
+@testable import RemoteApp
 
 final class PeersAuthTests: XCTestCase {
     private var root: URL!
@@ -69,7 +69,7 @@ final class PeersAuthTests: XCTestCase {
         XCTAssertEqual(row["name"] as? String, "Studio")
         XCTAssertEqual(row["dns"] as? String, "studio.ts.net")
         XCTAssertEqual(row["os"] as? String, "macOS")
-        XCTAssertEqual(row["url"] as? String, "https://studio.ts.net:7443")
+        XCTAssertEqual(row["url"] as? String, "https://studio.ts.net:7543")
         XCTAssertEqual(row["deviceType"] as? String, "desktop")
         XCTAssertEqual(row["available"] as? Bool, true)
         XCTAssertEqual(row["canWake"] as? Bool, true)
@@ -80,7 +80,7 @@ final class PeersAuthTests: XCTestCase {
     }
 
     func testPeersEndpointAuthBoundaries() async throws {
-        root = FileManager.default.temporaryDirectory.appendingPathComponent("TailRemote-peers-auth-\(UUID())")
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("RemoteApp-peers-auth-\(UUID())")
         let webRoot = root.appendingPathComponent("web")
         try FileManager.default.createDirectory(at: webRoot, withIntermediateDirectories: true)
         try Data("<html></html>".utf8).write(to: webRoot.appendingPathComponent("index.html"))
@@ -111,7 +111,7 @@ final class PeersAuthTests: XCTestCase {
             networkPath: "direct",
             viewing: false,
             deviceType: "desktop",
-            url: URL(string: "https://studio.ts.net:7443"),
+            url: URL(string: "https://studio.ts.net:7543"),
             lan: [LANInterface(mac: "aa:bb:cc:dd:ee:ff", ip: "192.168.1.20", broadcast: "192.168.1.255", subnet: "192.168.1.0/24")]
         )
         let legacyPeer = DesktopPeer(
@@ -123,7 +123,7 @@ final class PeersAuthTests: XCTestCase {
             networkPath: "direct",
             viewing: false,
             deviceType: "desktop",
-            url: URL(string: "https://legacy.ts.net:7443")
+            url: URL(string: "https://legacy.ts.net:7543")
         )
 
         let directPort = try unusedPort()
@@ -131,7 +131,7 @@ final class PeersAuthTests: XCTestCase {
         let host = await MainActor.run { () -> HostController in
             let controller = HostController()
             controller.access = TSAccess(
-                url: URL(string: "https://mac.ts.net:7443")!,
+                url: URL(string: "https://mac.ts.net:7543")!,
                 addresses: ["100.64.0.10"],
                 peers: [sampleNode, legacyNode]
             )
@@ -159,7 +159,7 @@ final class PeersAuthTests: XCTestCase {
             }
         )
         server = srv
-        await srv.setRemoteURL(URL(string: "https://mac.ts.net:7443")!)
+        await srv.setRemoteURL(URL(string: "https://mac.ts.net:7543")!)
         runTask = Task { try await srv.run() }
         try await srv.waitUntilListening()
         let listeningPort = await srv.listeningPort
@@ -170,7 +170,7 @@ final class PeersAuthTests: XCTestCase {
         let localResp = try request(
             "/api/peers",
             hostHeader: "127.0.0.1:\(mainPort)",
-            headers: ["X-TailRemote-Local": srv.localKey],
+            headers: ["X-RemoteApp-Local": srv.localKey],
             on: mainPort
         )
         XCTAssertEqual(localResp.status, 200)
@@ -179,7 +179,7 @@ final class PeersAuthTests: XCTestCase {
         let deviceResp = try request(
             "/api/device",
             hostHeader: "127.0.0.1:\(mainPort)",
-            headers: ["X-TailRemote-Local": srv.localKey],
+            headers: ["X-RemoteApp-Local": srv.localKey],
             on: mainPort
         )
         XCTAssertEqual(deviceResp.status, 200)
@@ -190,7 +190,7 @@ final class PeersAuthTests: XCTestCase {
         let statusResp = try request(
             "/api/status",
             hostHeader: "127.0.0.1:\(mainPort)",
-            headers: ["X-TailRemote-Local": srv.localKey],
+            headers: ["X-RemoteApp-Local": srv.localKey],
             on: mainPort
         )
         XCTAssertEqual(statusResp.status, 200)
@@ -200,7 +200,7 @@ final class PeersAuthTests: XCTestCase {
         // 2. Tailscale-authenticated remote request -> 200
         let tsResp = try request(
             "/api/peers",
-            hostHeader: "mac.ts.net:7443",
+            hostHeader: "mac.ts.net:7543",
             headers: ["X-Forwarded-For": "100.64.0.99"],
             on: mainPort
         )
@@ -211,7 +211,7 @@ final class PeersAuthTests: XCTestCase {
         let directAuthResp = try request(
             "/api/peers",
             hostHeader: "127.0.0.1:\(directPort)",
-            headers: ["Cookie": "tr_direct=\(directToken)"],
+            headers: ["Cookie": "ra_direct=\(directToken)"],
             on: directPort
         )
         XCTAssertEqual(directAuthResp.status, 403)
@@ -225,12 +225,12 @@ final class PeersAuthTests: XCTestCase {
         XCTAssertEqual(directUnauthResp.status, 401)
 
         // 5. Unauthenticated / untrusted remote requests on main listener -> 403
-        let noXFF = try request("/api/peers", hostHeader: "mac.ts.net:7443", on: mainPort)
+        let noXFF = try request("/api/peers", hostHeader: "mac.ts.net:7543", on: mainPort)
         XCTAssertEqual(noXFF.status, 403)
 
         let wrongHost = try request(
             "/api/peers",
-            hostHeader: "other.ts.net:7443",
+            hostHeader: "other.ts.net:7543",
             headers: ["X-Forwarded-For": "100.64.0.99"],
             on: mainPort
         )
@@ -238,7 +238,7 @@ final class PeersAuthTests: XCTestCase {
 
         let funnel = try request(
             "/api/peers",
-            hostHeader: "mac.ts.net:7443",
+            hostHeader: "mac.ts.net:7543",
             headers: ["X-Forwarded-For": "100.64.0.99", "Tailscale-Funnel-Request": "?1"],
             on: mainPort
         )
@@ -247,7 +247,7 @@ final class PeersAuthTests: XCTestCase {
         proxyGate.lock.withLock { proxyGate.trusted = false }
         let untrustedProxy = try request(
             "/api/peers",
-            hostHeader: "mac.ts.net:7443",
+            hostHeader: "mac.ts.net:7543",
             headers: ["X-Forwarded-For": "100.64.0.99"],
             on: mainPort
         )
@@ -258,10 +258,10 @@ final class PeersAuthTests: XCTestCase {
         let remoteDirectPost = try request(
             "/api/direct",
             method: "POST",
-            hostHeader: "mac.ts.net:7443",
+            hostHeader: "mac.ts.net:7543",
             headers: [
                 "X-Forwarded-For": "100.64.0.99",
-                "Origin": "https://mac.ts.net:7443",
+                "Origin": "https://mac.ts.net:7543",
                 "Content-Type": "application/json",
             ],
             body: Data("{\"enabled\":false}".utf8),
@@ -271,7 +271,7 @@ final class PeersAuthTests: XCTestCase {
     }
 
     func testConcurrentDiscoveryPreservesEachCallersRecentPeersAndNodes() async throws {
-        root = FileManager.default.temporaryDirectory.appendingPathComponent("TailRemote-peer-discovery-\(UUID())")
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("RemoteApp-peer-discovery-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let cache = root.appendingPathComponent("settings.json")
         let probing = try XCTUnwrap(TSAccess.Node(dictionary: [
@@ -313,7 +313,7 @@ final class PeersAuthTests: XCTestCase {
     }
 
     func testPeersRefreshQueryBypassesFiveSecondCache() async throws {
-        root = FileManager.default.temporaryDirectory.appendingPathComponent("TailRemote-peers-refresh-\(UUID())")
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("RemoteApp-peers-refresh-\(UUID())")
         let webRoot = root.appendingPathComponent("web")
         try FileManager.default.createDirectory(at: webRoot, withIntermediateDirectories: true)
         try Data("<html></html>".utf8).write(to: webRoot.appendingPathComponent("index.html"))
@@ -327,12 +327,12 @@ final class PeersAuthTests: XCTestCase {
         ]))
         let cachedA = DesktopPeer(
             id: "peer-a", name: "Alpha", hostName: "Alpha", available: true,
-            url: URL(string: "https://alpha.ts.net:7443"),
+            url: URL(string: "https://alpha.ts.net:7543"),
             lan: [LANInterface(mac: "aa:bb:cc:dd:ee:01", ip: "192.168.1.11", broadcast: "192.168.1.255", subnet: "192.168.1.0/24")]
         )
         let cachedB = DesktopPeer(
             id: "peer-b", name: "Beta", hostName: "Beta", available: true,
-            url: URL(string: "https://beta.ts.net:7443"),
+            url: URL(string: "https://beta.ts.net:7543"),
             lan: [LANInterface(mac: "aa:bb:cc:dd:ee:02", ip: "192.168.1.12", broadcast: "192.168.1.255", subnet: "192.168.1.0/24")]
         )
         WakeOnLAN.cacheOnlinePeers([cachedA], to: cache)
@@ -340,7 +340,7 @@ final class PeersAuthTests: XCTestCase {
         let host = await MainActor.run { () -> HostController in
             let controller = HostController()
             controller.access = TSAccess(
-                url: URL(string: "https://mac.ts.net:7443")!,
+                url: URL(string: "https://mac.ts.net:7543")!,
                 addresses: ["100.64.0.10"],
                 peers: [nodeA, nodeB]
             )
@@ -371,7 +371,7 @@ final class PeersAuthTests: XCTestCase {
             let resp = try request(
                 path,
                 hostHeader: "127.0.0.1:\(mainPort)",
-                headers: ["X-TailRemote-Local": srv.localKey],
+                headers: ["X-RemoteApp-Local": srv.localKey],
                 on: mainPort
             )
             XCTAssertEqual(resp.status, 200)

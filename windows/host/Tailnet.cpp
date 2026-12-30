@@ -139,7 +139,7 @@ TailnetResult readTailnet() {
         out.error = "Tailscale DNS unavailable";
         return out;
     }
-    out.net.authority = dns + ":7443";
+    out.net.authority = dns + ":7543";
     self["TailscaleIPs"].forEachArray([&](JsonVal item) {
         auto ip = item.str();
         if (ip.empty()) return;

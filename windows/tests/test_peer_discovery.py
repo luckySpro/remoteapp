@@ -12,7 +12,7 @@ import threading
 
 def main():
     openssl = shutil.which('openssl') or r'C:\Program Files\Git\usr\bin\openssl.exe'
-    with tempfile.TemporaryDirectory(prefix='tailremote-peer-') as directory:
+    with tempfile.TemporaryDirectory(prefix='remoteapp-peer-') as directory:
         cert = Path(directory) / 'cert.pem'
         key = Path(directory) / 'key.pem'
         subprocess.run([openssl, 'req', '-x509', '-newkey', 'rsa:2048', '-nodes',
@@ -56,7 +56,7 @@ def main():
                         if not release.wait(5):
                             status = 500
                         body = json.dumps({
-                            'service': 'tailremote',
+                            'service': 'remoteapp',
                             'deviceId': '0123456789abcdef0123456789abcdef',
                             'name': 'Relay',
                             'lan': [{
@@ -82,7 +82,7 @@ def main():
         server = None
         control = None
         try:
-            server = http.server.ThreadingHTTPServer(('127.0.0.1', 7443), Peer)
+            server = http.server.ThreadingHTTPServer(('127.0.0.1', 7543), Peer)
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             context.load_cert_chain(cert, key)
             server.socket = context.wrap_socket(server.socket, server_side=True)

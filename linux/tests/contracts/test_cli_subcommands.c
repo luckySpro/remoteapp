@@ -251,10 +251,10 @@ static void assert_settings_0600(const char *settings_path, bool expected_enable
     CHECK(lstat(settings_path, &st) == 0);
     CHECK((st.st_mode & 0777) == 0600);
 
-    CHECK(setenv("TAILREMOTE_SETTINGS_PATH", settings_path, 1) == 0);
+    CHECK(setenv("REMOTEAPP_SETTINGS_PATH", settings_path, 1) == 0);
     tr_direct_settings_t ds;
     tr_settings_load_direct(&ds);
-    unsetenv("TAILREMOTE_SETTINGS_PATH");
+    unsetenv("REMOTEAPP_SETTINGS_PATH");
 
     CHECK(ds.has_enabled);
     CHECK(ds.enabled == expected_enabled);
@@ -286,9 +286,9 @@ static void *http_stub_thread(void *arg) {
 static void test_help_and_unknown(const char *bin) {
     cmd_result_t r;
     static const char *const k_help_tokens[] = {
-        "tailremote start", "tailremote stop", "tailremote status",
-        "tailremote direct on", "tailremote direct off", "tailremote direct rotate-token",
-        "tailremote update", "tailremote wake", "tailremote panel", "tailremote up", "SKILL.md"
+        "remoteapp start", "remoteapp stop", "remoteapp status",
+        "remoteapp direct on", "remoteapp direct off", "remoteapp direct rotate-token",
+        "remoteapp update", "remoteapp wake", "remoteapp panel", "remoteapp up", "SKILL.md"
     };
     const char *a_help1[] = { "--help", NULL };
     run_cli(bin, a_help1, NULL, &r);
@@ -311,8 +311,8 @@ static void test_help_and_unknown(const char *bin) {
 static void test_direct_offline(const char *bin, const char *settings_path, const char *path_nosd) {
     uint16_t closed_port = pick_unused_port();
     char env_settings[320], env_port[64], env_path[320];
-    snprintf(env_settings, sizeof(env_settings), "TAILREMOTE_SETTINGS_PATH=%s", settings_path);
-    snprintf(env_port, sizeof(env_port), "TAILREMOTE_HOST_PORT=%u", (unsigned)closed_port);
+    snprintf(env_settings, sizeof(env_settings), "REMOTEAPP_SETTINGS_PATH=%s", settings_path);
+    snprintf(env_port, sizeof(env_port), "REMOTEAPP_HOST_PORT=%u", (unsigned)closed_port);
     snprintf(env_path, sizeof(env_path), "PATH=%s", path_nosd);
     const char *env[] = { env_settings, env_port, env_path, NULL };
 
@@ -330,12 +330,12 @@ static void test_direct_offline(const char *bin, const char *settings_path, cons
 
     const char *a_bad_ports[][5] = {
         { "direct", "on", "--port", "80", NULL },
-        { "direct", "on", "--port", "7443", NULL },
-        { "direct", "on", "--port", "17581", NULL },
+        { "direct", "on", "--port", "7543", NULL },
+        { "direct", "on", "--port", "17591", NULL },
         { "direct", "on", "--port", "70000", NULL },
         { "direct", "on", "--port", "abc", NULL },
         { "direct", "on", "--port", NULL, NULL },
-        { "direct", "port", "7443", NULL, NULL },
+        { "direct", "port", "7543", NULL, NULL },
         { "direct", "port", "nope", NULL, NULL },
     };
     for (size_t i = 0; i < sizeof(a_bad_ports) / sizeof(a_bad_ports[0]); ++i) {
@@ -347,7 +347,7 @@ static void test_direct_offline(const char *bin, const char *settings_path, cons
     const char *a_on[] = { "direct", "on", "--port", "7544", NULL };
     run_cli(bin, a_on, env, &r);
     CHECK(r.exit_code == 0);
-    CHECK(strstr(r.out, "Direct:   enabled (port 7544; starts on next `tailremote start`)") != NULL);
+    CHECK(strstr(r.out, "Direct:   enabled (port 7544; starts on next `remoteapp start`)") != NULL);
 
     char tok1[65] = {0};
     assert_settings_0600(settings_path, true, 7544, tok1);
@@ -412,7 +412,7 @@ static void test_direct_live_and_stop_up(const char *bin, const char *settings_p
     uint16_t host_port = pick_unused_port();
     uint16_t direct_port = pick_unused_port();
     while (direct_port == host_port || direct_port < 1024 ||
-           direct_port == 7443 || direct_port == 17581) {
+           direct_port == 7543 || direct_port == 17591) {
         direct_port = pick_unused_port();
     }
 
@@ -430,7 +430,7 @@ static void test_direct_live_and_stop_up(const char *bin, const char *settings_p
             dup2(devnull, STDERR_FILENO);
             close(devnull);
         }
-        setenv("TAILREMOTE_SETTINGS_PATH", settings_path, 1);
+        setenv("REMOTEAPP_SETTINGS_PATH", settings_path, 1);
         setenv("PATH", path_nosd, 1);
         setenv("XDG_RUNTIME_DIR", g_clean.tmpdir, 1);
         unsetenv("WAYLAND_DISPLAY");
@@ -454,8 +454,8 @@ static void test_direct_live_and_stop_up(const char *bin, const char *settings_p
     CHECK(up);
 
     char env_settings[320], env_port[64], env_path[320];
-    snprintf(env_settings, sizeof(env_settings), "TAILREMOTE_SETTINGS_PATH=%s", settings_path);
-    snprintf(env_port, sizeof(env_port), "TAILREMOTE_HOST_PORT=%u", (unsigned)host_port);
+    snprintf(env_settings, sizeof(env_settings), "REMOTEAPP_SETTINGS_PATH=%s", settings_path);
+    snprintf(env_port, sizeof(env_port), "REMOTEAPP_HOST_PORT=%u", (unsigned)host_port);
     snprintf(env_path, sizeof(env_path), "PATH=%s", path_nosd);
     const char *env[] = { env_settings, env_port, env_path, NULL };
 
@@ -489,7 +489,7 @@ static void test_direct_live_and_stop_up(const char *bin, const char *settings_p
     const char *a_stop[] = { "stop", NULL };
     run_cli(bin, a_stop, env, &r);
     CHECK(r.exit_code == 0);
-    CHECK(strstr(r.out, "Stopped TailRemote.") != NULL);
+    CHECK(strstr(r.out, "Stopped RemoteApp.") != NULL);
 
     int wst = 0;
     CHECK(waitpid(pid, &wst, 0) == pid);
@@ -499,7 +499,7 @@ static void test_direct_live_and_stop_up(const char *bin, const char *settings_p
 
     run_cli(bin, a_stop, env, &r);
     CHECK(r.exit_code == 0);
-    CHECK(strstr(r.out, "TailRemote is not running.") != NULL);
+    CHECK(strstr(r.out, "RemoteApp is not running.") != NULL);
 
     char spoof_script[320];
     snprintf(spoof_script, sizeof(spoof_script), "%s/up", g_clean.tmpdir);
@@ -515,7 +515,7 @@ static void test_direct_live_and_stop_up(const char *bin, const char *settings_p
         if (chdir(g_clean.tmpdir) != 0) _exit(127);
         int dn = open("/dev/null", O_WRONLY);
         if (dn >= 0) { dup2(dn, 1); dup2(dn, 2); close(dn); }
-        char *const sargv[] = { "tailremote", "up", "--port", host_port_s, NULL };
+        char *const sargv[] = { "remoteapp", "up", "--port", host_port_s, NULL };
         execv("/bin/sh", sargv);
         _exit(127);
     }
@@ -524,19 +524,19 @@ static void test_direct_live_and_stop_up(const char *bin, const char *settings_p
     nap_ms(50);
     run_cli(bin, a_stop, env, &r);
     CHECK(r.exit_code == 0);
-    CHECK(strstr(r.out, "TailRemote is not running.") != NULL);
+    CHECK(strstr(r.out, "RemoteApp is not running.") != NULL);
     CHECK(kill(spoof, 0) == 0);
     close(hold_pipe[1]);
     CHECK(waitpid(spoof, &wst, 0) == spoof);
     g_clean.child_pid = 0;
 
-    if (!tcp_port_open(7442)) {
+    if (!tcp_port_open(7542)) {
         pid_t noarg = fork();
         CHECK(noarg >= 0);
         if (noarg == 0) {
             int dn = open("/dev/null", O_RDWR);
             if (dn >= 0) { dup2(dn, 0); dup2(dn, 1); dup2(dn, 2); close(dn); }
-            setenv("TAILREMOTE_SETTINGS_PATH", settings_path, 1);
+            setenv("REMOTEAPP_SETTINGS_PATH", settings_path, 1);
             setenv("PATH", path_nosd, 1);
             setenv("XDG_RUNTIME_DIR", g_clean.tmpdir, 1);
             unsetenv("WAYLAND_DISPLAY");
@@ -548,18 +548,18 @@ static void test_direct_live_and_stop_up(const char *bin, const char *settings_p
         g_clean.child_pid = noarg;
         bool noarg_up = false;
         for (int i = 0; i < 80; ++i) {
-            if (tcp_port_open(7442)) { noarg_up = true; break; }
+            if (tcp_port_open(7542)) { noarg_up = true; break; }
             nap_ms(25);
         }
         CHECK(noarg_up);
-        const char *env_def[] = { env_settings, "TAILREMOTE_HOST_PORT", env_path, NULL };
+        const char *env_def[] = { env_settings, "REMOTEAPP_HOST_PORT", env_path, NULL };
         run_cli(bin, a_stop, env_def, &r);
         CHECK(r.exit_code == 0);
-        CHECK(strstr(r.out, "Stopped TailRemote.") != NULL);
+        CHECK(strstr(r.out, "Stopped RemoteApp.") != NULL);
         CHECK(waitpid(noarg, &wst, 0) == noarg);
         g_clean.child_pid = 0;
         CHECK(WIFEXITED(wst) && WEXITSTATUS(wst) == 0);
-        CHECK(!tcp_port_open(7442));
+        CHECK(!tcp_port_open(7542));
     }
 }
 
@@ -578,7 +578,7 @@ static void test_start_stop_systemd(const char *bin, const char *settings_path,
              "case \"$2\" in\n"
              "  start)\n"
              "    if [ ! -f '%s' ] || ! kill -0 \"$(cat '%s')\" 2>/dev/null; then\n"
-             "      TAILREMOTE_SETTINGS_PATH='%s' XDG_RUNTIME_DIR='%s' "
+             "      REMOTEAPP_SETTINGS_PATH='%s' XDG_RUNTIME_DIR='%s' "
              "'%s' up --port '%u' --no-serve --web-dir '%s' </dev/null >/dev/null 2>&1 &\n"
              "      echo $! > '%s'\n"
              "    fi\n"
@@ -611,15 +611,15 @@ static void test_start_stop_systemd(const char *bin, const char *settings_path,
     write_file(sd_path, script, 0755);
 
     char env_settings[320], env_port[64], env_path[320];
-    snprintf(env_settings, sizeof(env_settings), "TAILREMOTE_SETTINGS_PATH=%s", settings_path);
-    snprintf(env_port, sizeof(env_port), "TAILREMOTE_HOST_PORT=%u", (unsigned)host_port);
+    snprintf(env_settings, sizeof(env_settings), "REMOTEAPP_SETTINGS_PATH=%s", settings_path);
+    snprintf(env_port, sizeof(env_port), "REMOTEAPP_HOST_PORT=%u", (unsigned)host_port);
     snprintf(env_path, sizeof(env_path), "PATH=%s:/usr/bin:/bin", bin_dir);
     const char *env[] = { env_settings, env_port, env_path, NULL };
 
     cmd_result_t r;
     const char *a_shelp[] = { "start", "--help", NULL };
     run_cli(bin, a_shelp, env, &r);
-    CHECK(r.exit_code == 0 && strstr(r.out, "Usage: tailremote start\n") != NULL);
+    CHECK(r.exit_code == 0 && strstr(r.out, "Usage: remoteapp start\n") != NULL);
     const char *a_sport[] = { "start", "--port", "7555", NULL };
     run_cli(bin, a_sport, env, &r);
     CHECK(r.exit_code == 1 && strstr(r.err, "Unknown option: --port") != NULL);
@@ -635,7 +635,7 @@ static void test_start_stop_systemd(const char *bin, const char *settings_path,
     const char *a_stop[] = { "stop", NULL };
     run_cli(bin, a_stop, env, &r);
     CHECK(r.exit_code == 0);
-    CHECK(strstr(r.out, "Stopped TailRemote.") != NULL);
+    CHECK(strstr(r.out, "Stopped RemoteApp.") != NULL);
     CHECK(!tcp_port_open(host_port));
 
     FILE *lf = fopen(sd_log, "r");
@@ -644,14 +644,14 @@ static void test_start_stop_systemd(const char *bin, const char *settings_path,
     size_t ln = fread(log_buf, 1, sizeof(log_buf) - 1, lf);
     fclose(lf);
     log_buf[ln] = '\0';
-    CHECK(strstr(log_buf, "--user start tailremote-host.service") != NULL);
-    CHECK(strstr(log_buf, "--user stop tailremote-host.service") != NULL);
+    CHECK(strstr(log_buf, "--user start remoteapp-host.service") != NULL);
+    CHECK(strstr(log_buf, "--user stop remoteapp-host.service") != NULL);
 }
 
 static void test_wake_validation(const char *bin, const char *path_nosd) {
     char cache_path[320], env_cache[360], env_path[320];
     snprintf(cache_path, sizeof(cache_path), "%s/wol-cache.json", g_clean.tmpdir);
-    snprintf(env_cache, sizeof(env_cache), "TAILREMOTE_WOL_CACHE_PATH=%s", cache_path);
+    snprintf(env_cache, sizeof(env_cache), "REMOTEAPP_WOL_CACHE_PATH=%s", cache_path);
     snprintf(env_path, sizeof(env_path), "PATH=%s", path_nosd);
     const char *env[] = { env_cache, env_path, NULL };
 
@@ -660,7 +660,7 @@ static void test_wake_validation(const char *bin, const char *path_nosd) {
     const char *a_help[] = { "wake", "--help", NULL };
     run_cli(bin, a_help, env, &r);
     CHECK(r.exit_code == 0);
-    CHECK(strstr(r.out, "Usage: tailremote wake") != NULL);
+    CHECK(strstr(r.out, "Usage: remoteapp wake") != NULL);
 
     const char *bad_cases[][5] = {
         { "wake", NULL, NULL, NULL, NULL },
@@ -701,7 +701,7 @@ static void test_update_check(const char *bin, const char *path_nosd) {
     const char *a_help[] = { "update", "--help", NULL };
     run_cli(bin, a_help, NULL, &r);
     CHECK(r.exit_code == 0);
-    CHECK(strstr(r.out, "Usage: tailremote update") != NULL);
+    CHECK(strstr(r.out, "Usage: remoteapp update") != NULL);
 
     const char *a_bad[] = { "update", "--bogus", NULL };
     run_cli(bin, a_bad, NULL, &r);
@@ -710,7 +710,7 @@ static void test_update_check(const char *bin, const char *path_nosd) {
 
     uint16_t closed_port = pick_unused_port();
     char url_env[128], path_env[320];
-    snprintf(url_env, sizeof(url_env), "TAILREMOTE_UPDATE_URL=http://127.0.0.1:%u/latest.json",
+    snprintf(url_env, sizeof(url_env), "REMOTEAPP_UPDATE_URL=http://127.0.0.1:%u/latest.json",
              (unsigned)closed_port);
     snprintf(path_env, sizeof(path_env), "PATH=%s", path_nosd);
     const char *env_offline[] = { url_env, path_env, NULL };
@@ -738,7 +738,7 @@ static void test_update_check(const char *bin, const char *path_nosd) {
     CHECK(pthread_create(&g_clean.stub_th, NULL, http_stub_thread, &g_clean.stub) == 0);
     g_clean.stub_started = true;
 
-    snprintf(url_env, sizeof(url_env), "TAILREMOTE_UPDATE_URL=http://127.0.0.1:%u/latest.json",
+    snprintf(url_env, sizeof(url_env), "REMOTEAPP_UPDATE_URL=http://127.0.0.1:%u/latest.json",
              (unsigned)srv_port);
     const char *env_live[] = { url_env, path_env, NULL };
 

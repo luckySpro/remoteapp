@@ -225,13 +225,13 @@ static void verify_records(const uint8_t *pkt, size_t len, uint32_t expect_ttl,
         } else if (rtype == 33) {
             saw_srv = true;
             CHECK(rdlen >= 6);
-            CHECK(rd_u16(pkt + off + 4) == 7444);
+            CHECK(rd_u16(pkt + off + 4) == 7544);
         } else if (rtype == 16) {
             saw_txt = true;
             CHECK(txt_contains(pkt + off, rdlen, name_kv));
             CHECK(txt_contains(pkt + off, rdlen, "os=Linux"));
             CHECK(txt_contains(pkt + off, rdlen, "host=192.168.1.55"));
-            CHECK(txt_contains(pkt + off, rdlen, "port=7444"));
+            CHECK(txt_contains(pkt + off, rdlen, "port=7544"));
             CHECK(txt_contains(pkt + off, rdlen, "scheme=http"));
             CHECK(!txt_contains(pkt + off, rdlen, "token="));
         } else if (rtype == 1) {
@@ -283,12 +283,12 @@ static void verify_tailscale_records(const uint8_t *pkt, size_t len, uint32_t ex
         } else if (rtype == 33) {
             saw_srv = true;
             CHECK(rdlen >= 6);
-            CHECK(rd_u16(pkt + off + 4) == 7443);
+            CHECK(rd_u16(pkt + off + 4) == 7543);
         } else if (rtype == 16) {
             saw_txt = true;
             CHECK(txt_contains(pkt + off, rdlen, name_kv));
             CHECK(txt_contains(pkt + off, rdlen, "os=Linux"));
-            CHECK(txt_contains(pkt + off, rdlen, "url=https://omarchy.tail1234.ts.net:7443"));
+            CHECK(txt_contains(pkt + off, rdlen, "url=https://omarchy.tail1234.ts.net:7543"));
             CHECK(!txt_has_key(pkt + off, rdlen, "host="));
             CHECK(!txt_has_key(pkt + off, rdlen, "port="));
             CHECK(!txt_has_key(pkt + off, rdlen, "scheme="));
@@ -305,11 +305,11 @@ int main(void) {
     memset(&cfg, 0, sizeof(cfg));
     snprintf(cfg.display_name, sizeof(cfg.display_name), "Omarchy Box %ld-lan", pid);
     snprintf(cfg.host_ip, sizeof(cfg.host_ip), "192.168.1.55");
-    cfg.port = 7444;
+    cfg.port = 7544;
     snprintf(cfg.scheme, sizeof(cfg.scheme), "http");
 
     char lan_fqdn[128];
-    snprintf(lan_fqdn, sizeof(lan_fqdn), "%s._tailremote._tcp.local", cfg.display_name);
+    snprintf(lan_fqdn, sizeof(lan_fqdn), "%s._remoteapp._tcp.local", cfg.display_name);
 
     uint8_t pkt[1500];
     size_t ann_len = tr_mdns_build_announce(&cfg, 120, pkt, sizeof(pkt));
@@ -322,12 +322,12 @@ int main(void) {
     uint8_t resp[1500];
     bool unicast = false;
 
-    size_t qlen = build_query(q, sizeof(q), 0, "_tailremote._tcp.local", 12, 1);
+    size_t qlen = build_query(q, sizeof(q), 0, "_remoteapp._tcp.local", 12, 1);
     size_t rlen = tr_mdns_handle_query(&cfg, q, qlen, 5353, resp, sizeof(resp), &unicast);
     CHECK(rlen > 0 && !unicast);
     verify_records(resp, rlen, 120, cfg.display_name);
 
-    qlen = build_query(q, sizeof(q), 0x1234, "_tailremote._tcp.local", 12, 1);
+    qlen = build_query(q, sizeof(q), 0x1234, "_remoteapp._tcp.local", 12, 1);
     rlen = tr_mdns_handle_query(&cfg, q, qlen, 54321, resp, sizeof(resp), &unicast);
     CHECK(rlen > 0 && unicast);
     CHECK(rd_u16(resp) == 0x1234);
@@ -347,7 +347,7 @@ int main(void) {
     memset(&compete_cfg, 0, sizeof(compete_cfg));
     snprintf(compete_cfg.display_name, sizeof(compete_cfg.display_name), "Omarchy Compete %ld", pid);
     snprintf(compete_cfg.host_ip, sizeof(compete_cfg.host_ip), "192.168.1.99");
-    compete_cfg.port = 7443;
+    compete_cfg.port = 7543;
     snprintf(compete_cfg.scheme, sizeof(compete_cfg.scheme), "http");
     {
         int lo = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
@@ -361,7 +361,7 @@ int main(void) {
         CHECK(getsockname(lo, (struct sockaddr *)&lo_addr, &lo_len) == 0);
 
         uint8_t comp_resp[1500], exp_resp[1500];
-        qlen = build_query(q, sizeof(q), 0xBEEF, "_tailremote._tcp.local", 12, 1);
+        qlen = build_query(q, sizeof(q), 0xBEEF, "_remoteapp._tcp.local", 12, 1);
         size_t comp_len = tr_mdns_handle_query(&compete_cfg, q, qlen, 54321,
                                                comp_resp, sizeof(comp_resp), &unicast);
         size_t exp_len = tr_mdns_handle_query(&cfg, q, qlen, 54321,
@@ -401,7 +401,7 @@ int main(void) {
     dst.sin_port = htons(5353);
     inet_pton(AF_INET, "224.0.0.251", &dst.sin_addr);
 
-    qlen = build_query(q, sizeof(q), 0xBEEF, "_tailremote._tcp.local", 12, 1);
+    qlen = build_query(q, sizeof(q), 0xBEEF, "_remoteapp._tcp.local", 12, 1);
     ssize_t sent = sendto(sock, q, qlen, 0, (const struct sockaddr *)&dst, sizeof(dst));
     CHECK(sent == (ssize_t)qlen);
 
@@ -418,16 +418,16 @@ int main(void) {
     memset(&ts_cfg, 0, sizeof(ts_cfg));
     snprintf(ts_cfg.display_name, sizeof(ts_cfg.display_name), "Omarchy Box %ld-ts", pid);
     snprintf(ts_cfg.host_ip, sizeof(ts_cfg.host_ip), "192.168.1.55");
-    ts_cfg.port = 7443;
-    snprintf(ts_cfg.url, sizeof(ts_cfg.url), "https://omarchy.tail1234.ts.net:7443");
+    ts_cfg.port = 7543;
+    snprintf(ts_cfg.url, sizeof(ts_cfg.url), "https://omarchy.tail1234.ts.net:7543");
 
     char ts_fqdn[128];
-    snprintf(ts_fqdn, sizeof(ts_fqdn), "%s._tailremote._tcp.local", ts_cfg.display_name);
+    snprintf(ts_fqdn, sizeof(ts_fqdn), "%s._remoteapp._tcp.local", ts_cfg.display_name);
 
     ann_len = tr_mdns_build_announce(&ts_cfg, 120, pkt, sizeof(pkt));
     verify_tailscale_records(pkt, ann_len, 120, ts_cfg.display_name);
 
-    qlen = build_query(q, sizeof(q), 0x5678, "_tailremote._tcp.local", 12, 1);
+    qlen = build_query(q, sizeof(q), 0x5678, "_remoteapp._tcp.local", 12, 1);
     rlen = tr_mdns_handle_query(&ts_cfg, q, qlen, 54321, resp, sizeof(resp), &unicast);
     CHECK(rlen > 0 && unicast);
     CHECK(rd_u16(resp) == 0x5678);
@@ -440,7 +440,7 @@ int main(void) {
 
     int ts_sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     CHECK(ts_sock >= 0);
-    qlen = build_query(q, sizeof(q), 0xCAFE, "_tailremote._tcp.local", 12, 1);
+    qlen = build_query(q, sizeof(q), 0xCAFE, "_remoteapp._tcp.local", 12, 1);
     sent = sendto(ts_sock, q, qlen, 0, (const struct sockaddr *)&dst, sizeof(dst));
     CHECK(sent == (ssize_t)qlen);
     got = recv_instance_response(ts_sock, 0xCAFE, ts_fqdn, resp, sizeof(resp), 2000);
@@ -458,9 +458,9 @@ int main(void) {
     snprintf(dual_cfg.display_name, sizeof(dual_cfg.display_name), "Omarchy Dual %ld", pid);
     snprintf(dual_cfg.device_id, sizeof(dual_cfg.device_id), "0123456789abcdef0123456789abcdef");
     snprintf(dual_cfg.host_ip, sizeof(dual_cfg.host_ip), "192.168.1.55");
-    dual_cfg.port = 7444;
+    dual_cfg.port = 7544;
     snprintf(dual_cfg.scheme, sizeof(dual_cfg.scheme), "http");
-    snprintf(dual_cfg.url, sizeof(dual_cfg.url), "https://omarchy.tail1234.ts.net:7443");
+    snprintf(dual_cfg.url, sizeof(dual_cfg.url), "https://omarchy.tail1234.ts.net:7543");
 
     ann_len = tr_mdns_build_announce(&dual_cfg, 120, pkt, sizeof(pkt));
     verify_records(pkt, ann_len, 120, dual_cfg.display_name);
@@ -478,9 +478,9 @@ int main(void) {
             if (rtype == 16) {
                 saw_dual_txt = true;
                 CHECK(txt_contains(pkt + off, rdlen, "id=0123456789abcdef0123456789abcdef"));
-                CHECK(txt_contains(pkt + off, rdlen, "url=https://omarchy.tail1234.ts.net:7443"));
+                CHECK(txt_contains(pkt + off, rdlen, "url=https://omarchy.tail1234.ts.net:7543"));
                 CHECK(txt_contains(pkt + off, rdlen, "host=192.168.1.55"));
-                CHECK(txt_contains(pkt + off, rdlen, "port=7444"));
+                CHECK(txt_contains(pkt + off, rdlen, "port=7544"));
                 CHECK(txt_contains(pkt + off, rdlen, "scheme=http"));
                 CHECK(!txt_has_key(pkt + off, rdlen, "token="));
             }
@@ -506,7 +506,7 @@ int main(void) {
             if (rtype == 16) {
                 saw_ts_id_txt = true;
                 CHECK(txt_contains(pkt + off, rdlen, "id=fedcba9876543210fedcba9876543210"));
-                CHECK(txt_contains(pkt + off, rdlen, "url=https://omarchy.tail1234.ts.net:7443"));
+                CHECK(txt_contains(pkt + off, rdlen, "url=https://omarchy.tail1234.ts.net:7543"));
                 CHECK(!txt_has_key(pkt + off, rdlen, "host="));
                 CHECK(!txt_has_key(pkt + off, rdlen, "port="));
                 CHECK(!txt_has_key(pkt + off, rdlen, "scheme="));

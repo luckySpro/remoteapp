@@ -46,25 +46,25 @@ int main() {
     const std::vector<DirectInterface> emptyLinkLocal{};
 
     // Explicit local 169.254.x.x Host header matches active local link-local interface
-    CHECK(resolveDirectHostIP("169.254.10.20:7444", "169.254.42.9", active, linkLocal) == "169.254.10.20");
-    CHECK(resolveDirectHostIP("[::ffff:169.254.10.20]:7444", "::ffff:169.254.42.9", active, linkLocal) == "169.254.10.20");
-    CHECK(resolveDirectHostIP("169.254.88.5:7444", "169.254.42.9", active, linkLocal) == "169.254.88.5");
-    CHECK(resolveDirectHostIP("169.254.10.20:7444", "169.254.42.9", emptyActive, linkLocal) == "169.254.10.20");
+    CHECK(resolveDirectHostIP("169.254.10.20:7544", "169.254.42.9", active, linkLocal) == "169.254.10.20");
+    CHECK(resolveDirectHostIP("[::ffff:169.254.10.20]:7544", "::ffff:169.254.42.9", active, linkLocal) == "169.254.10.20");
+    CHECK(resolveDirectHostIP("169.254.88.5:7544", "169.254.42.9", active, linkLocal) == "169.254.88.5");
+    CHECK(resolveDirectHostIP("169.254.10.20:7544", "169.254.42.9", emptyActive, linkLocal) == "169.254.10.20");
 
     // Link-local peer with non-IP Host header resolves to local link-local interface (/24 preferred, then /16)
-    CHECK(resolveDirectHostIP("host.local:7444", "169.254.88.99", active, linkLocal) == "169.254.88.5");
-    CHECK(resolveDirectHostIP("host.local:7444", "::ffff:169.254.88.99", active, linkLocal) == "169.254.88.5");
-    CHECK(resolveDirectHostIP("host.local:7444", "169.254.42.9", active, linkLocal) == "169.254.10.20");
-    CHECK(resolveDirectHostIP("host.local:7444", "169.254.42.9", emptyActive, linkLocal) == "169.254.10.20");
+    CHECK(resolveDirectHostIP("host.local:7544", "169.254.88.99", active, linkLocal) == "169.254.88.5");
+    CHECK(resolveDirectHostIP("host.local:7544", "::ffff:169.254.88.99", active, linkLocal) == "169.254.88.5");
+    CHECK(resolveDirectHostIP("host.local:7544", "169.254.42.9", active, linkLocal) == "169.254.10.20");
+    CHECK(resolveDirectHostIP("host.local:7544", "169.254.42.9", emptyActive, linkLocal) == "169.254.10.20");
 
     // Spoofed/non-local 169.254.x.x Host header is rejected
-    CHECK(resolveDirectHostIP("169.254.99.99:7444", "192.168.1.55", active, linkLocal) == "192.168.1.20");
-    CHECK(resolveDirectHostIP("169.254.99.99:7444", "192.168.1.55", emptyActive, linkLocal).empty());
-    CHECK(resolveDirectHostIP("169.254.10.20:7444", "192.168.1.55", active, emptyLinkLocal) == "192.168.1.20");
+    CHECK(resolveDirectHostIP("169.254.99.99:7544", "192.168.1.55", active, linkLocal) == "192.168.1.20");
+    CHECK(resolveDirectHostIP("169.254.99.99:7544", "192.168.1.55", emptyActive, linkLocal).empty());
+    CHECK(resolveDirectHostIP("169.254.10.20:7544", "192.168.1.55", active, emptyLinkLocal) == "192.168.1.20");
 
     // Normal non-link-local requests never fall back to link-local interfaces
-    CHECK(resolveDirectHostIP("192.168.1.20:7444", "192.168.1.55", active, linkLocal) == "192.168.1.20");
-    CHECK(resolveDirectHostIP("host.local:7444", "192.168.1.55", emptyActive, linkLocal).empty());
+    CHECK(resolveDirectHostIP("192.168.1.20:7544", "192.168.1.55", active, linkLocal) == "192.168.1.20");
+    CHECK(resolveDirectHostIP("host.local:7544", "192.168.1.55", emptyActive, linkLocal).empty());
 
     // 3. Per-boot local management key persistence & safe removal
     {
@@ -123,19 +123,19 @@ int main() {
 
     // 4. Direct Network mDNS TXT contract and live Windows DNS-SD publish/resolve/withdraw
     {
-        auto props = buildDirectMdnsTxtProperties("Workstation", "192.168.1.42", 7444, "http");
+        auto props = buildDirectMdnsTxtProperties("Workstation", "192.168.1.42", 7544, "http");
         CHECK(props.size() == 5);
         CHECK(props[0].first == "name" && props[0].second == "Workstation");
         CHECK(props[1].first == "os" && props[1].second == "Windows");
         CHECK(props[2].first == "host" && props[2].second == "192.168.1.42");
-        CHECK(props[3].first == "port" && props[3].second == "7444");
+        CHECK(props[3].first == "port" && props[3].second == "7544");
         CHECK(props[4].first == "scheme" && props[4].second == "http");
         for (const auto& [k, v] : props) {
             CHECK(k != "token");
         }
-        CHECK(buildDirectMdnsInstanceName("My.PC") == L"My-PC._tailremote._tcp.local");
+        CHECK(buildDirectMdnsInstanceName("My.PC") == L"My-PC._remoteapp._tcp.local");
 
-        const std::string instanceLabel = "TailRemoteTest-" + std::to_string(GetCurrentProcessId());
+        const std::string instanceLabel = "RemoteAppTest-" + std::to_string(GetCurrentProcessId());
         const std::wstring expectedInstance = buildDirectMdnsInstanceName(instanceLabel);
 
         DirectMdnsAdvertiser adv;
@@ -255,8 +255,8 @@ int main() {
         CHECK(settings::isValidDeviceId(devId1));
         CHECK(settings::loadOrCreateDeviceId() == devId1);
 
-        const std::string serveUrl = "https://win-box.tail1234.ts.net:7443";
-        auto tsProps = buildDirectMdnsTxtProperties("Workstation", {}, 7443, {}, serveUrl);
+        const std::string serveUrl = "https://win-box.tail1234.ts.net:7543";
+        auto tsProps = buildDirectMdnsTxtProperties("Workstation", {}, 7543, {}, serveUrl);
         CHECK(tsProps.size() == 3);
         CHECK(tsProps[0].first == "name" && tsProps[0].second == "Workstation");
         CHECK(tsProps[1].first == "os" && tsProps[1].second == "Windows");
@@ -265,22 +265,22 @@ int main() {
             CHECK(k != "host" && k != "port" && k != "scheme" && k != "token");
         }
 
-        auto dualProps = buildDirectMdnsTxtProperties("Workstation", "192.168.1.42", 7444, "http", serveUrl, "dev-win-0123456789");
+        auto dualProps = buildDirectMdnsTxtProperties("Workstation", "192.168.1.42", 7544, "http", serveUrl, "dev-win-0123456789");
         CHECK(dualProps.size() == 7);
         bool sawDualUrl = false, sawDualHost = false, sawDualPort = false, sawDualScheme = false, sawDualId = false;
         for (const auto& [k, v] : dualProps) {
             if (k == "url" && v == serveUrl) sawDualUrl = true;
             if (k == "host" && v == "192.168.1.42") sawDualHost = true;
-            if (k == "port" && v == "7444") sawDualPort = true;
+            if (k == "port" && v == "7544") sawDualPort = true;
             if (k == "scheme" && v == "http") sawDualScheme = true;
             if (k == "id" && v == "dev-win-0123456789") sawDualId = true;
             CHECK(k != "token");
         }
         CHECK(sawDualUrl && sawDualHost && sawDualPort && sawDualScheme && sawDualId);
 
-        const std::string tsLabel = "TailRemoteTS-" + std::to_string(GetCurrentProcessId());
+        const std::string tsLabel = "RemoteAppTS-" + std::to_string(GetCurrentProcessId());
         const std::wstring tsExpected = buildDirectMdnsInstanceName(tsLabel);
-        CHECK(adv.start(tsLabel, {}, 7443, {}, serveUrl, devId1));
+        CHECK(adv.start(tsLabel, {}, 7543, {}, serveUrl, devId1));
         CHECK(adv.isAdvertising());
 
         auto resolveTailscale = [&](const std::wstring& fullName) -> bool {
@@ -317,11 +317,11 @@ int main() {
                             std::wstring k(inst->keys[i]);
                             std::wstring v(inst->values[i]);
                             if (k == L"os" && v == L"Windows") sawOs = true;
-                            if (k == L"url" && v == L"https://win-box.tail1234.ts.net:7443") sawUrl = true;
+                            if (k == L"url" && v == L"https://win-box.tail1234.ts.net:7543") sawUrl = true;
                             if (k == L"id" && v == s->expectedId) sawId = true;
                             if (k == L"host" || k == L"port" || k == L"scheme" || k == L"token") sawBad = true;
                         }
-                        if (inst->wPort == 7443 && sawOs && sawUrl && sawId && !sawBad) {
+                        if (inst->wPort == 7543 && sawOs && sawUrl && sawId && !sawBad) {
                             s->ok.store(true, std::memory_order_release);
                         }
                         if (s->freeFn) s->freeFn(inst);
@@ -388,7 +388,7 @@ int main() {
         CHECK(parseDirectConfig(missingBoolDoc.root(), false).enabled);
         CHECK(!parseDirectConfig(missingBoolDoc.root(), true).enabled);
 
-        auto explicitFalseDoc = JsonDoc::parse(R"({"directNetwork":{"enabled":false,"port":7444,"token":"A3K9M7"}})");
+        auto explicitFalseDoc = JsonDoc::parse(R"({"directNetwork":{"enabled":false,"port":7544,"token":"A3K9M7"}})");
         auto explicitFalseNoTS = parseDirectConfig(explicitFalseDoc.root(), false);
         CHECK(!explicitFalseNoTS.enabled);
         CHECK(explicitFalseNoTS.token == "A3K9M7");
