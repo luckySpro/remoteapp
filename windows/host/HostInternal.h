@@ -54,6 +54,8 @@ struct HostState {
     SessionMap sessions;
     std::atomic<uint64_t> lastWindowRequest{0}; // the open RemoteApp window asks for the status all the time
     bool restorePending = false;
+    std::mutex privacyMutex; // before `mutex`
+    std::string privacyOwner; // the viewer that turned the privacy screen on, or empty
     std::optional<std::chrono::steady_clock::time_point> idleSince;
     std::function<bool(const Req&)> local;
     std::function<bool(int, int)> tailscaleProxyVerifier;
@@ -77,6 +79,10 @@ inline PeerNetworkInfo lookupPeerNetworkInfo(const std::vector<TailnetPeer>& pee
         }
     }
     return out;
+}
+// A viewer keeps its id when it connects again. Older ones have none.
+inline const std::string& viewerOf(const std::string& sessionId, const Active& active) {
+    return active.clientId.empty() ? sessionId : active.clientId;
 }
 inline void recordSessionDiagLocked(HostState& state, const SessionDiag& d) {
     if (!d.error.empty()) {

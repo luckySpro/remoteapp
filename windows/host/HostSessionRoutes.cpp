@@ -2,6 +2,8 @@
 #include "HostInternal.h"
 #include "apps/AppWindows.h"
 #include "I18n.h"
+#include "media/DesktopSync.h"
+#include "privacy/Curtain.h"
 #include "Service.h"
 #include "WinFs.h"
 #include <objbase.h>
@@ -303,13 +305,14 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
     auto sessionRoute = [&, ownerOf](const Req& r, Res& res) {
         std::shared_ptr<Session> session;
         std::vector<std::string> hostIPs;
-        std::string networkPath;
+        std::string networkPath, viewer;
         bool sessDirect = false;
         {
             std::lock_guard lock(mutex);
             auto i = sessions.find(r.segment);
             if (i == sessions.end() || i->second.owner != ownerOf(r)) return replyError(res, "Session closed", 404);
             session = i->second.session;
+            viewer = viewerOf(i->first, i->second);
             sessDirect = i->second.direct;
             if (!i->second.hostIPs.empty()) {
                 hostIPs = i->second.hostIPs;
@@ -378,6 +381,38 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
                 return;
             }
             return replyEmpty(res);
+        }
+        if (r.method == "POST" && r.path.ends_with("/privacy")) {
+            const auto bodyDoc = parseBody(r.body);
+            if (!bodyDoc || !bodyDoc.root()["on"].isBool()) return replyError(res, "Expected on", 400);
+            const bool on = bodyDoc.root().boolean("on");
+            std::string code, err;
+            {
+                std::lock_guard lock(state.privacyMutex);
+                if (!on) {
+                    privacy::turnOff();
+                    state.privacyOwner.clear();
+                } else if (isCurrentProcessSessionLocked()) {
+                    code = "screen-locked";
+                    err = "The screen is locked.";
+                } else {
+                    const auto result = privacy::turnOn(&err);
+                    if (result == privacy::Result::Ok) state.privacyOwner = viewer;
+                    else if (result == privacy::Result::Unsupported) {
+                        code = "privacy-unsupported";
+                        err = "The privacy screen needs Windows 10 version 2004 or later.";
+                    } else code = "privacy-failed";
+                }
+            }
+            auto doc = MutJsonDoc::object();
+            if (!code.empty()) {
+                doc.root().set("code", code).set("error", err);
+                return reply(res, doc, 409);
+            }
+            doc.root().set("on", on);
+            // Without the service, Windows keeps the start menu and notifications above every other window.
+            if (on && !privacy::coversShell()) doc.root().set("partial", true);
+            return reply(res, doc);
         }
         if (r.method == "POST") {
             auto bodyDoc = parseBody(r.body);
@@ -594,6 +629,7 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
     srv.Post("/api/sessions/{session}/audio", sessionRoute);
     srv.Post("/api/sessions/{session}/stream", sessionRoute);
     srv.Post("/api/sessions/{session}/display", sessionRoute);
+    srv.Post("/api/sessions/{session}/privacy", sessionRoute);
     srv.Delete("/api/sessions/{session}", sessionRoute);
 }
 } // namespace tv::host_detail

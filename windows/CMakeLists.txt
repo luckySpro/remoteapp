@@ -130,6 +130,8 @@ endif()
 add_library(host STATIC
   host/DisplayModes.cpp
   host/PrimaryDisplay.cpp
+  host/privacy/Curtain.cpp
+  ../shared/CurtainArt.c
   host/transfer/DropTargetProbe.cpp
   host/Host.cpp
   host/HostAuth.cpp
@@ -162,7 +164,8 @@ add_library(host STATIC
   host/VirtualDisplay.cpp
   host/VirtualDisplayPackage.cpp
 )
-target_link_libraries(host PUBLIC rtc winhttp wtsapi32 wintrust version setupapi cfgmgr32 newdev windowscodecs powrprof)
+target_link_libraries(host PUBLIC rtc winhttp wtsapi32 wintrust version setupapi cfgmgr32 newdev windowscodecs powrprof gdiplus)
+set_target_properties(host PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
 
 add_executable(RemoteApp WIN32
   host/Main.cpp

@@ -1,4 +1,5 @@
 #include "DropTargetProbe.h"
+#include "input/OwnInput.h"
 #include "media/DesktopSync.h"
 #include "I18n.h"
 #include "WinFs.h"

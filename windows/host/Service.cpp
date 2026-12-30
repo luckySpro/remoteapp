@@ -1,5 +1,6 @@
 #include "Service.h"
 #include "SetupError.h"
+#include "input/OwnInput.h"
 #include "media/DesktopSync.h"
 #include "Firewall.h"
 #include "SettingsStore.h"
