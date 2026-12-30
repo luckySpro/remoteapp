@@ -115,6 +115,6 @@ cmake --build linux/build
 
 [AGPL-3.0](LICENSE)，与上游一致：分发程序，或让别人通过网络使用改过的版本时，要提供对应源码。第三方组件见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)。
 
-要合并上游的新版本，先对上游代码运行 `scripts/rename-from-upstream.py`，再比较差异。
+仓库里接有上游的完整提交历史。`scripts/sync-upstream.sh --check` 列出上游的新提交，`scripts/sync-upstream.sh` 把它们合并进来，名称和端口会自动换成本项目的。合并这类 PR 时要选 “Create a merge commit”，用 squash 或 rebase 会断开和上游的关系。
 
 上游作者：[LewisOrton / TailRemote](https://github.com/LewisOrton/tailremote)。本项目的改动：M&J Group，473276@qq.com。
