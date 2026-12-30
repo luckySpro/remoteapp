@@ -1,0 +1,27 @@
+{
+  "hosts": [
+    {
+      "name": "开发机",
+      "address": "dev@work.example.ts.net",
+      "port": 22,
+      "terminal": false,
+      "projects": [
+        { "name": "网站", "path": "/home/dev/projects/web" },
+        { "name": "接口", "path": "/home/dev/projects/api" }
+      ]
+    },
+    {
+      "name": "测试机",
+      "address": "tester@build.example.ts.net",
+      "port": 22,
+      "terminal": false,
+      "projects": [
+        { "name": "文档", "path": "/home/tester/projects/docs" }
+      ]
+    }
+  ],
+  "translator": {
+    "url": "https://translate.example.com/v1",
+    "model": "example-model"
+  }
+}

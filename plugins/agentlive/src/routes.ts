@@ -1,0 +1,24 @@
+export type Target = { project: string; id: string }
+export const home: Target = { project: '', id: '' }
+
+// These are controller IDs. Neither the remote path nor Claude's resume ID belongs in a link.
+export function targetHash(project: string, id = '') {
+  return project ? '#/p/' + project + (id ? '/s/' + id : '') : ''
+}
+
+export type Computer = { name: string; host: string }
+// RemoteApp opens #/computer?name=…&host=… . It only prefills the form: nothing is saved or contacted.
+export function readComputer(hash: string): Computer | null {
+  if (!hash.startsWith('#/computer?')) return null
+  const params = new URLSearchParams(hash.slice(11))
+  const host = params.get('host') ?? ''
+  if (!/^[a-z\d][a-z\d.-]{0,200}$/i.test(host)) return null
+  return { host: host.toLowerCase(), name: (params.get('name') ?? '').replace(/[\x00-\x1f]/g, '').trim().slice(0, 64) }
+}
+export const isShortcut = (hash: string) => hash === '#translator' || hash === '#help' || readComputer(hash) !== null
+
+export function readTarget(hash: string): Target | null {
+  if (!hash || isShortcut(hash)) return home
+  const match = /^#\/p\/([0-9a-f]{24})(?:\/s\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}))?$/.exec(hash)
+  return match ? { project: match[1], id: match[2] ?? '' } : null
+}

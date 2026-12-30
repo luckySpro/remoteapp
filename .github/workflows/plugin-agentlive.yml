@@ -1,0 +1,55 @@
+name: Plugin AgentLive
+
+on:
+  push:
+    branches:
+      - main
+      - 'claude/**'
+    paths:
+      - 'plugins/agentlive/**'
+      - '.github/workflows/plugin-agentlive.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plugin-agentlive-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: plugins/agentlive
+
+jobs:
+  windows-package:
+    name: Tests and Windows package
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: npm ci --no-audit --no-fund
+      - run: npm run check
+      - run: npm test
+      - run: curl -fsSLO https://nodejs.org/dist/v24.24.0/node-v24.24.0-win-x64.zip
+      - run: npm run package:win -- ./node-v24.24.0-win-x64.zip
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: agentlive-windows
+          path: plugins/agentlive/release/*.zip*
+          if-no-files-found: error
+
+  mac-package:
+    name: Mac package
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: npm ci --no-audit --no-fund
+      - run: curl -fsSLO https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-arm64.tar.xz
+      - run: npm run package:mac -- ./node-v24.24.0-darwin-arm64.tar.xz
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: agentlive-macos
+          path: plugins/agentlive/release/*.zip*
+          if-no-files-found: error

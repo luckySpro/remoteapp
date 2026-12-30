@@ -1,0 +1,41 @@
+{
+  "name": "agentlive",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.15.0" },
+  "scripts": {
+    "build": "tsc -p tsconfig.server.json && vite build",
+    "check": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
+    "start": "node build/server.js",
+    "package:mac": "npm run build -- --outDir build/portable && node scripts/package-mac.mjs",
+    "package:win": "npm run build -- --outDir build/portable && node scripts/package-win.mjs",
+    "test": "tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.358",
+    "@fastify/multipart": "^9.3.0",
+    "@fastify/static": "^8.3.0",
+    "fastify": "^5.12.0",
+    "lucide-react": "^1.96.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-cjk-friendly": "2.3.6",
+    "remark-gfm": "^4.0.1",
+    "unist-util-visit": "^5.2.0",
+    "ws": "^8.18.3",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/mdast": "^4.0.4",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@types/ws": "^8.18.1",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.3",
+    "unified": "^11.0.5",
+    "vite": "^8.4.6"
+  }
+}

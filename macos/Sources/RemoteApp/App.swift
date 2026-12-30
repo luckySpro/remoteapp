@@ -581,7 +581,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return ControlledComputer(id: item["id"] as? String ?? "", name: name, url: url)
             }
         case "open":
-            if let text = value as? String, text.hasPrefix("https://"), let url = URL(string: text) { NSWorkspace.shared.open(url) }
+            // Plugins are pages of this computer. See web/plugins.js.
+            if let text = value as? String, text.hasPrefix("https://") || text.hasPrefix("http://127.0.0.1:"), let url = URL(string: text) { NSWorkspace.shared.open(url) }
         case "copy":
             guard let text = value as? String else { return }
             NSPasteboard.general.clearContents()
