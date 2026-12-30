@@ -27,7 +27,8 @@ func show(view *vfs.VFS, _ Disk, place string) (string, func() error, error) {
 		return "", nil, err
 	}
 	// soft and deadtimeout: Finder must not hang when this program is gone.
-	options := fmt.Sprintf("port=%d,mountport=%d,tcp,vers=3,soft,intr,locallocks,deadtimeout=45,nosuid,nodev", port, port)
+	// nonegnamecache: a name that was missing a moment ago may exist on the other computer by now.
+	options := fmt.Sprintf("port=%d,mountport=%d,tcp,vers=3,soft,intr,locallocks,nonegnamecache,deadtimeout=45,nosuid,nodev", port, port)
 	if out, err := exec.Command("/sbin/mount_nfs", "-o", options, "127.0.0.1:/", place).CombinedOutput(); err != nil {
 		_ = stop()
 		return "", nil, fmt.Errorf("%s (%w)", strings.TrimSpace(string(out)), err)
