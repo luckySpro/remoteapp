@@ -52,7 +52,6 @@ const shareDevices = () => MAC && native('devices', devices.map((saved) => ({ id
 const saveDevices = () => { write('localStorage', 'remoteapp.controls', JSON.stringify(devices)); shareDevices(); };
 const found = (url) => peers?.find((item) => parseDeviceAddress(item.url) === url);
 const fromPeer = (peer) => ({ name: peer.name, os: peer.os || '', url: parseDeviceAddress(peer.url), id: peer.id, type: peer.deviceType || '', wake: Boolean(peer.canWake) });
-const adding = () => ui.add || !devices.length;
 const suggestions = () => (peers || []).filter((item) => item.available && !devices.some((saved) => saved.url === parseDeviceAddress(item.url)));
 let [skin, night] = (read('localStorage', 'remoteapp.skin') || 'glass,same').split(',');
 let language = read('localStorage', 'remoteapp.language');
@@ -190,12 +189,15 @@ function deviceRow(saved) {
   return `<div class="dev"><span class="hi">${ic(deviceIcon(saved.type, saved.os))}</span><div><b>${esc(saved.name)}</b><small>${esc(sub)}</small></div>${action}${button('remove', ic('close', 15), 'ib rm', saved.url, `aria-label="${esc(T('移除 ', 'Remove ') + saved.name)}" title="${T('从列表移除', 'Remove from the list')}"`)}</div>`;
 }
 
-function addCard() {
+/** Opened by the plus. Computers are searched for only while it is open. */
+function addSheet() {
   const near = suggestions();
-  return `<div class="card add"><label for="newurl">${T('被控电脑的网址', 'Address of the computer to control')}</label>
-   <div class="addline"><div class="inp"><input id="newurl" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="office.tail1234.ts.net"></div>${button('adddev', T('添加', 'Add'), 'btn')}</div>
-   <small${ui.bad ? ' class="err" role="alert"' : ''}>${ui.bad ? T('这个网址不对。只能添加 Tailscale、局域网或 VPN 里的电脑。', 'That address does not work. Only computers on Tailscale, your local network or a VPN can be added.') : T('在那台电脑的 RemoteApp 窗口里点“复制链接”就能得到。', 'Click “Copy link” in the RemoteApp window of that computer to get it.')}</small>
-   ${near.length || !peers ? `<h3>${peers ? T('在你的 Tailscale 里找到', 'Found in your Tailscale network') : T('正在你的 Tailscale 里查找', 'Looking in your Tailscale network') + '<i class="spin"></i>'}</h3>${near.map((peer) => `<div class="dev"><span class="hi">${ic(deviceIcon(peer.deviceType, peer.os))}</span><div><b>${esc(peer.name)}</b><small>${esc(osName(peer.os))}</small></div>${button('addfound', T('添加', 'Add'), 'act', peer.id)}</div>`).join('')}` : ''}</div>`;
+  const plus = (peer) => button('addfound', ic('plus', 16), 'plus', peer.id, `aria-label="${esc(T('添加 ', 'Add ') + peer.name)}" title="${T('添加', 'Add')}"`);
+  return `<div class="veil" data-act="add"></div><div class="card sheet" role="dialog" aria-modal="true" aria-labelledby="addtitle"><div class="sheethead"><h2 id="addtitle">${T('添加电脑', 'Add a computer')}</h2>${button('add', ic('close', 16), 'ib', '', `aria-label="${T('关闭', 'Close')}"`)}</div>
+   ${near.length || !peers ? `<h3>${peers ? T('在你的 Tailscale 里找到', 'Found in your Tailscale network') : T('正在你的 Tailscale 里查找', 'Looking in your Tailscale network') + '<i class="spin"></i>'}</h3>${near.map((peer) => `<div class="dev"><span class="hi">${ic(deviceIcon(peer.deviceType, peer.os))}</span><div><b>${esc(peer.name)}</b><small>${esc(osName(peer.os))}</small></div>${plus(peer)}</div>`).join('')}` : ''}
+   <label for="newurl">${near.length ? T('或者输入网址', 'Or enter its address') : T('输入网址', 'Enter its address')}</label>
+   <div class="inp"><input id="newurl" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="office.tail1234.ts.net">${button('adddev', ic('plus', 16), 'plus', '', `aria-label="${T('添加', 'Add')}" title="${T('添加', 'Add')}"`)}</div>
+   <small${ui.bad ? ' class="err" role="alert"' : ''}>${ui.bad ? T('这个网址不对。只能添加 Tailscale、局域网或 VPN 里的电脑。', 'That address does not work. Only computers on Tailscale, your local network or a VPN can be added.') : T('在那台电脑的 RemoteApp 窗口里点“复制链接”就能得到。', 'Click “Copy link” in the RemoteApp window of that computer to get it.')}</small></div>`;
 }
 
 function mainPage() {
@@ -207,9 +209,10 @@ function mainPage() {
     out += note('screen', T('没有找到桌面', 'No desktop found'), T('在已登录的桌面里启动 RemoteApp，才能共享画面。', 'Start RemoteApp inside a signed-in desktop to share it.'));
   }
   out += section(T(`共享${thisComputer()}`, `Share ${thisComputer()}`)) + shareCard();
-  out += section(T('我控制的电脑', 'Computers I control'), devices.length ? button('add', ui.add ? T('完成', 'Done') : ic('plus', 15) + T('添加电脑', 'Add computer'), 'ghost') : '');
-  if (devices.length) out += `<div class="list">${devices.map(deviceRow).join('')}</div>`;
-  if (adding()) out += addCard();
+  out += section(T('我控制的电脑', 'Computers I control'), button('add', ic('plus', 16), 'plus', '', `aria-label="${T('添加电脑', 'Add a computer')}" title="${T('添加电脑', 'Add a computer')}"`));
+  out += devices.length
+    ? `<div class="list">${devices.map(deviceRow).join('')}</div>`
+    : note('devices', T('还没有添加电脑', 'No computers yet'), T('点右上方的加号，添加你要控制的电脑。', 'Click the plus above to add a computer you want to control.'), '', 'card note');
   return out;
 }
 
@@ -259,7 +262,7 @@ function render() {
   } else {
     page = firstRun() ? 'first' : ui.page;
     const body = page === 'first' ? firstPage() : page === 'settings' ? settingsPage() : mainPage();
-    html = titleBar(page) + `<div class="wbody">${body}</div>` + (page === 'main' ? footer() : '');
+    html = titleBar(page) + `<div class="wbody">${body}</div>` + (page === 'main' ? footer() + (ui.add ? addSheet() : '') : '');
   }
   if (html === drawn) return;
   const keepScroll = page === drawnPage ? document.querySelector('.wbody')?.scrollTop || 0 : 0;
@@ -286,7 +289,8 @@ function fit() {
   const body = document.querySelector('.wbody');
   const extra = [...document.querySelectorAll('.tbar,.foot')].reduce((sum, node) => sum + node.offsetHeight, 0);
   const last = body.lastElementChild;
-  const want = Math.ceil(extra + (last ? last.offsetTop + last.offsetHeight - body.offsetTop + 16 : 200));
+  const sheet = document.querySelector('.sheet');
+  const want = Math.max(Math.ceil(extra + (last ? last.offsetTop + last.offsetHeight - body.offsetTop + 16 : 200)), sheet ? sheet.scrollHeight + 100 : 0);
   if (Math.abs(want - height) < 2) return;
   height = want;
   if (!native('height', want) && matchMedia('(display-mode: standalone)').matches) {
@@ -323,7 +327,7 @@ async function refresh() {
 
 let searching = false;
 async function findPeers(force) {
-  if (searching || document.hidden || !adding()) return;
+  if (searching || document.hidden || !ui.add) return;
   searching = true;
   try {
     const list = await api('/api/peers' + (force ? '?refresh=1' : ''));
@@ -480,6 +484,7 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'Enter' && event.target.id === 'pw') document.querySelector('[data-act=start],[data-act=savepw]')?.click();
   if (event.key === 'Enter' && event.target.id === 'newurl') document.querySelector('[data-act=adddev]').click();
   if (event.key === 'Enter' && event.target.id === 'port') event.target.blur();
+  if (event.key === 'Escape' && ui.add) { ACT.add(); render(); return; }
   if (event.key === 'Escape' && ui.page === 'settings') { ACT[ui.edit ? 'cancelpw' : 'back'](); render(); }
 });
 document.addEventListener('mousedown', (event) => {

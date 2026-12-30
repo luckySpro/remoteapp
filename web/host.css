@@ -68,8 +68,10 @@ body.mac .tbar{cursor:default}body.mac .tl{padding-left:64px}
 @media(max-width:460px){.choices{grid-template-columns:1fr}.row:has(.seg){display:grid;gap:8px}.skinpick{gap:0}.dots button{padding:4px 9px}.foot>div{gap:10px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
-.sec>.ghost{min-height:24px}
-.add{display:grid;gap:8px;padding:14px}.add>label{font-weight:600}.add small{color:var(--text2)}.add small.err{color:var(--bad)}
-.addline{display:flex;gap:8px}.addline .inp{flex:1;min-width:0}.addline .btn{flex:none}
-.add h3{margin:6px 0 0;padding-top:12px;border-top:1px solid var(--rule);font-size:12.5px;font-weight:600;color:var(--text2)}.add .dev{padding:4px 0;border:0}
+.plus{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--soft);color:var(--on-soft);flex:none}.plus:hover{background:var(--btn);color:var(--on-btn)}
+.veil{position:fixed;inset:0;z-index:5;background:rgb(0 0 0/.32)}
+.sheet{position:fixed;z-index:6;left:24px;right:24px;top:64px;max-height:calc(100vh - 88px);overflow:auto;display:grid;gap:8px;background:var(--solid)}
+.sheethead{display:flex;align-items:center;justify-content:space-between}.sheethead h2{margin:0;font-size:16px;font-weight:650}
+.sheet h3{display:flex;align-items:center;gap:8px;margin:0;font-size:12.5px;font-weight:600;color:var(--text2)}.sheet>label{margin-top:8px;font-size:12.5px;font-weight:600;color:var(--text2)}
+.sheet small{color:var(--text2)}.sheet small.err{color:var(--bad)}.sheet .dev{padding:4px 5px 4px 0;border:0}
 .rm{width:28px;height:28px;margin:0 -6px 0 -4px;color:var(--text3)}
