@@ -17,7 +17,7 @@ export function PrepareSteps({ login = '', port = 22 }: { login?: string; port?:
   const on = port === 22 ? '' : `-p ${port} `
   // Windows has no ssh-copy-id.
   const copyKey = navigator.platform.startsWith('Win')
-    ? `Get-Content $HOME\\.ssh\\id_ed25519.pub | ssh ${on}${target} "umask 077; mkdir -p .ssh; tr -d '\\r' >> .ssh/authorized_keys"`
+    ? `Get-Content "$HOME\\.ssh\\id_*.pub" | ssh ${on}${target} "umask 077; mkdir -p .ssh; tr -d '\\r' >> .ssh/authorized_keys"`
     : `ssh-copy-id ${on}${target}`
   return (
     <ol className="guideSteps">

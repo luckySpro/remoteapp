@@ -18,6 +18,9 @@ export function readComputer(hash: string): Computer | null {
   if (host !== '' && !/^[a-z\d][a-z\d.-]{0,200}$/i.test(host)) return null
   return { host: host.toLowerCase(), name: (params.get('name') ?? '').replace(/[\x00-\x1f]/g, '').trim().slice(0, 64) }
 }
+// Without a usable address the name RemoteApp gave is all there is to recognize a saved host by.
+export const isComputer = (saved: { name: string; address?: string }, { name, host }: Computer) =>
+  host ? saved.address?.split('@')[1]?.toLowerCase() === host : !!name && saved.name === name
 export const isShortcut = (hash: string) => hash === '#translator' || hash === '#help' || readComputer(hash) !== null
 
 export function readTarget(hash: string): Target | null {

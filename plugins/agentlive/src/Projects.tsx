@@ -19,7 +19,7 @@ import {
 } from 'lucide-react'
 import type { Host, Info, LoginStatus, Provider } from '../shared.js'
 import { CopyLink, Modal, post } from './ui.js'
-import type { Computer } from './routes.js'
+import { isComputer, type Computer } from './routes.js'
 import { PrepareSteps } from './Guide.js'
 import { ProjectScan, SessionScan } from './Discovery.js'
 import { HostHeading } from './HostHeading.js'
@@ -217,7 +217,7 @@ export function Projects({ initial, computer, info, current, loginCheck, choose,
   const [imported, setImported] = useState<Imported>()
   const [page, setPage] = useState<Page>(() => {
     if (!local) return 'projects'
-    const saved = computer && hosts.some((h) => h.address?.split('@')[1]?.toLowerCase() === computer.host)
+    const saved = computer && hosts.some((h) => isComputer(h, computer))
     if (initial === 'projects' && (computer ? !saved : !hosts.length)) return {}
     return initial
   })

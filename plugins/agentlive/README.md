@@ -20,7 +20,7 @@ ssh -F none 用户名@电脑地址 'PATH="$PATH:$HOME/.local/bin" claude --versi
 最后一行不用输密码就显示版本号，说明准备好了。Windows 主控机没有 `ssh-copy-id`，第二行改在 PowerShell 里运行：
 
 ```powershell
-Get-Content $HOME\.ssh\id_ed25519.pub | ssh 用户名@电脑地址 "umask 077; mkdir -p .ssh; tr -d '\r' >> .ssh/authorized_keys"
+Get-Content "$HOME\.ssh\id_*.pub" | ssh 用户名@电脑地址 "umask 077; mkdir -p .ssh; tr -d '\r' >> .ssh/authorized_keys"
 ```
 
 **3. 启动插件**，见下面的“启动控制端”。插件运行时，RemoteApp 的“我控制的电脑”里会出现“开发”按钮（需要 RemoteApp 0.3.9 或以上）。

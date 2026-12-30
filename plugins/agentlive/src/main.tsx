@@ -40,7 +40,7 @@ import {
   type PermissionMode,
 } from '../shared'
 import { CopyLink, FileDrawer, Message, Modal, post, Preview } from './ui'
-import { home, isShortcut, readComputer, readTarget, targetHash, type Computer, type Target } from './routes'
+import { home, isComputer, isShortcut, readComputer, readTarget, targetHash, type Computer, type Target } from './routes'
 import { Projects, useClaudeLoginCheck } from './Projects'
 import { SessionScan } from './Discovery'
 import { Guide } from './Guide'
@@ -268,7 +268,7 @@ function App() {
       if (!picked || !info) return
       history.replaceState(null, '', '/' + targetHash(pid, sid))
       if (!info.local) return setError('请在控制端本机添加主机。')
-      const known = info.hosts.filter((h) => h.address?.split('@')[1]?.toLowerCase() === picked.host)
+      const known = info.hosts.filter((h) => isComputer(h, picked))
       const projects = known.flatMap((h) => h.projects)
       if (projects.length === 1) return navigate({ project: projects[0].id, id: lastSession.current.get(projects[0].id) ?? '' })
       setComputer(picked)
