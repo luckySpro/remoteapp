@@ -483,7 +483,7 @@ function HostForm({
     })) ?? []),
     ...(!host || add ? [newProject()] : []),
   ])
-  const [address, setAddress] = useState(host?.address ?? (computer ? '@' + computer.host : ''))
+  const [address, setAddress] = useState(host?.address ?? (computer?.host ? '@' + computer.host : ''))
   const login = useRef<HTMLInputElement>(null)
   const prefilled = !host && !!computer
   useEffect(() => {

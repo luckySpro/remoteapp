@@ -20,6 +20,7 @@ test('a computer from RemoteApp only prefills a name and a host', () => {
   assert.deepEqual(readComputer('#/computer?name=Mac+mini&host=Mini.tail1.ts.net'), { name: 'Mac mini', host: 'mini.tail1.ts.net' })
   assert.deepEqual(readComputer('#/computer?host=10.144.144.2'), { name: '', host: '10.144.144.2' })
   assert.deepEqual(readTarget('#/computer?host=10.144.144.2'), home)
+  assert.deepEqual(readComputer('#/computer?name=PC&host=%5Bfd00%3A%3A2%5D'), { name: 'PC', host: '' })
   for (const bad of ['#/computer', '#/computer?host=', '#/computer?host=-oProxyCommand', '#/computer?host=a@b', '#/computer?host=a%20b'])
     assert.equal(readComputer(bad), null)
 })

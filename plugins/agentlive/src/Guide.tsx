@@ -15,6 +15,10 @@ export function PrepareSteps({ login = '', port = 22 }: { login?: string; port?:
   const [user, host] = login.trim().split('@')
   const target = (user || '用户名') + '@' + (host || '电脑地址')
   const on = port === 22 ? '' : `-p ${port} `
+  // Windows has no ssh-copy-id.
+  const copyKey = navigator.platform.startsWith('Win')
+    ? `Get-Content $HOME\\.ssh\\id_ed25519.pub | ssh ${on}${target} "umask 077; mkdir -p .ssh; tr -d '\\r' >> .ssh/authorized_keys"`
+    : `ssh-copy-id ${on}${target}`
   return (
     <ol className="guideSteps">
       <li>
@@ -27,9 +31,10 @@ export function PrepareSteps({ login = '', port = 22 }: { login?: string; port?:
       </li>
       <li>
         <strong>在这台电脑上配置免密登录</strong>
+        {navigator.platform.startsWith('Win') && '在 PowerShell 里运行。'}
         还没有 SSH 密钥时先运行第一行，一路回车。第二行会让你核对指纹，并输入一次那台电脑的登录密码。
         <Command text="ssh-keygen -t ed25519" />
-        <Command text={`ssh-copy-id ${on}${target}`} />
+        <Command text={copyKey} />
       </li>
       <li>
         <strong>试一下</strong>

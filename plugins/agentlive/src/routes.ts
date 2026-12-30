@@ -11,8 +11,11 @@ export type Computer = { name: string; host: string }
 export function readComputer(hash: string): Computer | null {
   if (!hash.startsWith('#/computer?')) return null
   const params = new URLSearchParams(hash.slice(11))
-  const host = params.get('host') ?? ''
-  if (!/^[a-z\d][a-z\d.-]{0,200}$/i.test(host)) return null
+  const given = params.get('host') ?? ''
+  if (!given) return null
+  // SSH targets are IPv4 or MagicDNS names. For an IPv6 address the form opens with the address left empty.
+  const host = /^\[[\da-f:.]+\]$/i.test(given) ? '' : given
+  if (host !== '' && !/^[a-z\d][a-z\d.-]{0,200}$/i.test(host)) return null
   return { host: host.toLowerCase(), name: (params.get('name') ?? '').replace(/[\x00-\x1f]/g, '').trim().slice(0, 64) }
 }
 export const isShortcut = (hash: string) => hash === '#translator' || hash === '#help' || readComputer(hash) !== null
