@@ -29,8 +29,15 @@ export const sshNotices = {
   dns: '无法解析远端主机名，请检查 Tailscale MagicDNS 或填写 IPv4 地址。',
 }
 export type Provider = { url: string; model: string; key: string }
-export type SSHHost = { address: string; port: number; terminal?: boolean }
-export type HostConfig = SSHHost & { name: string; projects: { path: string; name?: string }[] }
+// A computer runs Windows when its project directories look like C:\\work. `windows` is only needed before one is known.
+export const isWindowsPath = (path: string) => /^[a-z]:[\\/]/i.test(path)
+export const trimPath = (path: string) => path.trim().replace(isWindowsPath(path.trim()) ? /[\\/]+$/ : /\/+$/, '')
+export const baseName = (path: string) => path.split(isWindowsPath(path) ? /[\\/]/ : '/').at(-1)!
+export type SSHHost = { address: string; port: number; terminal?: boolean; windows?: boolean }
+// Adds the public key on stdin for an SSH login on Windows. Administrators have one shared file with strict permissions.
+// cmd.exe reads this line, so it contains no quotes, pipes or redirections.
+export const windowsKeyCommand = 'powershell -NoProfile -Command $k=$input; $a=([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(544); if($a){$f=Join-Path $env:ProgramData ssh\\administrators_authorized_keys}else{$null=mkdir -Force $HOME\\.ssh; $f=Join-Path $HOME .ssh\\authorized_keys}; Add-Content $f $k; if($a){icacls $f /inheritance:r /grant *S-1-5-32-544:F /grant *S-1-5-18:F}'
+export type HostConfig = Omit<SSHHost, 'windows'> & { name: string; projects: { path: string; name?: string }[] }
 export type SetupConfig = { hosts: HostConfig[]; translator?: Omit<Provider, 'key'> }
 export type SetupPreview = {
   config: SetupConfig

@@ -1,6 +1,6 @@
 {
   "name": "agentlive",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "engines": { "node": ">=22.15.0" },
@@ -10,6 +10,7 @@
     "start": "node build/server.js",
     "package:mac": "npm run build -- --outDir build/portable && node scripts/package-mac.mjs",
     "package:win": "npm run build -- --outDir build/portable && node scripts/package-win.mjs",
+    "package:linux": "npm run build -- --outDir build/portable && node scripts/package-linux.mjs",
     "test": "tsx --test test/*.test.ts"
   },
   "dependencies": {

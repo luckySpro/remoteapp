@@ -16,4 +16,5 @@ test('a plugin is offered where it works and gets the name and host only', () =>
   assert.ok(worksOn(plugin, 'macOS') && worksOn(plugin, 'darwin') && worksOn(plugin, ''));
   assert.ok(!worksOn(plugin, 'windows'));
   assert.equal(pluginLink(plugin, { name: 'Mac mini', url: 'https://mini.tail1.ts.net:7543' }), origin + '/#/computer?name=Mac+mini&host=mini.tail1.ts.net');
+  assert.equal(pluginLink(plugin, { name: 'PC', url: 'https://10.0.0.2:7543', os: 'Windows' }), origin + '/#/computer?name=PC&host=10.0.0.2&os=windows');
 });

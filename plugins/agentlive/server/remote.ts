@@ -1,6 +1,7 @@
 import { isIPv4 } from 'node:net'
 import { posix } from 'node:path'
 import { z } from 'zod'
+import { isWindowsPath, trimPath } from '../shared.js'
 
 const reserved = /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i
 const sensitive =
@@ -29,6 +30,15 @@ export function privateIP(host: string) {
 
 const dnsLabel = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?'
 const magicDNS = new RegExp('^' + dnsLabel + '\\.' + dnsLabel + '\\.ts\\.net$')
+
+// Windows computers are reached through Git Bash. There C:\work is /c/work, and every check below uses that form.
+export const unixPath = (path: string) =>
+  isWindowsPath(path) ? '/' + path[0].toLowerCase() + path.slice(2).replaceAll('\\', '/') : path
+export const windowsPath = (path: string) =>
+  path.replace(/^\/([a-z])(?=\/|$)/, (_, drive: string) => drive.toUpperCase() + ':').replaceAll('/', '\\')
+// CREDEN~1.JSO is another name for credentials.json.
+const shortName = /~\d/
+
 export const remoteSchema = z
   .object({
     address: z
@@ -49,8 +59,12 @@ export const remoteSchema = z
       .string()
       .trim()
       .max(1024)
-      .transform((s) => s.replace(/\/+$/, ''))
-      .refine((s) => s.startsWith('/') && s.split('/').slice(1).every(safeName)),
+      .transform((s) => (isWindowsPath(s) ? windowsPath(unixPath(trimPath(s))) : trimPath(s)))
+      .refine((s) => {
+        const path = unixPath(s)
+        if (isWindowsPath(s) && (path.length < 4 || shortName.test(path))) return false
+        return path.startsWith('/') && path.split('/').slice(1).every(safeName)
+      }),
   })
   .strict()
 
@@ -58,6 +72,13 @@ export type Transfer = { input: string; output: string }
 
 export function within(root: string, path: string) {
   return path.startsWith(root + '/') && path.slice(root.length + 1).split('/').every(safeName)
+}
+
+// Claude Code on Windows reports C:\work\a.ts. A path without a drive would mean another place there than in Git Bash.
+export function reportedPath(path: unknown) {
+  if (typeof path !== 'string' || shortName.test(path)) return
+  if (isWindowsPath(path)) return unixPath(path)
+  if (!/^[\\/]|:/.test(path)) return path.replaceAll('\\', '/')
 }
 
 // Remote paths are POSIX even on a Windows controller. Never resolve one against the local disk.

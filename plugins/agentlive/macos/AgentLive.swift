@@ -137,6 +137,8 @@ final class AgentLive: NSObject, NSApplicationDelegate {
         deadline?.invalidate()
         if quitting {
             NSApp.reply(toApplicationShouldTerminate: true)
+        } else if ready && status == 0 {
+            NSApp.terminate(nil) // RemoteApp asked the service to quit.
         } else if status == 48 {
             fail("本机端口 \(window.origin.port!) 已被占用。请先退出另一份 AgentLive 或停止原终端版，再重新打开。")
         } else {

@@ -1,0 +1,6 @@
+#!/bin/sh
+# Starts AgentLive in this terminal. Press Ctrl+C to stop, then open http://127.0.0.1:4177 again after the next start.
+cd "$(dirname "$(readlink -f "$0")")" || exit 1
+unset NODE_OPTIONS NODE_PATH
+(sleep 2; xdg-open http://127.0.0.1:4177 >/dev/null 2>&1) &
+exec ./runtime/node build/server.js "$@"

@@ -76,6 +76,10 @@ export function packageController(staging, root, platform, arch) {
 
 export function publishZip(staging, output) {
   run('unzip', ['-tq', output], staging)
+  publish(staging, output)
+}
+
+export function publish(staging, output) {
   mkdirSync(releaseDir, { recursive: true })
   const file = join(releaseDir, output)
   copyFileSync(join(staging, output), file)

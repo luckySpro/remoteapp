@@ -1,7 +1,7 @@
 /**
  * Plugins are separate programs on the computer you sit at. Each serves a small card at a fixed local port:
  * { remoteappPlugin: 1, id, name: { zh, en }, open: '/path', help: '/path', os: ['macos', …] }.
- * RemoteApp adds a button to every computer the plugin can work on, and opens `open`?name=…&host=… for it.
+ * RemoteApp adds a button to every computer the plugin can work on, and opens `open`?name=…&host=…&os=… for it.
  */
 export const PLUGIN_PORTS = [4177];
 
@@ -30,7 +30,9 @@ export async function findPlugins(ports = PLUGIN_PORTS) {
   return found.filter(Boolean);
 }
 
-/** A computer whose system is not known yet is offered too: the plugin says what is wrong. */
-export const worksOn = (plugin, os) => !os || !plugin.os.length || plugin.os.includes(String(os).toLowerCase().replace('darwin', 'macos'));
+const systemName = (os) => String(os).toLowerCase().replace('darwin', 'macos');
 
-export const pluginLink = (plugin, { name, url }) => plugin.origin + plugin.open + '?' + new URLSearchParams({ name, host: new URL(url).hostname });
+/** A computer whose system is not known yet is offered too: the plugin says what is wrong. */
+export const worksOn = (plugin, os) => !os || !plugin.os.length || plugin.os.includes(systemName(os));
+
+export const pluginLink = (plugin, { name, url, os }) => plugin.origin + plugin.open + '?' + new URLSearchParams({ name, host: new URL(url).hostname, ...(os && { os: systemName(os) }) });

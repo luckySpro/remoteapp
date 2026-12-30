@@ -17,7 +17,7 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react'
-import type { Host, Info, LoginStatus, Provider } from '../shared.js'
+import { baseName, isWindowsPath, trimPath, type Host, type Info, type LoginStatus, type Provider } from '../shared.js'
 import { CopyLink, Modal, post } from './ui.js'
 import { isComputer, type Computer } from './routes.js'
 import { PrepareSteps } from './Guide.js'
@@ -479,7 +479,7 @@ function HostForm({
     ...(host?.projects.map((p) => ({
       id: p.id,
       path: p.path!,
-      name: p.name === p.path!.split('/').at(-1) ? '' : p.name,
+      name: p.name === baseName(p.path!) ? '' : p.name,
     })) ?? []),
     ...(!host || add ? [newProject()] : []),
   ])
@@ -497,10 +497,11 @@ function HostForm({
   }, [prefilled])
   const [port, setPort] = useState(String(host?.port ?? 22))
   const [terminal, setTerminal] = useState(!!host?.terminal)
+  const [windows, setWindows] = useState(host ? isWindowsPath(host.projects[0]?.path ?? '') : !!computer?.windows)
   const check =
     address.trim() !== host?.address ||
     Number(port) !== host?.port ||
-    rows.some((r) => !host?.projects.some((p) => p.path === r.path.trim().replace(/\/+$/, '')))
+    rows.some((r) => !host?.projects.some((p) => p.path === trimPath(r.path)))
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (confirm) return
@@ -570,24 +571,31 @@ function HostForm({
               支持 Tailscale、EasyTier 和局域网的 IPv4，或完整 MagicDNS 名。需已验证指纹并能免交互登录。
             </small>
             {!host && (
+              <label className="terminalChoice">
+                <input type="checkbox" checked={windows} onChange={(e) => { setWindows(e.target.checked); setTerminal(false) }} />
+                那台电脑是 Windows
+              </label>
+            )}
+            {!host && (
               <details className="prepare">
                 <summary>第一次连接这台电脑？先做这几步</summary>
-                <PrepareSteps login={address} port={Number(port) || 22} />
+                <PrepareSteps login={address} port={Number(port) || 22} windows={windows} />
               </details>
             )}
-            <label className="terminalChoice">
+            {!windows && <label className="terminalChoice">
               <input type="checkbox" checked={terminal} onChange={(e) => setTerminal(e.target.checked)} />
               使用终端环境启动 Claude
-            </label>
+            </label>}
             {terminal && <small className="fieldHint">会执行该账号的 Zsh / Bash 启动脚本，仅在信任时开启。</small>}
           </>
         )}
         <ProjectScan
-          key={address + ':' + port}
+          key={address + ':' + port + windows}
+          windows={windows}
           host={host}
           address={address.trim()}
           port={Number(port)}
-          paths={rows.map((r) => r.path.trim().replace(/\/+$/, ''))}
+          paths={rows.map((r) => trimPath(r.path))}
           add={append}
         />
         <div className="projectFields">
@@ -603,7 +611,7 @@ function HostForm({
               <input
                 id={row.id}
                 aria-label={'项目 ' + (i + 1) + ' 绝对路径'}
-                placeholder="/home/dev/project"
+                placeholder={windows ? 'C:\\Users\\dev\\project' : '/home/dev/project'}
                 value={row.path}
                 required
                 maxLength={1024}

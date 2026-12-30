@@ -1,8 +1,7 @@
 import { createHash } from 'node:crypto'
-import { posix } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
-import type { ClaudePlanUsage, Host, HostConfig, Remote, SetupPreview, SSHHost, Summary, UsageLogin } from '../shared.js'
+import { baseName, isWindowsPath, type ClaudePlanUsage, type Host, type HostConfig, type Remote, type SetupPreview, type SSHHost, type Summary, type UsageLogin } from '../shared.js'
 import { PublicError, translatorEndpoint } from './provider.js'
 import { remoteSchema } from './remote.js'
 import { verifyRemote } from './ssh.js'
@@ -38,10 +37,12 @@ function entry(host: z.infer<typeof hostSchema>) {
       .update(JSON.stringify(['ssh', host.address, host.port, path]))
       .digest('hex')
       .slice(0, 24)
-    const title = name || posix.basename(path)
+    const title = name || baseName(path)
     if (title.length > 64) throw new PublicError('目录名过长，请为该项目填写 64 字以内的项目名。')
     return { id, path, name: title }
   })
+  if (new Set(projects.map((p) => isWindowsPath(p.path))).size > 1)
+    throw new PublicError('同一台电脑的目录要么都是 Windows 写法（C:\\…），要么都以 / 开头。')
   if (new Set(projects.map((p) => p.path)).size !== projects.length)
     throw new PublicError('同一主机的项目目录不能重复。')
   if (new Set(projects.map((p) => p.name)).size !== projects.length)
@@ -90,8 +91,8 @@ export class Hosts {
   }
 
   endpoint(id: string, etag: string): SSHHost {
-    const { address, port, terminal } = this.existing(id, etag)
-    return { address, port, terminal }
+    const { address, port, terminal, projects } = this.existing(id, etag)
+    return { address, port, terminal, ...(isWindowsPath(projects[0].path) && { windows: true }) }
   }
 
   projects(id: string, etag: string) {

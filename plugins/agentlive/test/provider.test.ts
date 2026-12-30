@@ -32,7 +32,7 @@ test('only private network endpoints and explicit absolute project paths are acc
     '/home/dev/../work',
     '/work/dir\nls',
     '/project/.hidden',
-    'C:\\work',
+    'C:\\',
     './demo',
   ])
     assert.ok(!schema.safeParse({ ...remote, project }).success, project)

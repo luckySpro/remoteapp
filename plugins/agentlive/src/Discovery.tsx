@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Check, Folder, Link2, LoaderCircle, MessageSquare, Plus, ScanSearch } from 'lucide-react'
-import type { ClaudeProject, ClaudeSession, Host, HostSession, Scan } from '../shared.js'
+import { baseName, type ClaudeProject, type ClaudeSession, type Host, type HostSession, type Scan } from '../shared.js'
 import { Modal, post } from './ui.js'
 
 function Filter({ query, change, placeholder }: { query: string; change: (value: string) => void; placeholder?: string }) {
@@ -17,11 +17,12 @@ function Filter({ query, change, placeholder }: { query: string; change: (value:
 }
 
 export function ProjectScan({
-  host, address, port, paths, add,
+  host, address, port, windows, paths, add,
 }: {
   host?: Host
   address: string
   port: number
+  windows: boolean
   paths: string[]
   add: (path: string) => void
 }) {
@@ -38,7 +39,7 @@ export function ProjectScan({
     setQuery('')
     try {
       const saved = host && host.address === address && host.port === port
-      setResult(await post('scan/projects', saved ? { host: host.id } : { address, port }, saved ? host.etag : undefined))
+      setResult(await post('scan/projects', saved ? { host: host.id } : { address, port, windows }, saved ? host.etag : undefined))
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -158,7 +159,7 @@ export function SessionScan({
   function confirm(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (!choice || pending || full) return
-    const name = new FormData(e.currentTarget).get('name')?.toString().trim() || choice.path.split('/').at(-1)!
+    const name = new FormData(e.currentTarget).get('name')?.toString().trim() || baseName(choice.path)
     if (!destination) {
       if (name.length > 64) return setError('请填写 64 字以内的项目名称。')
       if (source.projects.some((p) => p.name === name)) return setError('这台主机已有同名项目，请修改项目名称。')
@@ -187,7 +188,7 @@ export function SessionScan({
                 ) : (
                   <label>新项目名称
                     <input name="name" maxLength={64} disabled={!!pending} autoComplete="off"
-                      placeholder="留空使用目录名" defaultValue={choice.path.split('/').at(-1)}
+                      placeholder="留空使用目录名" defaultValue={baseName(choice.path)}
                       onChange={() => setError('')} />
                   </label>
                 )}

@@ -36,14 +36,14 @@ const turnFields = z.strictObject({
   mode: z.enum(PERMISSION_MODES),
   agent: z.enum(AGENTS).optional(),
 })
-// `open` receives ?name=…&host=… of the computer picked in RemoteApp. `os` lists the systems it can work on.
+// `open` receives ?name=…&host=…&os=… of the computer picked in RemoteApp. `os` lists the systems it can work on.
 const plugin = {
   remoteappPlugin: 1,
   id: 'agentlive',
   name: { zh: '开发', en: 'Develop' },
   open: '/#/computer',
   help: '/#help',
-  os: ['macos', 'linux'],
+  os: ['macos', 'linux', 'windows'],
 }
 const fieldCount = Object.keys(turnFields.shape).length
 
@@ -60,6 +60,7 @@ export type Options = {
   scanHostSessions?: typeof scanHostSessions
   scanSessions?: typeof scanSessions
   staticDir?: string
+  stop?: () => void
 }
 
 // Tailscale Serve terminates HTTPS and replaces the identity headers. Never trust
@@ -129,12 +130,19 @@ export function createApp(options: Options) {
     clearTimeout(scheduled)
   })
   // The RemoteApp window on this computer asks which plugins run here. It learns nothing else.
+  // It can also ask this program to quit, before an update for example. Running tasks are only given up on request.
   app.addHook('onRequest', async (req, reply) => {
-    if (req.method !== 'GET' || req.url !== '/remoteapp-plugin.json') return
+    const card = req.method === 'GET' && req.url === '/remoteapp-plugin.json'
+    const stop = req.method === 'POST' && !!options.stop && /^\/remoteapp-plugin\/stop(\?force)?$/.test(req.url)
+    if (!card && !stop) return
     const { origin, ...headers } = req.raw.headers
     if (!/^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(origin ?? '')) return
     if (access({ headers, method: 'GET', socket: req.raw.socket }, options) !== 'local') return
-    return reply.headers({ 'access-control-allow-origin': origin, vary: 'Origin', 'cache-control': 'no-store' }).send(plugin)
+    reply.headers({ 'access-control-allow-origin': origin, vary: 'Origin', 'cache-control': 'no-store' })
+    if (card) return reply.send(plugin)
+    if (tasks.jobs.size && !req.url.endsWith('force')) return reply.send({ busy: true })
+    reply.raw.once('close', () => options.stop!())
+    return reply.header('connection', 'close').send({ stopping: true })
   })
   app.addHook('onRequest', async (req, reply) => {
     const source = access(req.raw, options)
@@ -194,7 +202,7 @@ export function createApp(options: Options) {
     // A first-time setup has a Tailscale endpoint but no known working directory yet.
     const scan = options.scanProjects ?? scanProjects
     const target = z
-      .union([z.strictObject({ host: z.uuid() }), remoteSchema.pick({ address: true, port: true })])
+      .union([z.strictObject({ host: z.uuid() }), remoteSchema.pick({ address: true, port: true }).extend({ windows: z.boolean().optional() })])
       .safeParse(req.body)
     if (!target.success) throw new PublicError('请检查 SSH 地址和端口。')
     if (!('host' in target.data)) return scan(target.data)
