@@ -343,7 +343,7 @@ function pluginList() {
     if (!offers.some((item) => item.id === id)) offers.push({ id, name: live || { zh: id, en: id }, about: { zh: '', en: '' }, help: '', version: '', size: 0 });
   }
   const working = Boolean(job || ui.plugin);
-  const cards = offers.map(({ id, name, about, help, version, size, author, source, access }) => {
+  const cards = offers.map(({ id, name, about, help, version, size, author, source, access = [] }) => {
     const live = plugins.find((item) => item.id === id);
     const own = installed[id];
     const newer = own && version && version !== own;

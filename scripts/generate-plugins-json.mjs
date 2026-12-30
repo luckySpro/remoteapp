@@ -44,4 +44,7 @@ for (const { file, entry } of others) {
 if (!plugins.length) throw new Error('No plugin found');
 const signed = JSON.stringify({ plugins });
 const signature = sign('sha256', Buffer.from(signed), createPrivateKey(readFileSync(keyFile))).toString('base64');
-writeFileSync(join(dir, 'plugins.json'), JSON.stringify({ plugins, signed, signature }, null, 2) + '\n');
+const list = JSON.stringify({ plugins, signed, signature }) + '\n';
+// RemoteApp on Linux reads no more than 256 KiB. A longer list would hide every plugin there.
+if (Buffer.byteLength(list) > 250 * 1024) throw new Error('The list is too long for RemoteApp on Linux');
+writeFileSync(join(dir, 'plugins.json'), list);

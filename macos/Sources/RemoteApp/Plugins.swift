@@ -196,7 +196,7 @@ final class PluginManager {
         let rest = Array(run.dropFirst())
         let started = await Task.detached {
             // An app is opened by the system, so it does not end with RemoteApp.
-            if program.hasSuffix(".app") { return Self.succeeds("/usr/bin/open", ["-gj", program] + rest) }
+            if program.hasSuffix(".app") { return Self.succeeds("/usr/bin/open", ["-gj", program] + (rest.isEmpty ? [] : ["--args"] + rest)) }
             let process = Process()
             process.executableURL = URL(fileURLWithPath: program)
             process.arguments = rest

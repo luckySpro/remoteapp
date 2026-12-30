@@ -73,7 +73,7 @@ export function checkEntry(file, entry, others = [], official = officialIds()) {
     need(/^[0-9a-f]{64}$/.test(build.sha256), `${platform}: sha256 in lower case`);
     need(Number.isInteger(build.size) && build.size > 0 && build.size <= MAX_SIZE, `${platform}: size in bytes, up to 300 MB`);
     const { run } = build;
-    need(Array.isArray(run) && run.length >= 1 && run.length <= 8 && run.every((part) => text(part, 200)) && relative(run[0]), `${platform}: run is a list of 1 to 8 texts, the first one a path inside the package`);
+    need(Array.isArray(run) && run.length >= 1 && run.length <= 8 && run.every((part) => text(part, 200)) && relative(run[0]) && /^[^/]+\/./.test(run[0]), `${platform}: run is a list of 1 to 8 texts, the first one the program in the folder of the package, such as example/example`);
   }
   return wrong;
 }
