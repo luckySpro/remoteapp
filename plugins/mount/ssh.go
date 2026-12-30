@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -77,10 +78,26 @@ func (d Disk) tryLogin(ctx context.Context) error {
 	quiet(cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	// Without input the file service ends by itself.
-	err := cmd.Run()
-	if err == nil {
-		return nil
+	// Ask the file service for its version. Waiting for it to end without input takes forever on Windows.
+	cmd.Stdin = strings.NewReader("\x00\x00\x00\x05\x01\x00\x00\x00\x03")
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err = cmd.Start(); err == nil {
+		reply := make([]byte, 5)
+		_, readErr := io.ReadFull(stdout, reply)
+		if readErr == nil {
+			cancel()
+			_ = cmd.Wait()
+			if reply[0] == 0 && reply[4] == 2 {
+				return nil
+			}
+			return problem("那台电脑登录时输出了多余的文字，文件传输无法开始。请检查它的登录脚本，例如 .bashrc 或 .zshrc。")
+		}
+		if err = cmd.Wait(); err == nil {
+			err = readErr
+		}
 	}
 	if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {
 		return problem("这台电脑上没有系统自带的 ssh 程序。")
