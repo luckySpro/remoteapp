@@ -16,6 +16,7 @@ export const ICON = {
   full: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
   fit: '<rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8.500 20.500h7M6.500 10.500h11M9 8l-2.500 2.500L9 13M15 8l2.500 2.500L15 13"/>',
   unfull: '<path d="M9.500 4v5.500H4M14.500 4v5.500H20M20 14.500h-5.500V20M4 14.500h5.500V20"/>',
+  hidden: '<rect x="2.500" y="4" width="19" height="13" rx="2"/><path d="M8 20.500h8M4 15.500 14.500 4.500M9.500 16.500 20.500 5"/>',
   power: '<path d="M12 3v9M6.5 6.500a8 8 0 1 0 11 0"/>',
   chevron: '<path d="m9 5.5 6.5 6.5L9 18.5"/>',
   devices: '<rect x="2" y="5" width="14" height="10" rx="1.8"/><path d="M1 18.5h11"/><rect x="15" y="9" width="7" height="11" rx="1.8"/>',

@@ -111,7 +111,7 @@ function appIcon(appId, name, later) {
   return img;
 }
 
-export function installLauncher({ fitScreen, unfitScreen, isFitted, onFullScreen, onLeaveFullScreen, openView, goHome, reload, getStats, setDataSaver, getDataSaver, revealTools, showKeyboard }) {
+export function installLauncher({ setPrivacy, isPrivate, fitScreen, unfitScreen, isFitted, onFullScreen, onLeaveFullScreen, openView, goHome, reload, getStats, setDataSaver, getDataSaver, revealTools, showKeyboard }) {
   const root = $('ra');
   const video = $('screen');
   const poster = $('raPoster');
@@ -691,6 +691,9 @@ export function installLauncher({ fitScreen, unfitScreen, isFitted, onFullScreen
     const fits = !active?.windowId || osKey(status?.platform) === 'macos';
     $('raFit').lastChild.textContent = tr(isFitted() ? 'unfit' : 'fit');
     $('raFit').title = tr(isFitted() ? 'unfitSub' : status?.platform === 'windows' ? 'fitSubRoom' : 'fitSub');
+    $('raPrivacy').hidden = !active || !status?.privacyScreen;
+    $('raPrivacy').setAttribute('aria-pressed', String(isPrivate()));
+    $('raPrivacy').title = tr(isPrivate() ? 'privacyUndo' : 'privacySub');
     $('raFit').hidden = !active || !fits || status?.virtualDisplays === false || matchMedia('(pointer: coarse)').matches;
     $('raTabs').querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
@@ -866,6 +869,8 @@ export function installLauncher({ fitScreen, unfitScreen, isFitted, onFullScreen
     $('raQ').placeholder = tr('search');
     $('raQ').setAttribute('aria-label', tr('search'));
     $('raSide').setAttribute('aria-label', tr('devices'));
+    $('raPrivacy').replaceChildren(ico('hidden'), el('span', '', tr('privacy')));
+    $('raPrivacy').setAttribute('aria-label', tr('privacy'));
     $('raFit').replaceChildren(ico('fit'), el('span', '', tr('fit')));
     $('raFit').title = tr('fitSub');
     for (const [id, key] of [['raBack', 'back'], ['raKeys', 'keys'], ['raTools', 'tools'], ['raFull', full() ? 'unfull' : 'full']]) {
@@ -887,6 +892,12 @@ export function installLauncher({ fitScreen, unfitScreen, isFitted, onFullScreen
   $('raBack').onclick = leave;
   $('raTools').onclick = revealTools;
   $('raQuit').onclick = () => active && askQuit(active);
+  $('raPrivacy').onclick = async () => {
+    $('raPrivacy').disabled = true;
+    await setPrivacy(!isPrivate());
+    $('raPrivacy').disabled = false;
+    $('stage').focus({ preventScroll: true });
+  };
   $('raFit').onclick = async () => {
     const undo = isFitted();
     $('raFit').disabled = true;
