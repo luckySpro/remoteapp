@@ -77,7 +77,8 @@ jobs:
           npx tsx -e "import { windowsKeyCommand as c } from './shared.ts'; import { spawnSync } from 'node:child_process'; import { readFileSync } from 'node:fs'; import { homedir } from 'node:os'; const r = spawnSync(process.env.ComSpec, ['/d', '/s', '/c', '\"' + c + '\"'], { input: readFileSync(homedir() + '/.ssh/id_ed25519.pub'), windowsVerbatimArguments: true, encoding: 'utf8' }); console.log(r.stdout, r.stderr); process.exit(r.status)"
           ip=$(powershell -NoProfile -Command "(Get-NetIPAddress -AddressFamily IPv4 | Where-Object IPAddress -match '^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\.' | Select-Object -First 1).IPAddress" | tr -d '\r')
           "$ssh/ssh-keyscan.exe" "$ip" >> ~/.ssh/known_hosts
-          "$ssh/ssh.exe" -v -F none -o BatchMode=yes "$USERNAME@$ip" "echo logged in"
+          grep -qxF "$(tr -d '\r\n' < ~/.ssh/id_ed25519.pub)" <(tr -d '\r' < /c/ProgramData/ssh/administrators_authorized_keys)
+          "$ssh/ssh.exe" -F none -o BatchMode=yes "$USERNAME@$ip" "echo logged in"
           AGENTLIVE_SSH="$USERNAME@$ip" npx tsx --test --test-name-pattern OpenSSH test/windows.test.ts
 
   mac-package:

@@ -89,7 +89,7 @@ function command(text) {
 }
 
 // Kept the same as in the Develop plugin: cmd.exe reads this line, so it has no quotes, pipes or redirections.
-const windowsKey = 'powershell -NoProfile -Command $k=$input; $a=([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(544); if($a){$f=Join-Path $env:ProgramData ssh\\administrators_authorized_keys}else{$null=mkdir -Force $HOME\\.ssh; $f=Join-Path $HOME .ssh\\authorized_keys}; Add-Content $f $k; if($a){icacls $f /inheritance:r /grant *S-1-5-32-544:F /grant *S-1-5-18:F}';
+const windowsKey = 'powershell -NoProfile -Command $k=@($input); $a=([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(544); if($a){$f=Join-Path $env:ProgramData ssh\\administrators_authorized_keys}else{$null=mkdir -Force $HOME\\.ssh; $f=Join-Path $HOME .ssh\\authorized_keys}; Add-Content $f $k; if($a){icacls $f /inheritance:r /grant *S-1-5-32-544:F /grant *S-1-5-18:F}';
 
 function steps(box, { user, host, port = 22 }) {
   const ssh = `ssh ${Number(port) === 22 ? '' : `-p ${port} `}${user || '用户名'}@${host || '电脑地址'}`;

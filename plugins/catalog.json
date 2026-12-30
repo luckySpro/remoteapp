@@ -1,0 +1,32 @@
+[
+  {
+    "id": "agentlive",
+    "name": { "zh": "开发", "en": "Develop" },
+    "about": {
+      "zh": "给其他电脑上的 Claude Code、GPT（Codex）、Gemini 等编程助手派任务，在这里看进度、批准操作。可以控制 Mac、Linux 和 Windows 电脑。",
+      "en": "Give tasks to Claude Code, Codex, Gemini and other coding agents on your other computers, follow them and approve what they do. Works with Mac, Linux and Windows computers."
+    },
+    "help": "https://github.com/luckySpro/remoteapp/tree/HEAD/plugins/agentlive",
+    "platforms": {
+      "macos-arm64": { "file": "AgentLive-macOS-arm64.zip", "run": ["AgentLive.app"] },
+      "windows-x64": { "file": "AgentLive-Win11-x64.zip", "run": ["AgentLive/runtime/node.exe", "AgentLive/build/server.js"] },
+      "linux-x64": { "file": "AgentLive-Linux-x64.tar.gz", "run": ["AgentLive/runtime/node", "AgentLive/build/server.js"] },
+      "linux-arm64": { "file": "AgentLive-Linux-arm64.tar.gz", "run": ["AgentLive/runtime/node", "AgentLive/build/server.js"] }
+    }
+  },
+  {
+    "id": "mount",
+    "name": { "zh": "文件夹", "en": "Folders" },
+    "about": {
+      "zh": "把其他电脑上的文件夹挂载到这台电脑，像本地文件夹一样打开和修改。通过 SSH 连接，文件不会全部下载。",
+      "en": "Opens folders of your other computers as if they were on this one. Uses SSH and does not download everything."
+    },
+    "help": "https://github.com/luckySpro/remoteapp/tree/HEAD/plugins/mount",
+    "platforms": {
+      "macos-arm64": { "file": "RemoteAppMount-macOS-arm64.zip", "run": ["RemoteAppMount/remoteapp-mount"] },
+      "windows-x64": { "file": "RemoteAppMount-Win-x64.zip", "run": ["RemoteAppMount/remoteapp-mount.exe"] },
+      "linux-x64": { "file": "RemoteAppMount-Linux-x64.tar.gz", "run": ["RemoteAppMount/remoteapp-mount"] },
+      "linux-arm64": { "file": "RemoteAppMount-Linux-arm64.tar.gz", "run": ["RemoteAppMount/remoteapp-mount"] }
+    }
+  }
+]
