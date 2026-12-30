@@ -2,7 +2,7 @@
 // The shell opens /host.html#k=<local key>&shell=<mac|win>&can=<comma list>, or #t=<ticket> on Linux.
 import { measure, nameFromAddress, parseDeviceAddress, readDevices } from './address.js';
 import { ICON } from './launcher-icons.js';
-import { findPlugins, pluginLink, readOffer, stopPlugin, worksOn } from './plugins.js';
+import { findPlugins, PLUGIN_ACCESS, pluginLink, pluginPorts, readOffer, stopPlugin, worksOn } from './plugins.js';
 import { qrSvg } from './qr.js';
 
 const SKINS = [['glass', '液态玻璃', 'Liquid glass'], ['obsidian', '暗夜微光', 'Night glow'], ['swiss', '瑞士极简', 'Swiss'], ['bento', '柔和便当盒', 'Soft bento'], ['terminal', '极客面板', 'Terminal']];
@@ -343,7 +343,7 @@ function pluginList() {
     if (!offers.some((item) => item.id === id)) offers.push({ id, name: live || { zh: id, en: id }, about: { zh: '', en: '' }, help: '', version: '', size: 0 });
   }
   const working = Boolean(job || ui.plugin);
-  const cards = offers.map(({ id, name, about, help, version, size }) => {
+  const cards = offers.map(({ id, name, about, help, version, size, author, source, access }) => {
     const live = plugins.find((item) => item.id === id);
     const own = installed[id];
     const newer = own && version && version !== own;
@@ -357,9 +357,13 @@ function pluginList() {
     const problem = failed?.id === id ? failed.error : '';
     return `<div class="row full plug"><div class="ph"><span class="hi">${ic(id === 'mount' ? 'folder' : 'code')}</span><div><b>${esc(T(name.zh, name.en))}</b><small>${esc(facts)}</small></div>${live ? '<i class="on"></i>' : ''}</div>
      ${about.zh ? `<small>${esc(T(about.zh, about.en))}</small>` : ''}
+     ${author ? `<small>${esc(T(`第三方插件，作者：${author}`, `By someone else: ${author}`))}</small>` : ''}
      ${installing ? `<div class="prog"><i style="width:${job.state === 'downloading' ? Math.round(job.progress * 100) : 100}%"></i></div>` : ''}
      ${problem ? `<small class="err" role="alert">${esc(pluginError(problem))}</small>` : ''}
-     ${ui.confirm?.id === id ? `<div class="ask" role="alert"><small>${ui.confirm.what === 'remove' ? T('确定卸载？它的设置会保留。', 'Uninstall it? Its settings are kept.') : T('它正在工作。现在停止会中断正在做的事。', 'It is working on something. Stopping interrupts that.')}</small><div class="acts">${button('plugno', T('取消', 'Cancel'), 'act sub')}${button('plugyes', ui.confirm.what === 'remove' ? T('卸载', 'Uninstall') : T('仍然停止', 'Stop anyway'), 'act')}</div></div>`
+     ${ui.confirm?.id === id && ui.confirm.what === 'add' ? `<div class="ask" role="alert"><small>${T('这个插件不是 RemoteApp 开发的。它会以你的身份运行，能做你在这台电脑上能做的事。', 'RemoteApp did not make this plugin. It runs as you and can do what you can do on this computer.')}</small>
+     <small>${T('作者说明它会：', 'The author says it will: ')}${esc(access.map((key) => (PLUGIN_ACCESS[key] ? T(...PLUGIN_ACCESS[key]) : key)).join(T('；', '; ')) || T('只提供自己的页面', 'only show its own page'))}${T('。RemoteApp 不能限制它。', '. RemoteApp cannot restrict it.')}</small>
+     <div class="acts">${button('open', T('查看源代码', 'Source code'), 'act sub', source)}${button('plugno', T('取消', 'Cancel'), 'act sub')}${button('plugyes', T('信任并安装', 'Trust and install'), 'act')}</div></div>`
+    : ui.confirm?.id === id ? `<div class="ask" role="alert"><small>${ui.confirm.what === 'remove' ? T('确定卸载？它的设置会保留。', 'Uninstall it? Its settings are kept.') : T('它正在工作。现在停止会中断正在做的事。', 'It is working on something. Stopping interrupts that.')}</small><div class="acts">${button('plugno', T('取消', 'Cancel'), 'act sub')}${button('plugyes', ui.confirm.what === 'remove' ? T('卸载', 'Uninstall') : T('仍然停止', 'Stop anyway'), 'act')}</div></div>`
     : `<div class="acts">${guide ? button('open', T('使用说明', 'How to use'), 'act sub', guide) : ''}${!own ? '' : act('plugremove', T('卸载', 'Uninstall'))}${live ? act('plugstop', T('停止', 'Stop')) + button('open', T('打开', 'Open'), 'act sub', live.origin) : own ? act('plugstart', T('启动', 'Start'), newer ? 'act sub' : 'act') : ''}${newer && !installing ? act('pluginstall', T(`更新到 ${esc(version)}`, `Update to ${esc(version)}`), 'act') : !own && !live && version && !installing ? act('pluginstall', problem ? T('重试', 'Try again') : T('下载并安装', 'Download and install'), 'act') : ''}</div>`}</div>`;
   });
   if (cards.length) return cards;
@@ -518,10 +522,21 @@ function checkDevices(now = false, which = devices) {
     .then(() => api('/api/peers?paths=1')).then((list) => { paths = list; learn(); render(); }).catch(() => {});
 }
 
+/** Ports of the installed plugins by others, as the list gave them. */
+let ports = [];
+try {
+  ports = JSON.parse(read('localStorage', 'remoteapp.pluginPorts') || '[]').filter((item) => Number.isInteger(item?.port) && typeof item.id === 'string');
+} catch { /* start empty */ }
+function learnPorts() {
+  if (!store?.catalog) return;
+  ports = pluginPorts(store);
+  write('localStorage', 'remoteapp.pluginPorts', JSON.stringify(ports));
+}
+
 let pluginsKey = '[]';
 async function checkPlugins(always = false) {
   if (document.hidden && !always) return;
-  const next = await findPlugins();
+  const next = await findPlugins(ports);
   if (JSON.stringify(next) === pluginsKey) return;
   pluginsKey = JSON.stringify(next);
   plugins = next;
@@ -541,13 +556,14 @@ if (inWindow) {
 let asking = Promise.resolve();
 function askPlugins(action = '', id = '') {
   const next = asking.catch(() => {}).then(async () => {
-    if (!inWindow) { store = await api('/api/plugins', action ? { action, id } : undefined); return; }
+    if (!inWindow) { store = await api('/api/plugins', action ? { action, id } : undefined); learnPorts(); return; }
     const answer = await new Promise((resolve, reject) => {
       answers = [resolve];
       setTimeout(reject, 60000, new Error(T('没有回应，请重试。', 'No answer. Try again.')));
       native('plugins', { action, id });
     });
     store = answer.plugins;
+    learnPorts();
     if (answer.reply?.error) throw new Error(answer.reply.error);
   });
   asking = next;
@@ -637,7 +653,11 @@ const ACT = {
   settings: () => { ui.page = 'settings'; },
   plugins: () => { ui.page = 'plugins'; ui.confirm = null; watchPlugins(); },
   plugrefresh: async () => { await askPlugins('refresh'); watchPlugins(); },
-  pluginstall: (id) => pluginWork(id, () => PLUGIN_WORK.install(id)),
+  pluginstall: (id) => {
+    const item = store?.catalog?.plugins.find((entry) => entry.id === id);
+    if (item?.community) { ui.confirm = { id, what: 'add' }; return undefined; }
+    return pluginWork(id, () => PLUGIN_WORK.install(id));
+  },
   plugstart: (id) => pluginWork(id, async () => {
     await askPlugins('start', id);
     for (let i = 0; i < 40 && !plugins.some((item) => item.id === id); i++) {
@@ -650,6 +670,7 @@ const ACT = {
   plugno: () => { ui.confirm = null; },
   plugyes: () => {
     const { id, what } = ui.confirm;
+    if (what === 'add') return pluginWork(id, () => PLUGIN_WORK.install(id));
     return pluginWork(id, () => (what === 'remove' ? PLUGIN_WORK.remove(id) : PLUGIN_WORK[what === 'removenow' ? 'remove' : what](id, true)));
   },
   back: () => { ui.page = ui.page === 'plugins' ? 'settings' : 'main'; ui.edit = false; ui.message = ''; },

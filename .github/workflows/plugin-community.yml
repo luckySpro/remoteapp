@@ -1,0 +1,52 @@
+name: Plugins by Others
+
+# Checks the submitted plugins and the example. Runs code from pull requests, so it has no secrets and may only read.
+on:
+  push:
+    branches:
+      - main
+      - 'claude/**'
+    paths: &paths
+      - 'plugins/community/**'
+      - 'plugins/example/**'
+      - 'plugins/catalog.json'
+      - 'scripts/check-plugin.mjs'
+      - 'web/plugins.js'
+      - '.github/workflows/plugin-community.yml'
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plugin-community-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: plugins/example/go.mod
+          cache: false
+      - name: Submitted plugins
+        run: |
+          shopt -s nullglob
+          for entry in plugins/community/*.json; do
+            node scripts/check-plugin.mjs entry "$entry" --download "$RUNNER_TEMP/$(basename "$entry" .json)"
+          done
+      - name: Example
+        working-directory: plugins/example
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet .
+          go build -o "$RUNNER_TEMP/example" .
+          "$RUNNER_TEMP/example" &
+          curl -fsS --retry 20 --retry-connrefused --retry-delay 1 -o /dev/null http://127.0.0.1:4179/
+          node ../../scripts/check-plugin.mjs running http://127.0.0.1:4179 --stop
+          ./package.sh "$RUNNER_TEMP/packages" 0.1.0 4180 https://example.com/v0.1.0
+          node ../../scripts/check-plugin.mjs entry "$RUNNER_TEMP/packages/example.json"
