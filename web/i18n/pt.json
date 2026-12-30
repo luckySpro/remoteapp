@@ -148,6 +148,7 @@
   "update.buttonTitle": "Atualizar host para v{version}",
   "update.panelTitle": "Nova versão",
   "update.action": "Atualizar host",
+  "update.to": "Atualizar para v{version}",
   "update.downloading": "Baixando v{version}… {pct}%",
   "update.verifying": "Verificando atualização…",
   "update.installing": "Instalando e reiniciando…",

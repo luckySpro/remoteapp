@@ -9,6 +9,7 @@ const OS_NAMES = { macos: 'macOS', windows: 'Windows', linux: 'Linux' };
 export const SKINS = ['glass', 'obsidian', 'swiss', 'bento', 'terminal'];
 const NIGHTS = ['same', 'obsidian', 'terminal'];
 const LIST_REFRESH_MS = 10000;
+const ESCAPE_TWICE_MS = 400;
 const SKIN_KEY = 'remoteapp.skin';
 const LANGUAGE_KEY = 'remoteapp.language';
 const DEVICES_KEY = 'remoteapp.devices';
@@ -110,7 +111,7 @@ function appIcon(appId, name, later) {
   return img;
 }
 
-export function installLauncher({ fitScreen, unfitScreen, isFitted, onFullScreen, openView, goHome, reload, getStats, setDataSaver, getDataSaver, revealTools, showKeyboard }) {
+export function installLauncher({ fitScreen, unfitScreen, isFitted, onFullScreen, onLeaveFullScreen, openView, goHome, reload, getStats, setDataSaver, getDataSaver, revealTools, showKeyboard }) {
   const root = $('ra');
   const video = $('screen');
   const poster = $('raPoster');
@@ -914,12 +915,45 @@ export function installLauncher({ fitScreen, unfitScreen, isFitted, onFullScreen
     $('raFull').hidden = !document.fullscreenEnabled || (full() && !document.fullscreenElement);
     $('raFull').replaceChildren(ico(full() ? 'unfull' : 'full'));
     labels();
-    if (!isHome() && full()) onFullScreen();
+    if (!full()) onLeaveFullScreen();
+    else if (!isHome()) onFullScreen();
   };
   document.addEventListener('fullscreenchange', syncFull);
   systemFull.addEventListener?.('change', syncFull);
   syncFull();
   $('raQ').oninput = render;
+
+  // Full screen keeps Esc for the remote computer, so the browser only leaves on a long press. Two quick presses leave too.
+  let lastEscape = -Infinity;
+  let escapeTaken = false;
+  window.addEventListener('keydown', (event) => {
+    const plain = event.code === 'Escape' && !(event.shiftKey || event.ctrlKey || event.altKey || event.metaKey);
+    if (event.repeat && plain && escapeTaken) event.stopImmediatePropagation();
+    if (event.repeat) return;
+    escapeTaken = false;
+    if (!plain || !document.fullscreenElement || dialog.open || $('panel').open) {
+      lastEscape = -Infinity;
+      return;
+    }
+    if (event.timeStamp - lastEscape > ESCAPE_TWICE_MS) {
+      lastEscape = event.timeStamp;
+      return;
+    }
+    lastEscape = -Infinity;
+    escapeTaken = true;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    document.exitFullscreen().catch(() => {});
+  }, true);
+  window.addEventListener('keyup', (event) => {
+    if (event.code !== 'Escape' || !escapeTaken) return;
+    escapeTaken = false;
+    event.stopImmediatePropagation();
+  }, true);
+  document.addEventListener('fullscreenchange', () => {
+    // Without a keyboard lock one press already leaves, and the browser says so itself.
+    if (document.fullscreenElement && navigator.keyboard?.lock) toast(tr('escHint'));
+  });
 
   // Keys typed in the launcher must never reach the remote computer.
   for (const type of ['keydown', 'keyup', 'paste']) {

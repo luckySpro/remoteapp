@@ -73,14 +73,14 @@ function installPeer() {
   };
 }
 
-async function startServer(windowsHost) {
+async function startServer(hostApi) {
   const server = http.createServer(async (req, res) => {
     const pathname = new URL(req.url, 'http://localhost').pathname;
-    if (windowsHost && pathname.startsWith('/api/')) {
+    if (hostApi && pathname.startsWith('/api/')) {
       let body = '';
       for await (const chunk of req) body += chunk;
       res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify(windowsHost(req.method, pathname, body ? JSON.parse(body) : null)));
+      res.end(JSON.stringify(hostApi(req.method, pathname, body ? JSON.parse(body) : null)));
       return;
     }
     if (pathname.startsWith('/api/')) {
@@ -395,6 +395,87 @@ test('a fitted Windows desktop fills the picture area and follows its size', { t
     assert.equal(asked.at(-1).primary, false, 'the real display is the primary one again');
     assert.equal(screenDisplay.primary, true);
     assert.equal(virtual, null);
+  } finally {
+    cdp?.ws.close();
+    proc.kill();
+    await once(proc, 'exit').catch(() => {});
+    server.close();
+    server.closeAllConnections();
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});
+
+test('tabs and picture tools share one bar, and a new host version can be installed from it', { timeout: 60000 }, async () => {
+  const update = { current: '1.0.0', available: '1.1.0', state: 'available' };
+  let installs = 0;
+  const server = await startServer((method, pathname) => {
+    if (pathname === '/api/update/install') {
+      installs += 1;
+      return { ok: true, update: { ...update, state: 'downloading', progress: 0.42 } };
+    }
+    if (pathname !== '/api/status') return { ok: true };
+    return { name: 'One bar test', platform: 'macos', screenRecording: true, sameDevice: false, virtualDisplays: false, codecs: ['H264'], update,
+      displays: [{ id: 'display-1', name: 'Display', primary: true, width: 640, height: 360,
+        pixelWidth: 640, pixelHeight: 360, refreshRate: 60, isVirtual: false, cursorBaked: false }] };
+  });
+  const profile = await mkdtemp(path.join(tmpdir(), 'remoteapp-bar-'));
+  const proc = spawn(findChrome(), ['--headless=new', '--disable-gpu', '--no-first-run',
+    '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--lang=en', '--window-size=1280,800',
+    '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  let cdp;
+  try {
+    cdp = await connectCdp(proc);
+    await cdp.send('Page.enable');
+    await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${installPeer.toString()})()` });
+    await cdp.send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/display/display-1` });
+    await cdp.wait("document.getElementById('raBar')?.hidden === false && document.getElementById('updateButton')?.hidden === false && document.getElementById('screen').videoWidth > 0");
+    // Also once the tools would have hidden themselves over the picture.
+    await cdp.evaluate("document.getElementById('toolbar').classList.add('collapsed')");
+    for (const width of [1440, 1000, 800]) {
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
+      const bad = await cdp.evaluate(`(() => {
+        const bar = document.getElementById('raBar').getBoundingClientRect();
+        return ['displayButton', 'qualityButton', 'sound', 'updateButton', 'raFull'].filter((id) => {
+          const node = document.getElementById(id);
+          const box = node.getBoundingClientRect();
+          const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+          return !box.width || box.top < bar.top || box.bottom > bar.bottom || box.right > bar.right || !node.contains(hit);
+        });
+      })()`);
+      assert.deepEqual(bad, [], `outside the bar or covered at ${width} px`);
+    }
+    await cdp.evaluate("document.getElementById('updateButton').click()");
+    const gap = await cdp.evaluate("document.getElementById('panel').getBoundingClientRect().top - document.getElementById('raBar').getBoundingClientRect().bottom");
+    assert.ok(gap >= 0, 'the panel is under the bar');
+    await cdp.evaluate("document.querySelector('.updatePrimary').click()");
+    await cdp.wait("document.querySelector('#updateButton .btnLabel').textContent === '42%'");
+    assert.equal(installs, 1);
+
+    // One Esc is for the remote computer, two quick ones leave full screen.
+    await cdp.evaluate("document.getElementById('panel').close()");
+    await cdp.send('Emulation.clearDeviceMetricsOverride');
+    const spot = await cdp.evaluate(`(() => {
+      const box = document.getElementById('raFull').getBoundingClientRect();
+      return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    })()`);
+    for (const type of ['mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type, ...spot, button: 'left', clickCount: 1 });
+    await cdp.wait("Boolean(document.fullscreenElement) && document.getElementById('raToast').classList.contains('show')");
+    await cdp.evaluate(`document.getElementById('stage').focus(); window.escapes = 0;
+      document.getElementById('stage').addEventListener('keydown', (event) => { if (event.code === 'Escape') window.escapes += 1; })`);
+    const escape = async () => {
+      for (const type of ['rawKeyDown', 'keyUp']) {
+        await cdp.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+      }
+    };
+    await escape();
+    await delay(700);
+    await escape();
+    await delay(700);
+    assert.deepEqual(await cdp.evaluate('[Boolean(document.fullscreenElement), window.escapes]'), [true, 2], 'single presses stay with the remote computer');
+    await escape();
+    await escape();
+    await cdp.wait('!document.fullscreenElement');
+    assert.equal(await cdp.evaluate('window.escapes'), 3, 'the second press of the pair is not sent');
   } finally {
     cdp?.ws.close();
     proc.kill();
