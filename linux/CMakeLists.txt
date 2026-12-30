@@ -154,6 +154,7 @@ set(TR_LINUX_SOURCES
   src/apps/tr_apps_windows.c
   src/apps/tr_apps_desktop.c
   src/host/tr_update.c
+  src/host/tr_plugins.c
   src/capture/tr_capture_hypr.c
   src/capture/tr_capture_displays.c
   src/capture/drm/tr_capture_hdr_display.c
@@ -331,6 +332,23 @@ if(BUILD_TESTING)
   )
   target_link_libraries(test_update_check PRIVATE pthread m OpenSSL::Crypto)
   add_test(NAME test_update_check COMMAND test_update_check $<TARGET_FILE:remoteapp>)
+
+  add_executable(test_plugins
+    tests/test_plugins.c
+    src/host/tr_plugins.c
+    src/host/tr_update.c
+    src/tr_json.c
+    src/tr_proc.c
+    src/util/tr_proc_spawn.c
+  )
+  target_include_directories(test_plugins PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+  )
+  target_compile_definitions(test_plugins PRIVATE _GNU_SOURCE REMOTEAPP_UPDATE_KEY="")
+  target_compile_options(test_plugins PRIVATE -Wall -Wextra -Werror $<$<C_COMPILER_ID:GNU>:-Wno-format-truncation>)
+  target_link_libraries(test_plugins PRIVATE pthread m OpenSSL::Crypto)
+  add_test(NAME test_plugins COMMAND test_plugins)
 
   add_executable(test_wol
     tests/test_wol.c

@@ -1,3 +1,4 @@
+#include "tr_plugins.h"
 #include "tr_host_internal.h"
 #include "tr_serve_error_log.h"
 #include "tr_settings.h"
@@ -573,6 +574,7 @@ int tr_host_start(tr_host_t *host) {
 
     host->reaper_stop = false;
     atomic_store(&host->update_stop, false);
+    tr_plugins_start_enabled();
     if (pthread_create(&host->reaper_thread, NULL, reaper_thread_main, host) == 0) {
         host->reaper_started = true;
     }

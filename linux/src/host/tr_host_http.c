@@ -1,5 +1,6 @@
 #include "tr_host_internal.h"
 #include "panel/tr_panel.h"
+#include "tr_plugins.h"
 #include "tr_settings.h"
 #include "transfer/tr_transfer_internal.h"
 #include "tr_tailscale_proxy_peer.h"
@@ -404,6 +405,23 @@ static void handle_direct_control(tr_host_t *host, tailhttp_conn_t *conn, const 
     free(json);
 }
 
+static void handle_plugins(tailhttp_conn_t *conn, const tailhttp_req_t *req) {
+    if (strcmp(req->method, "POST") == 0) {
+        tr_jv_t *body = tr_json_parse(req->body ? req->body : "", req->body_len);
+        const char *error = tr_plugins_act(tr_jv_str(tr_jv_get(body, "action"), NULL), tr_jv_str(tr_jv_get(body, "id"), NULL));
+        tr_json_free(body);
+        if (error) {
+            tailhttp_send_error(conn, 409, error, NULL, false);
+            return;
+        }
+    }
+    size_t len = 0;
+    char *json = tr_plugins_state(&len);
+    if (json) tailhttp_send_json(conn, 200, json, len, NULL);
+    else tailhttp_send_error(conn, 500, "Out of memory.", NULL, false);
+    free(json);
+}
+
 /** What the user types: the password, or the code shown by `remoteapp direct token`. */
 static bool access_matches(tr_host_t *host, const char *candidate, const char *token) {
     if (tr_host_direct_token_matches(candidate, token)) return true;
@@ -684,6 +702,15 @@ static void host_handle_request(tr_host_t *host, tailhttp_conn_t *conn,
             return;
         }
         handle_settings(conn, req);
+        return;
+    }
+
+    if (strcmp(req->path, "/api/plugins") == 0 && (strcmp(req->method, "GET") == 0 || strcmp(req->method, "POST") == 0)) {
+        if (!local || is_direct_req) {
+            tailhttp_send_error(conn, 403, "Local access required.", NULL, false);
+            return;
+        }
+        handle_plugins(conn, req);
         return;
     }
 
