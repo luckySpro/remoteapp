@@ -131,6 +131,15 @@ jobs:
         timeout-minutes: 10
         run: |
           Get-Process RemoteApp, notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+          # Windows asks a person whether to trust the publisher of a new driver; nobody can answer here.
+          $zip = "$env:RUNNER_TEMP/vdd.zip"
+          Invoke-WebRequest 'https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/26.12.3/VirtualDisplayDriver-x64.Driver.Only.zip' -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '9238068c6288e05445381e7bfb111d71e1a554d44f5f9293d5156d181c83c066') { throw 'Unexpected driver package' }
+          Expand-Archive $zip "$env:RUNNER_TEMP/vdd" -Force
+          $signature = Get-AuthenticodeSignature "$env:RUNNER_TEMP/vdd/MttVDD.cat"
+          "$($signature.Status) $($signature.SignerCertificate.Subject)"
+          Export-Certificate -Cert $signature.SignerCertificate -FilePath "$env:RUNNER_TEMP/vdd.cer" | Out-Null
+          Import-Certificate -FilePath "$env:RUNNER_TEMP/vdd.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null
           $env:NODE_PATH = "$env:RUNNER_TEMP/smoke/node_modules"
           node tests/smoke/windows_fit.cjs "${{ steps.build.outputs.out_dir }}"
           if ($LASTEXITCODE -ne 0) { throw 'Fit smoke failed' }

@@ -55,7 +55,7 @@ let page;
   // Installing the driver takes long, so it happens before the clock of the page runs.
   const started = Date.now();
   const send = (method, route, body) => fetch(origin + route, { method, body: body && JSON.stringify(body),
-    headers: { Cookie: 'ra_direct=' + token, Origin: origin, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(200000) });
+    headers: { Cookie: 'ra_direct=' + token, Origin: origin, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(90000) });
   const added = await send('POST', '/api/displays', { width: 1280, height: 720 });
   console.log('driver', added.status, (await added.text()).slice(0, 400), Date.now() - started, 'ms');
   if (!added.ok) fail('The virtual display could not be added');
@@ -139,6 +139,7 @@ let page;
   if (page && !page.isClosed()) await page.screenshot({ path: path.join(OUT, 'fit-failure.png') }).catch(() => {});
 }).finally(async () => {
   // Small copies in the log, for reviewers who cannot download the artifacts.
+  browser ||= await chromium.launch({ channel: 'chrome' }).catch(() => null);
   if (browser) {
     const page = await browser.newPage({ viewport: { width: 960, height: 684 } });
     for (const name of ['fit-on.png', 'fit-program.png', 'fit-off.png', 'fit-failure.png', 'fit-desktop.png']) {
