@@ -167,9 +167,41 @@ jobs:
           path: out
           if-no-files-found: error
 
+  # Android only updates an app that is signed with the same key, so there is no package without it.
+  android:
+    needs: check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Build and sign
+        env:
+          SIGNING_KEY: ${{ secrets.REMOTEAPP_SIGNING_KEY }}
+        run: |
+          if [[ -z "$SIGNING_KEY" ]]; then echo "::warning::REMOTEAPP_SIGNING_KEY is not set, there is no Android package"; exit 0; fi
+          export JAVA_HOME=$JAVA_HOME_21_X64 REMOTEAPP_KEYSTORE="$RUNNER_TEMP/remoteapp.p12" REMOTEAPP_KEYSTORE_PASSWORD
+          REMOTEAPP_KEYSTORE_PASSWORD=$(openssl rand -hex 16)
+          printf '%s\n' "$SIGNING_KEY" > "$RUNNER_TEMP/key.pem"
+          openssl pkcs12 -export -in "$RUNNER_TEMP/key.pem" -inkey "$RUNNER_TEMP/key.pem" -name remoteapp \
+            -out "$REMOTEAPP_KEYSTORE" -passout env:REMOTEAPP_KEYSTORE_PASSWORD
+          wanted=$(openssl x509 -in "$RUNNER_TEMP/key.pem" -noout -fingerprint -sha256 | sed 's/.*=//; s/://g')
+          rm "$RUNNER_TEMP/key.pem"
+          (cd android && ./gradlew --no-daemon --console=plain assembleRelease -PappVersion="$VERSION")
+          rm "$REMOTEAPP_KEYSTORE"
+          mkdir out
+          apk="out/RemoteApp-$VERSION-android.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk" | tee signer.txt
+          grep -qi "SHA-256 digest: $wanted" signer.txt
+          unzip -l "$apk" | awk 'END { print $1 }' > out/android.installed
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-android
+          path: out
+          if-no-files-found: ignore
+
   # Mac machines can take long to become free, so the Mac package is added when it is ready.
   publish:
-    needs: [windows, linux]
+    needs: [windows, linux, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
