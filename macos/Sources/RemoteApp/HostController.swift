@@ -27,6 +27,9 @@ final class HostController {
     var deviceName: String { Host.current().localizedName ?? "Mac" }
     var access: TSAccess?
     var peersDiscoverer: (@Sendable ([TSAccess.Node], Bool) async throws -> [[String: Any]])?
+    /// Asks Tailscale which computers are there now. `access` keeps the answer from the last sync, which can be days old.
+    var peersReader: (@Sendable () async throws -> [TSAccess.Node])?
+    private var peersReadAt: ContinuousClock.Instant?
     var networkError: String?
     var displayError: String?
     var directConfig: DirectNetworkConfig = SettingsStore.loadDirectNetwork()
@@ -270,11 +273,12 @@ final class HostController {
                     break
                 }
                 let forceRefresh = req.query["refresh"] == "1"
+                let nodes = await currentPeers(access, fresh: forceRefresh)
                 if let peersDiscoverer {
-                    response = try await peersDiscoverer(access.peers, forceRefresh)
+                    response = try await peersDiscoverer(nodes, forceRefresh)
                 } else {
                     response = try await PeerDiscovery.discoverJSONPayload(
-                        nodes: access.peers,
+                        nodes: nodes,
                         forceRefresh: forceRefresh
                     )
                 }
@@ -338,6 +342,17 @@ final class HostController {
         } catch {
             return .error(error.localizedDescription, status: 500)
         }
+    }
+
+    /// A computer that was asleep when this one last synced would otherwise stay offline here until the next sync.
+    private func currentPeers(_ known: TSAccess, fresh: Bool) async -> [TSAccess.Node] {
+        if !fresh, let peersReadAt, .now - peersReadAt < .seconds(5) { return known.peers }
+        guard let peersReader, let nodes = try? await peersReader() else { return known.peers }
+        peersReadAt = .now
+        if let access {
+            self.access = TSAccess(url: access.url, addresses: access.addresses, peers: nodes, online: access.online)
+        }
+        return nodes
     }
 
     func wakeablePeersPayload(localLANs: [LANInterface], wolCacheURL: URL = SettingsStore.defaultURL) -> [[String: Any]] {

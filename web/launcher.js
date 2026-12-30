@@ -223,6 +223,22 @@ export function installLauncher({ fitScreen, unfitScreen, isFitted, onFullScreen
     }
   }
 
+  /** The first answer can come before the search on that computer is done, and computers come and go. */
+  let deviceTimer = 0;
+  let deviceAsks = 0;
+  function findDevices() {
+    clearTimeout(deviceTimer);
+    deviceAsks += 1;
+    deviceTimer = setTimeout(findDevices, deviceAsks <= 3 ? 3000 : 20000);
+    if (deviceAsks > 3 && (document.hidden || !isHome())) return;
+    api('/api/peers').then((found) => {
+      peers = Array.isArray(found) ? found.filter((item) => item?.name) : [];
+      renderDevices();
+      preconnectPeers();
+      probeKnown();
+    }).catch(() => {});
+  }
+
   function toast(text) {
     const node = $('raToast');
     node.textContent = text;
@@ -991,12 +1007,8 @@ export function installLauncher({ fitScreen, unfitScreen, isFitted, onFullScreen
       mode = next.sameDevice ? 'local' : 'apps';
       render();
       refreshList(true);
-      api('/api/peers').then((found) => {
-        peers = Array.isArray(found) ? found.filter((item) => item?.name) : [];
-        renderDevices();
-        preconnectPeers();
-        probeKnown();
-      }).catch(() => {});
+      deviceAsks = 0;
+      findDevices();
     },
     pair() {
       mode = 'pair';

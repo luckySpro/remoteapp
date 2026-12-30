@@ -228,6 +228,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func connectTailnet() async {
+        host.peersReader = {
+            try await withCheckedThrowingContinuation { cont in TSAccess.peers { cont.resume(with: $0) } }
+        }
         await syncTailnetStatus(logErrors: true)
     }
 

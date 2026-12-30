@@ -430,4 +430,30 @@ final class PeersAuthTests: XCTestCase {
         XCTAssertEqual(try fetchPeerIDs("/api/peers?refresh=0"), ["peer-a"])
         XCTAssertEqual(Set(try fetchPeerIDs("/api/peers?refresh=1")), Set(["peer-a", "peer-b"]))
     }
+
+    func testPeersListsComputerThatCameOnlineAfterTheLastSync() async throws {
+        let asleep = try XCTUnwrap(TSAccess.Node(dictionary: [
+            "ID": "peer-a", "DNSName": "alpha.ts.net.", "OS": "macOS", "Online": false,
+        ]))
+        let awake = try XCTUnwrap(TSAccess.Node(dictionary: [
+            "ID": "peer-a", "DNSName": "alpha.ts.net.", "OS": "macOS", "Online": true,
+        ]))
+        let host = await MainActor.run { () -> HostController in
+            let controller = HostController()
+            controller.access = TSAccess(url: URL(string: "https://mac.ts.net:7543")!, addresses: ["100.64.0.10"], peers: [asleep])
+            controller.peersReader = { [awake] }
+            controller.peersDiscoverer = { nodes, _ in nodes.map { ["id": $0.ID, "online": $0.Online] } }
+            return controller
+        }
+        for refresh in ["0", "1"] {
+            let response = await host.handle(HostRequest(
+                method: "GET", path: "/api/peers", body: Data(), local: true, direct: false,
+                directToken: nil, clientIP: nil, hostHeader: nil, query: ["refresh": refresh]
+            ))
+            let rows = try XCTUnwrap(try JSONSerialization.jsonObject(with: response.body) as? [[String: Any]])
+            XCTAssertEqual(rows.first?["online"] as? Bool, true)
+        }
+        let kept = await MainActor.run { host.access?.peers.first?.Online }
+        XCTAssertEqual(kept, true)
+    }
 }
