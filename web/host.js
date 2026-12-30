@@ -83,6 +83,7 @@ async function api(path, body) {
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw Object.assign(new Error(data.error || 'HTTP ' + response.status), { status: response.status });
+  if (response.headers.get('X-Discovery-Complete') === '0') data.partial = true;
   return data;
 }
 
@@ -237,7 +238,7 @@ function route(saved) {
 }
 
 /** The Tailscale address, or the one typed for a computer on a local network. */
-const ipOf = (saved) => { const { hostname } = new URL(saved.url); return /\.ts\.net$/i.test(hostname) ? saved.ip : /^[\d.]+$|^\[/.test(hostname) ? hostname : ''; };
+const ipOf = (saved) => { const { hostname } = new URL(saved.url); return /\.ts\.net$/i.test(hostname) ? saved.ip : /^[\d.]+$|^\[/.test(hostname) && hostname !== saved.name ? hostname : ''; };
 
 /** "3 天前在线". Empty when it is online or Tailscale has never seen it. */
 function lastSeen(saved) {
@@ -426,7 +427,9 @@ async function findPeers(force) {
   searching = true;
   try {
     const list = await api('/api/peers' + (force ? '?refresh=1' : ''));
-    peers = list.sort((a, b) => Number(b.available) - Number(a.available) || String(a.name).localeCompare(b.name));
+    // The first search on Linux answers before it is done. Keep looking instead of saying that nothing was found.
+    if (list.partial) setTimeout(findPeers, 1000);
+    if (!list.partial || list.length) peers = list.sort((a, b) => Number(b.available) - Number(a.available) || String(a.name).localeCompare(b.name));
   } catch {
     peers ||= [];
   } finally {
