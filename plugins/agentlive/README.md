@@ -2,6 +2,8 @@
 
 [RemoteApp](../../README.md) 的插件：在主控机上给其他电脑里的 Claude Code、GPT（Codex）、Gemini 等编程助手派任务。插件单独下载，不装它，RemoteApp 的大小和功能都不变。
 
+**[下载 Mac 和 Windows 安装包](https://github.com/luckySpro/remoteapp/releases/tag/agentlive-v0.1.0)**
+
 ## 使用方法
 
 **1. 准备被控电脑（每台一次）**

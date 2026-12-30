@@ -88,3 +88,9 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
+
+## Claude Agent SDK (AgentLive plugin only)
+
+The separately downloaded AgentLive plugin packages include `@anthropic-ai/claude-agent-sdk`,
+© Anthropic PBC. All rights reserved. It is not covered by the AGPL-3.0. Its use is subject to
+Anthropic's Commercial Terms of Service: https://www.anthropic.com/legal/commercial-terms

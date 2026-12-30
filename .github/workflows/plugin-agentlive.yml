@@ -9,6 +9,11 @@ on:
       - 'plugins/agentlive/**'
       - '.github/workflows/plugin-agentlive.yml'
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish the packages. Notes come from docs/releases/agentlive-v<version>.md.'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -53,3 +58,27 @@ jobs:
           name: agentlive-macos
           path: plugins/agentlive/release/*.zip*
           if-no-files-found: error
+
+  # Never the latest release: installed copies of RemoteApp read their update from that one.
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    needs: [windows-package, mac-package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: agentlive-*
+          path: files
+          merge-multiple: true
+      - name: Publish the packages
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(jq -r .version plugins/agentlive/package.json)
+          (cd files && sha256sum --check *.sha256)
+          gh release create "agentlive-v$version" files/* --latest=false --target "$GITHUB_SHA" \
+            --title "开发插件 AgentLive $version（测试版）" --notes-file "docs/releases/agentlive-v$version.md"

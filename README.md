@@ -48,7 +48,7 @@ RemoteApp 基于 [TailRemote](https://github.com/LewisOrton/tailremote)（作者
 
 插件是单独下载的程序，不影响 RemoteApp 的大小。插件运行时，“我控制的电脑”里会多出对应的按钮；“设置 → 插件”里有使用说明。
 
-- **[开发](plugins/agentlive/README.md)：** 给其他电脑上的 Claude Code、GPT（Codex）、Gemini 等编程助手派任务、审批操作、收发文件。通过 SSH 连接，只传文字和文件，延时高也能用。
+- **[开发](plugins/agentlive/README.md)：** 给其他电脑上的 Claude Code、GPT（Codex）、Gemini 等编程助手派任务、审批操作、收发文件。通过 SSH 连接，只传文字和文件，延时高也能用。[下载](https://github.com/luckySpro/remoteapp/releases/tag/agentlive-v0.1.0)
 
 ## 速度和流量
 
