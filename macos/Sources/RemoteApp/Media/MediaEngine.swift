@@ -396,16 +396,20 @@ final class MediaEngine {
         let screen = PrivacyScreen.shared
         do {
             try screen.prepare(computer: computer) { [weak self] in self?.isPrivacyWanted == true }
-            // Nothing covers the desktop before every capture leaves the cover out.
-            try await refreshCaptures()
+            // Nothing covers the desktop before the picture of this viewer leaves the cover out.
+            try await refreshCapture(sessionID, session)
             try await Task.sleep(for: .milliseconds(100))
         } catch {
             privacyViewer = nil
             endPrivacy()
-            throw error
+            NSLog("RemoteApp: the privacy screen did not turn on: %@", String(describing: error))
+            if error is PrivacyScreenError || error is WindowGone { throw error }
+            throw PrivacyScreenError("privacy-failed", error.localizedDescription)
         }
         guard screen.isOn, isPrivacyWanted else { return false }
         screen.reveal()
+        // A connection that is ending or whose window is gone must not keep the cover away.
+        Task { await refreshCaptures(except: sessionID) }
         return true
     }
 
@@ -421,17 +425,23 @@ final class MediaEngine {
         guard PrivacyScreen.shared.isOn else { return }
         PrivacyScreen.shared.turnOff()
         for (id, session) in sessions where viewerName(id, session) == viewer { session.sendMessage("privacy-off") }
-        Task { try? await refreshCaptures() }
+        Task { await refreshCaptures() }
     }
 
-    private func refreshCaptures() async throws {
-        for (id, session) in Array(sessions) {
-            try await session.serializedSwitch { [weak self] in
-                guard let self, self.sessions[id] === session else { return }
-                try await session.waitUntilPrepared()
-                guard self.sessions[id] === session else { return }
-                try await session.capture.refreshGeometry()
+    private func refreshCaptures(except sessionID: String? = nil) async {
+        for (id, session) in Array(sessions) where id != sessionID {
+            do { try await refreshCapture(id, session) } catch {
+                NSLog("RemoteApp: a picture was not renewed for the privacy screen: %@", String(describing: error))
             }
+        }
+    }
+
+    private func refreshCapture(_ id: String, _ session: ActiveSession) async throws {
+        try await session.serializedSwitch { [weak self] in
+            guard let self, self.sessions[id] === session else { return }
+            try await session.waitUntilPrepared()
+            guard self.sessions[id] === session else { return }
+            try await session.capture.refreshGeometry()
         }
     }
 
