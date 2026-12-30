@@ -621,6 +621,11 @@ def run_windows_virtual_match_screen_check(
                 get: () => ({ width: window.__trWinVdd.sw, height: window.__trWinVdd.sh, availWidth: window.__trWinVdd.sw, availHeight: window.__trWinVdd.sh }),
               });
               Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: () => window.__trWinVdd.dpr });
+              // A Windows virtual display matches the picture area, which here has the size of the screen.
+              const measure = Element.prototype.getBoundingClientRect;
+              Element.prototype.getBoundingClientRect = function () {
+                return this.id === 'stage' ? new DOMRect(0, 0, window.__trWinVdd.sw, window.__trWinVdd.sh) : measure.call(this);
+              };
             })();""",
         }, session_id=sid)
 
@@ -660,6 +665,7 @@ def run_windows_virtual_match_screen_check(
             lambda: cdp.evaluate("document.readyState === 'complete' && location.pathname === '/display/win-vdd-1' && document.getElementById('displayButton')?.textContent?.trim() === 'Virtual Display'", sid),
             "Timed out loading win-vdd-1",
         )
+        time.sleep(1)  # the automatic match after opening has run
         set_metrics(1470, 956, 2)
         cdp.evaluate(
             """(() => {

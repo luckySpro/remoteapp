@@ -84,6 +84,7 @@ const TEXT = {
   quitFail: ['没能关闭“{name}”', 'Could not close “{name}”'],
   fit: ['适配我的屏幕', 'Fit my screen'],
   fitSub: ['在那台电脑上开一块虚拟屏幕，分辨率和清晰度跟你现在用的屏幕一样', 'Adds a virtual display on that computer with the same resolution and sharpness as the screen you are using'],
+  fitSubRoom: ['在那台电脑上开一块虚拟屏幕，大小跟着这里的画面区域走，正好铺满', 'Adds a virtual display on that computer that follows the size of the picture area here and fills it'],
   unfit: ['取消适配', 'Undo fit'],
   unfitSub: ['去掉虚拟屏幕，窗口回到那台电脑自己的屏幕', 'Removes the virtual display; its windows return to the computer’s own screen'],
   unfitting: ['正在去掉虚拟屏幕', 'Removing the virtual display'],

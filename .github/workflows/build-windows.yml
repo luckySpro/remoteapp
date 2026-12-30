@@ -126,6 +126,15 @@ jobs:
           node tests/smoke/single_window.cjs windows "${{ steps.build.outputs.out_dir }}"
           if ($LASTEXITCODE -ne 0) { throw 'Single-window smoke failed' }
 
+      - name: Fit the desktop to a browser window
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          Get-Process RemoteApp, notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+          $env:NODE_PATH = "$env:RUNNER_TEMP/smoke/node_modules"
+          node tests/smoke/windows_fit.cjs "${{ steps.build.outputs.out_dir }}"
+          if ($LASTEXITCODE -ne 0) { throw 'Fit smoke failed' }
+
       - name: Upload smoke evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

@@ -1,5 +1,6 @@
 #include "HostInternal.h"
 #include "DisplayModes.h"
+#include "PrimaryDisplay.h"
 #include "EasyTier.h"
 #include "input/Stylus.h"
 #include "media/DesktopSync.h"
@@ -544,8 +545,12 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
         auto d = findDisplay(list);
         if (d == list.end()) return replyError(res, "Display unavailable", 404);
         const bool isVirt = vdd::isVirtualOutput(d->name);
+        // "primary" alone keeps the size; it only applies to the virtual display.
+        const bool setsPrimary = isVirt && body["primary"].isBool();
         bool ok = false;
-        if (body.boolean("restore", false)) {
+        if (setsPrimary && body["width"].isNull() && body["height"].isNull()) {
+            ok = true;
+        } else if (body.boolean("restore", false)) {
             ok = isVirt ? true : modes::restore(*d);
         } else {
             auto dimension = [&](const char* field, int& outVal) -> bool {
@@ -576,6 +581,11 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
             }
         }
         if (!ok) return replyError(res, "This monitor does not support that resolution at a compatible refresh rate.", 422);
+        if (setsPrimary) {
+            // The picture is usable either way, and the answer says which display is the primary one.
+            if (body.boolean("primary", false)) primary::giveToVirtual();
+            else primary::restore();
+        }
         const std::string beforeId = d->id;
         auto before = list;
         list = available();
@@ -614,6 +624,8 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
                     }
                     continue;
                 }
+                // A viewer that changes the primary display is on its way to another display and needs no notice.
+                if (setsPrimary && key == initiator && active.owner == reqOwner) continue;
                 auto next = std::find_if(list.begin(), list.end(), matches);
                 if (old != before.end() && next != list.end() && !EqualRect(&old->bounds, &next->bounds))
                     toNotify.push_back(active.session);
@@ -695,7 +707,7 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
     srv.Delete("/api/displays/{id}", [&](const Req& r, Res& res) {
         if (!physicalModes) return replyError(res, "Virtual displays unavailable", 404);
         const std::string reqId = r.segment;
-        std::vector<std::shared_ptr<Session>> ended;
+        std::vector<std::shared_ptr<Session>> ended, moved;
         {
             std::unique_lock modeLock(state.displayModeMutex);
             auto list = available();
@@ -704,6 +716,8 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
                 : std::find_if(list.begin(), list.end(), [&](const auto& item){ return item.id == reqId && vdd::isVirtualOutput(item.name); });
             if (d == list.end()) return replyError(res, "Virtual display not found.", 404);
             const std::string removedId = d->id;
+            const bool movesOthers = d->primary;
+            primary::restore();
             std::string err;
             if (!vdd::removeVirtualDisplay(err))
                 return replyError(res, err.empty() ? "Could not remove virtual display." : err, 500);
@@ -714,11 +728,13 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
                         ended.push_back(std::move(it->second.session));
                         it = sessions.erase(it);
                     } else {
+                        if (movesOthers) moved.push_back(it->second.session);
                         ++it;
                     }
                 }
             }
         }
+        for (const auto& s : moved) s->displayChanged();
         for (const auto& s : ended) s->displayChanged();
         replyEmpty(res);
     });

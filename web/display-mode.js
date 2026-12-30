@@ -91,8 +91,17 @@ export function normalizeWindowsVirtualTarget({ width, height, hiDPI }) {
   };
 }
 
+/** The room the launcher leaves for the picture: smaller than the screen while the tab bar and the borders show. */
+function launcherRoom() {
+  if (typeof document === 'undefined' || !document.body?.classList?.contains('ra-open')) return null;
+  if (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) return null;
+  const rect = document.getElementById('stage')?.getBoundingClientRect?.();
+  return rect?.width > 0 && rect?.height > 0 ? { width: rect.width, height: rect.height } : null;
+}
+
 export function viewerMatchTarget(platform, { hiDPI, virtual = false } = {}) {
-  const { width, height } = viewerScreenSize();
+  // A Mac keeps the whole screen: its virtual display also holds single windows, which need space for the menu bar.
+  const { width, height } = (platform === 'windows' && virtual && launcherRoom()) || viewerScreenSize();
   const dpr = Math.max(1, (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1);
   if (platform === 'windows') {
     const target = { width: Math.round(width * dpr), height: Math.round(height * dpr), hiDPI: false };
