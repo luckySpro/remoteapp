@@ -67,7 +67,7 @@ export function TokenStats({
           </div>
           <small className="usageNote">
             {incomplete && '* 部分用量暂缺，未计入合计。'}
-            {(claude[0]?.agent ?? 'claude') === 'claude' && 'Claude 仅统计主对话（含缓存读写），不含下一句建议等辅助调用。'}费用以各服务的账单为准。
+            {claude[0] && (claude[0].agent ?? 'claude') === 'claude' && 'Claude 仅统计主对话（含缓存读写），不含下一句建议等辅助调用。'}费用以各服务的账单为准。
           </small>
           <strong>每轮明细</strong>
           {turns
