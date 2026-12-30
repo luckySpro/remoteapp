@@ -405,12 +405,13 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
             }
         }
         if (hostLocal) {
-            payload.set("skippedUpdateVersion", skippedVer).set("autoUpdate", autoUpdate());
+            payload.set("skippedUpdateVersion", skippedVer).set("autoUpdate", autoUpdate())
+                   .set("autoUpdateAsks", automaticInstallAsks());
         }
         return doc;
     };
     srv.Get("/api/status", [&, buildStatusDoc, isDirect](const Req& r, Res& res){
-        if (!isDirect && local(r)) state.lastWindowRequest = GetTickCount64();
+        if (!isDirect && local(r) && r.has_header("Sec-Fetch-Site")) state.lastWindowRequest = GetTickCount64();
         if (!test) updaterMgr.checkIfStale(resolvedLanguage(), skippedUpdateVersion());
         auto doc = buildStatusDoc(r);
         reply(res, doc);

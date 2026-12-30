@@ -48,9 +48,14 @@ final class MainWindowController: NSObject, WKScriptMessageHandler, WKNavigation
         self.onAction = onAction
     }
 
-    func show() {
+    func show(inFront: Bool = true) {
         if window == nil { makeWindow() }
         NSApp.setActivationPolicy(.regular)
+        guard inFront else {
+            window?.orderBack(nil)
+            window?.placeWindowButtons()
+            return
+        }
         window?.makeKeyAndOrderFront(nil)
         window?.placeWindowButtons()
         NSApp.activate(ignoringOtherApps: true)

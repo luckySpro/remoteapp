@@ -52,7 +52,7 @@ struct HostState {
     apps::Catalog catalog;
     updater::RemoteManager updaterMgr;
     SessionMap sessions;
-    std::atomic<uint64_t> lastWindowRequest{0}; // the open RemoteApp window asks for the status all the time
+    std::atomic<uint64_t> lastWindowRequest{0}; // an open RemoteApp page asks for the status all the time, and so does the tray, which is no browser
     bool restorePending = false;
     std::mutex privacyMutex; // before `mutex`
     std::string privacyOwner; // the viewer that turned the privacy screen on, or empty
@@ -63,6 +63,27 @@ struct HostState {
 
     explicit HostState(std::wstring transferDir = {}) : transfer(std::move(transferDir)) {}
 };
+// The RemoteApp window on this computer, which an update closes and opens again.
+struct OpenWindow {
+    bool open = false;
+    bool native = false;  // without WebView2 it is a page in a browser, which cannot be opened again
+    bool unsaved = false; // something in it would be lost
+    uint64_t idleMs = 0;  // since the last mouse or keyboard input on this computer
+};
+OpenWindow openWindow(const HostState& state);
+// Whether Windows asks for an administrator before it installs an update.
+bool automaticInstallAsks();
+// With the window closed an update is not seen. An open window closes for a moment, so then nobody may be at the
+// computer or control another one from it. A question from Windows would go unanswered, so it waits for a closed window.
+constexpr bool mayInstallAutomatically(const OpenWindow& window, bool asks) {
+    return !window.open || (window.native && !window.unsaved && !asks && window.idleMs >= 300000);
+}
+static_assert(mayInstallAutomatically({}, true));
+static_assert(mayInstallAutomatically({true, true, false, 300000}, false));
+static_assert(!mayInstallAutomatically({true, true, false, 299999}, false));
+static_assert(!mayInstallAutomatically({true, true, true, 900000}, false));
+static_assert(!mayInstallAutomatically({true, true, false, 900000}, true));
+static_assert(!mayInstallAutomatically({true, false, false, 900000}, false));
 struct PeerNetworkInfo {
     std::string peerId;
     std::string networkPath;
