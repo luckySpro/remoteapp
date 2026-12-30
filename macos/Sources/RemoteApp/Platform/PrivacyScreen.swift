@@ -20,6 +20,9 @@ final class PrivacyScreen {
     /// Asked every second. Once the answer is no, the screen goes away by itself.
     private var isWanted: () -> Bool = { false }
     private var windows: [CurtainWindow] = []
+    /// The system may not list the cover because of its level, and with it RemoteApp would be missing. An unnoticeable
+    /// window on the level of ordinary ones keeps RemoteApp listed, as its main window does when that is open.
+    private var anchor: NSWindow?
     private var lock: LocalInputLock?
     private var timer: Timer?
     private var screenObserver: NSObjectProtocol?
@@ -28,7 +31,7 @@ final class PrivacyScreen {
     private var seed: UInt32 = 0
     private var changedAt: TimeInterval = 0
 
-    var windowNumbers: Set<CGWindowID> { Set(windows.map { CGWindowID(clamping: $0.windowNumber) }) }
+    var windowNumbers: Set<CGWindowID> { Set(((windows as [NSWindow]) + [anchor].compactMap { $0 }).map { CGWindowID(clamping: $0.windowNumber) }) }
 
     /// Puts the windows in place, still invisible. The captures must leave them out before `reveal`.
     func prepare(computer: String, isWanted: @escaping () -> Bool) throws {
@@ -46,6 +49,7 @@ final class PrivacyScreen {
         seed = UInt32.random(in: 0...(UInt32.max / 2))
         changedAt = ProcessInfo.processInfo.systemUptime
         coverScreens()
+        anchor = Self.makeAnchor()
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -78,7 +82,24 @@ final class PrivacyScreen {
         lock = nil
         for window in windows { window.orderOut(nil) }
         windows = []
+        anchor?.orderOut(nil)
+        anchor = nil
         picture = nil
+    }
+
+    private static func makeAnchor() -> NSWindow {
+        let corner = NSScreen.screens.first?.frame.origin ?? .zero
+        let window = NSWindow(contentRect: NSRect(origin: corner, size: NSSize(width: 1, height: 1)), styleMask: .borderless,
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        window.ignoresMouseEvents = true
+        window.canHide = false
+        window.hasShadow = false
+        window.isOpaque = false
+        window.alphaValue = 0.01
+        window.orderFrontRegardless()
+        return window
     }
 
     private func coverScreens() {
