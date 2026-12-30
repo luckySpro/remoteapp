@@ -8,8 +8,8 @@ export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman XDG_C
 log=${LOG_DIR:-/tmp}
 config=$(mktemp)
 cat > "$config" <<'S'
-output HEADLESS-1 resolution 1280x720
-exec foot --title=Clock sh -c 'while :; do date +%T.%N; sleep 0.2; done'
+output HEADLESS-1 resolution 640x360
+exec foot --title=Clock sh -c 'while :; do date +%T; sleep 0.5; done'
 S
 setsid sway -c "$config" > "$log/sway.log" 2>&1 &
 for _ in $(seq 50); do

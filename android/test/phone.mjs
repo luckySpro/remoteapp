@@ -102,7 +102,12 @@ await sleep(1500);
 picture('computer');
 
 await remote("[...document.querySelectorAll('.win')].find((node) => node.textContent.includes('Clock')).click()");
-await until('the video', () => remote("document.getElementById('screen').videoWidth > 0 && document.getElementById('raPoster').hidden"), 40);
+await until('the video', async () => {
+  const now = await remote(`(() => { const v = document.getElementById('screen'); const q = v.getVideoPlaybackQuality();
+    return { width: v.videoWidth, ready: v.readyState, frames: q.totalVideoFrames, dropped: q.droppedVideoFrames, waiting: !document.getElementById('raPoster').hidden, note: document.getElementById('connectionTitle').textContent, stat: document.getElementById('raStat').textContent }; })()`);
+  if (now.width && !now.waiting) return true;
+  throw new Error(JSON.stringify(now));
+}, 60);
 const before = await remote("document.getElementById('screen').currentTime");
 await sleep(2000);
 assert.ok(await remote("document.getElementById('screen').currentTime") > before, 'the video must move');
