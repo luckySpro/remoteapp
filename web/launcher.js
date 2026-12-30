@@ -1,3 +1,4 @@
+import { answers, nameFromAddress, parseDeviceAddress, readDevices } from './address.js';
 import { api, readStorage, writeStorage } from './api.js';
 import { onLanguageChange, setLocale } from './i18n.js';
 import { ICON } from './launcher-icons.js';
@@ -29,20 +30,6 @@ const osKey = (os) => String(os || '').toLowerCase();
 const osIcon = (os) => ico(OS_ICONS[osKey(os)] || 'server');
 
 const KNOWN_KEY = 'remoteapp.known';
-/** Only names and addresses of private networks: a link must not be able to add a public website to the list. */
-function readKnown(text) {
-  try {
-    const list = JSON.parse(text || '[]');
-    return (Array.isArray(list) ? list : []).slice(0, 64).flatMap((item) => {
-      const origin = parseDeviceAddress(item?.url);
-      const name = String(item?.name || '').slice(0, 80);
-      return origin && name && isPrivateHost(new URL(origin).hostname) ? [{ name, os: String(item.os || ''), url: origin }] : [];
-    });
-  } catch {
-    return [];
-  }
-}
-
 /** Skin and night skin. Every computer serves its own page, so links between them carry the choice along. */
 function readSkin() {
   const parse = (text) => {
@@ -54,8 +41,7 @@ function readSkin() {
     const params = new URLSearchParams(location.hash.slice(1));
     choice = parse(params.get('skin')) || choice;
     // The computer that opened this page names the others it knows; this one may not be able to find them.
-    const known = readKnown(params.get('devices'));
-    if (known.length) writeStorage('localStorage', KNOWN_KEY, JSON.stringify(known));
+    if (params.has('devices')) writeStorage('localStorage', KNOWN_KEY, JSON.stringify(readDevices(params.get('devices'))));
     if (choice) writeStorage('localStorage', SKIN_KEY, choice.skin + ',' + choice.night);
     history.replaceState(history.state, '', location.pathname + location.search);
   }
@@ -124,35 +110,12 @@ function appIcon(appId, name, later) {
   return img;
 }
 
-/** Accept "host", "host:port" or an http(s) URL. Only http(s) origins come back. */
-export function parseDeviceAddress(raw) {
-  const text = String(raw || '').trim();
-  if (!text) return null;
-  try {
-    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : 'http://' + text);
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
-    return url.origin;
-  } catch {
-    return null;
-  }
-}
-
-/** Tailscale names and addresses, and addresses of local networks. */
-export function isPrivateHost(host) {
-  if (/\.(ts\.net|local|lan)$|^[^.:[\]]+$/i.test(host)) return true;
-  if (/^\[f[cd]|^\[fe[89ab]/i.test(host)) return true;
-  const ip = host.match(/^(\d+)\.(\d+)\.\d+\.\d+$/)?.slice(1).map(Number);
-  return Boolean(ip) && (ip[0] === 10 || ip[0] === 127 || (ip[0] === 192 && ip[1] === 168) || (ip[0] === 169 && ip[1] === 254)
-    || (ip[0] === 172 && ip[1] >= 16 && ip[1] < 32) || (ip[0] === 100 && ip[1] >= 64 && ip[1] < 128));
-}
-
 export function installLauncher({ fitScreen, unfitScreen, isFitted, onFullScreen, openView, goHome, reload, getStats, setDataSaver, getDataSaver, revealTools, showKeyboard }) {
   const root = $('ra');
   const video = $('screen');
   const poster = $('raPoster');
   let status = null;
   let list = { supported: false, windows: [], apps: [] };
-  let peers = [];
   let peer = null; // an offline device picked in the sidebar
   let mode = 'loading'; // loading | apps | local | pair | error
   let errorKind = 'unreachable';
@@ -198,46 +161,37 @@ export function installLauncher({ fitScreen, unfitScreen, isFitted, onFullScreen
     }
   };
 
-  /** Computers this one found, then those named by the page before, once each. */
+  /**
+   * The list belongs to the person looking, not to the computer that serves this page: what the page before
+   * brought along, then what was added here. This computer never names others by itself.
+   */
   const reachable = new Map();
   function otherDevices() {
     const byOrigin = new Map();
-    for (const item of [...peers, ...readKnown(readStorage('localStorage', KNOWN_KEY))]) {
-      const origin = parseDeviceAddress(item.url);
-      if (!origin || origin === location.origin || byOrigin.has(origin)) continue;
-      byOrigin.set(origin, 'available' in item ? item : { ...item, available: reachable.get(origin) !== false, latencyMs: null });
+    const added = savedDevices().map((url) => ({ name: nameFromAddress(url), os: '', url }));
+    for (const item of [...readDevices(readStorage('localStorage', KNOWN_KEY)), ...added]) {
+      if (item.url === location.origin || byOrigin.has(item.url)) continue;
+      byOrigin.set(item.url, { ...item, available: reachable.get(item.url) !== false, latencyMs: null });
     }
-    return [...byOrigin.values(), ...peers.filter((item) => !parseDeviceAddress(item.url))];
+    return [...byOrigin.values()];
   }
 
-  /** This computer cannot vouch for the ones it did not find itself, so the viewer asks them. */
-  function probeKnown() {
-    for (const item of readKnown(readStorage('localStorage', KNOWN_KEY))) {
-      if (item.url === location.origin || peers.some((found) => parseDeviceAddress(found.url) === item.url)) continue;
-      fetch(item.url + '/icon.svg', { mode: 'no-cors', cache: 'no-store', signal: AbortSignal.timeout(4000) })
-        .then(() => true, () => false).then((answer) => {
-          if (reachable.get(item.url) === answer) return;
-          reachable.set(item.url, answer);
-          renderDevices();
-        });
+  /** The saved list is shown at once. The viewer then asks whether each one answers, at most once a minute. */
+  let checkedAt = 0;
+  function checkDevices(now = false) {
+    if (document.hidden || (!now && Date.now() - checkedAt < 60000)) return;
+    checkedAt = Date.now();
+    for (const { url } of otherDevices()) {
+      answers(url).then((answer) => {
+        if (reachable.get(url) === answer) return;
+        reachable.set(url, answer);
+        renderDevices();
+        preconnectPeers();
+      });
     }
   }
 
-  /** The first answer can come before the search on that computer is done, and computers come and go. */
-  let deviceTimer = 0;
-  let deviceAsks = 0;
-  function findDevices() {
-    clearTimeout(deviceTimer);
-    deviceAsks += 1;
-    deviceTimer = setTimeout(findDevices, deviceAsks <= 3 ? 3000 : 20000);
-    if (deviceAsks > 3 && (document.hidden || !isHome())) return;
-    api('/api/peers').then((found) => {
-      peers = Array.isArray(found) ? found.filter((item) => item?.name) : [];
-      renderDevices();
-      preconnectPeers();
-      probeKnown();
-    }).catch(() => {});
-  }
+  document.addEventListener('visibilitychange', () => status && checkDevices());
 
   function toast(text) {
     const node = $('raToast');
@@ -278,16 +232,12 @@ export function installLauncher({ fitScreen, unfitScreen, isFitted, onFullScreen
         }
       }));
     }
-    for (const origin of savedDevices()) {
-      if (origin === location.origin || others.some((item) => parseDeviceAddress(item.url) === origin)) continue;
-      nodes.push(device(new URL(origin).host, tr('lan'), '', true, false, () => visit(origin)));
-    }
     $('raDevices').replaceChildren(...nodes);
   }
 
   /** Open the TLS connection early, so switching computers costs one round trip instead of four. */
   function preconnectPeers() {
-    for (const item of peers) {
+    for (const item of otherDevices()) {
       const origin = item.available && parseDeviceAddress(item.url);
       if (!origin || document.head.querySelector('link[data-ra="' + CSS.escape(origin) + '"]')) continue;
       const link = el('link');
@@ -801,6 +751,7 @@ export function installLauncher({ fitScreen, unfitScreen, isFitted, onFullScreen
       writeStorage('localStorage', DEVICES_KEY, JSON.stringify([...new Set([...savedDevices(), origin])]));
       dialog.close();
       renderDevices();
+      checkDevices(true);
     };
     input.onkeydown = (event) => event.key === 'Enter' && submit();
     box.append(input);
@@ -1007,8 +958,9 @@ export function installLauncher({ fitScreen, unfitScreen, isFitted, onFullScreen
       mode = next.sameDevice ? 'local' : 'apps';
       render();
       refreshList(true);
-      deviceAsks = 0;
-      findDevices();
+      renderDevices();
+      preconnectPeers();
+      checkDevices();
     },
     pair() {
       mode = 'pair';

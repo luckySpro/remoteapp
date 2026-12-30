@@ -1,5 +1,6 @@
 // The RemoteApp window on the computer itself, shown by a thin native shell on every system.
 // The shell opens /host.html#k=<local key>&shell=<mac|win>&can=<comma list>, or #t=<ticket> on Linux.
+import { answers, nameFromAddress, parseDeviceAddress, readDevices } from './address.js';
 import { ICON } from './launcher-icons.js';
 import { qrSvg } from './qr.js';
 
@@ -29,9 +30,30 @@ const CAN = new Set((session.get('can') || '').split(','));
 const MAC = SHELL === 'mac';
 document.body.classList.add(SHELL);
 
-const ui = { page: 'main', net: read('localStorage', 'remoteapp.net') || 'ts', pick: '', edit: false, copied: false, address: '', chosen: false, message: '', gone: '', busy: new Set(), checking: false };
+const ui = { page: 'main', net: read('localStorage', 'remoteapp.net') || 'ts', pick: '', edit: false, copied: false, address: '', chosen: false, message: '', gone: '', busy: new Set(), checking: false, add: false, bad: false };
 let host = null;
 let peers = null;
+/**
+ * The computers this one controls, exactly as saved: showing them asks nobody. The list stays here and travels
+ * only in the links this window opens. `id`, `type` and `wake` are kept from the search that found the computer.
+ */
+let devices = [];
+try {
+  const extra = JSON.parse(read('localStorage', 'remoteapp.controls') || '[]');
+  devices = readDevices(JSON.stringify(extra)).map((item) => {
+    const { id = '', type = '', wake = false } = extra.find((saved) => saved.url === item.url) || {};
+    return { ...item, id, type, wake };
+  });
+} catch { /* start empty */ }
+const reachable = new Map();
+const linkTo = (saved) => saved.url + '/#' + new URLSearchParams({ skin: skin + ',' + night, devices: JSON.stringify(devices.map(({ name, os, url }) => ({ name, os, url }))) });
+/** The menu of the Mac shows the same list. */
+const shareDevices = () => MAC && native('devices', devices.map((saved) => ({ id: saved.id, name: saved.name, url: linkTo(saved) })));
+const saveDevices = () => { write('localStorage', 'remoteapp.controls', JSON.stringify(devices)); shareDevices(); };
+const found = (url) => peers?.find((item) => parseDeviceAddress(item.url) === url);
+const fromPeer = (peer) => ({ name: peer.name, os: peer.os || '', url: parseDeviceAddress(peer.url), id: peer.id, type: peer.deviceType || '', wake: Boolean(peer.canWake) });
+const adding = () => ui.add || !devices.length;
+const suggestions = () => (peers || []).filter((item) => item.available && !devices.some((saved) => saved.url === parseDeviceAddress(item.url)));
 let [skin, night] = (read('localStorage', 'remoteapp.skin') || 'glass,same').split(',');
 let language = read('localStorage', 'remoteapp.language');
 
@@ -156,24 +178,24 @@ function shareCard() {
    <button class="access" data-act="settings">${ic(open ? 'shield' : 'lock', 16)}<span>${open ? T('你的 Tailscale 设备无需密码', 'Your Tailscale devices need no password') : T('新设备需要输入密码，扫码则不用', 'New devices need the password. Scanning does not')}</span><em>${T('更改', 'Change')}</em></button>`;
 }
 
-function peerRow(peer) {
-  const icon = /server|linux/i.test(peer.deviceType) ? 'server' : peer.deviceType === 'laptop' ? 'laptop' : 'pc';
-  const os = { macos: 'macOS', darwin: 'macOS', windows: 'Windows', linux: 'Linux' }[String(peer.os).toLowerCase()] || peer.os || '';
-  let sub = [os, peer.latencyMs != null ? T(`${Math.round(peer.latencyMs)} 毫秒`, `${Math.round(peer.latencyMs)} ms`) : ''].filter(Boolean).join(T('，', ', '));
-  let action = button('peer', T('连接', 'Connect'), 'act', peer.id);
-  if (!peer.available) {
-    sub = lastSeen(peer.lastSeen);
-    action = peer.canWake ? button('wake', ui.busy.has(peer.id) ? T('正在唤醒', 'Waking') : T('唤醒', 'Wake'), 'act sub', peer.id, ui.busy.has(peer.id) ? 'disabled' : '') : '';
-  }
-  return `<div class="dev"><span class="hi">${ic(icon)}</span><div><b>${esc(peer.name)}</b><small>${esc(sub)}</small></div>${action}</div>`;
+const osName = (os) => ({ macos: 'macOS', darwin: 'macOS', windows: 'Windows', linux: 'Linux' }[String(os || '').toLowerCase()] || os || '');
+const deviceIcon = (type, os) => (/server|linux/i.test(type || os) ? 'server' : type === 'laptop' ? 'laptop' : 'pc');
+
+function deviceRow(saved) {
+  const off = reachable.get(saved.url) === false;
+  const sub = [off ? T('现在连不上', 'Not reachable now') : osName(saved.os), new URL(saved.url).host].filter(Boolean).join(T('，', ', '));
+  const action = off && saved.wake
+    ? button('wake', ui.busy.has(saved.id) ? T('正在唤醒', 'Waking') : T('唤醒', 'Wake'), 'act sub', saved.id, ui.busy.has(saved.id) ? 'disabled' : '')
+    : button('peer', T('连接', 'Connect'), 'act', saved.url);
+  return `<div class="dev"><span class="hi">${ic(deviceIcon(saved.type, saved.os))}</span><div><b>${esc(saved.name)}</b><small>${esc(sub)}</small></div>${action}${button('remove', ic('close', 15), 'ib rm', saved.url, `aria-label="${esc(T('移除 ', 'Remove ') + saved.name)}" title="${T('从列表移除', 'Remove from the list')}"`)}</div>`;
 }
 
-function lastSeen(when) {
-  const minutes = (Date.now() - Date.parse(when)) / 60000;
-  if (!(minutes >= 0) || minutes > 5e6) return T('不在线', 'Offline');
-  if (minutes < 60) return T('刚刚在线', 'Online recently');
-  const hours = Math.floor(minutes / 60);
-  return hours < 24 ? T(`${hours} 小时前在线`, `Seen ${hours} h ago`) : T(`${Math.floor(hours / 24)} 天前在线`, `Seen ${Math.floor(hours / 24)} d ago`);
+function addCard() {
+  const near = suggestions();
+  return `<div class="card add"><label for="newurl">${T('被控电脑的网址', 'Address of the computer to control')}</label>
+   <div class="addline"><div class="inp"><input id="newurl" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="office.tail1234.ts.net"></div>${button('adddev', T('添加', 'Add'), 'btn')}</div>
+   <small${ui.bad ? ' class="err" role="alert"' : ''}>${ui.bad ? T('这个网址不对。只能添加 Tailscale、局域网或 VPN 里的电脑。', 'That address does not work. Only computers on Tailscale, your local network or a VPN can be added.') : T('在那台电脑的 RemoteApp 窗口里点“复制链接”就能得到。', 'Click “Copy link” in the RemoteApp window of that computer to get it.')}</small>
+   ${near.length || !peers ? `<h3>${peers ? T('在你的 Tailscale 里找到', 'Found in your Tailscale network') : T('正在你的 Tailscale 里查找', 'Looking in your Tailscale network') + '<i class="spin"></i>'}</h3>${near.map((peer) => `<div class="dev"><span class="hi">${ic(deviceIcon(peer.deviceType, peer.os))}</span><div><b>${esc(peer.name)}</b><small>${esc(osName(peer.os))}</small></div>${button('addfound', T('添加', 'Add'), 'act', peer.id)}</div>`).join('')}` : ''}</div>`;
 }
 
 function mainPage() {
@@ -185,11 +207,9 @@ function mainPage() {
     out += note('screen', T('没有找到桌面', 'No desktop found'), T('在已登录的桌面里启动 RemoteApp，才能共享画面。', 'Start RemoteApp inside a signed-in desktop to share it.'));
   }
   out += section(T(`共享${thisComputer()}`, `Share ${thisComputer()}`)) + shareCard();
-  const list = peers || [];
-  out += section(T('我的设备', 'My devices') + (peers ? '' : '<i class="spin"></i>'), peers ? '' : T('正在搜索', 'Searching'));
-  out += list.length
-    ? `<div class="list">${list.map(peerRow).join('')}</div>`
-    : note('devices', peers ? T('还没有找到其他设备', 'No other devices yet') : T('正在寻找你的其他设备', 'Looking for your other devices'), T('在另一台电脑上打开 RemoteApp，就会出现在这里。', 'Open RemoteApp on another computer and it appears here.'), '', 'card empty');
+  out += section(T('我控制的电脑', 'Computers I control'), devices.length ? button('add', ui.add ? T('完成', 'Done') : ic('plus', 15) + T('添加电脑', 'Add computer'), 'ghost') : '');
+  if (devices.length) out += `<div class="list">${devices.map(deviceRow).join('')}</div>`;
+  if (adding()) out += addCard();
   return out;
 }
 
@@ -303,7 +323,7 @@ async function refresh() {
 
 let searching = false;
 async function findPeers(force) {
-  if (searching || document.hidden) return;
+  if (searching || document.hidden || !adding()) return;
   searching = true;
   try {
     const list = await api('/api/peers' + (force ? '?refresh=1' : ''));
@@ -314,6 +334,22 @@ async function findPeers(force) {
     searching = false;
   }
   if (host) render();
+}
+
+function addDevice(item) {
+  if (!devices.some((saved) => saved.url === item.url)) devices.push(item);
+  saveDevices();
+  ui.add = false;
+  toast(T('已添加 ', 'Added ') + item.name);
+  checkDevices(true);
+}
+
+/** Only whether the saved ones answer, when the window is opened or comes back, and at most once a minute. */
+let checkedAt = 0;
+function checkDevices(now = false) {
+  if (document.hidden || (!now && Date.now() - checkedAt < 60000)) return;
+  checkedAt = Date.now();
+  for (const { url } of devices) answers(url).then((answer) => { reachable.set(url, answer); render(); });
 }
 
 async function during(name, work) {
@@ -378,17 +414,26 @@ const ACT = {
   night: (value) => { night = value; write('localStorage', 'remoteapp.skin', skin + ',' + night); applySkin(); },
   lang: (value) => { language = value; write('localStorage', 'remoteapp.language', value); native('language', value); },
   open,
-  peer: (id) => {
-    const peer = peers.find((item) => item.id === id);
-    const url = String(peer?.url).replace(/\/$/, '') + '/#' + new URLSearchParams({
-      skin: skin + ',' + night,
-      devices: JSON.stringify(peers.filter((item) => item.url).map((item) => ({ name: item.name, os: item.os || '', url: item.url }))),
-    });
-    if (!native('peer', { id, name: peer.name, url })) window.open(url, '_blank', 'noopener');
+  add: () => { ui.add = !ui.add; ui.bad = false; render(); if (ui.add) { $('newurl')?.focus(); findPeers(true); } },
+  adddev: () => {
+    const url = parseDeviceAddress($('newurl').value);
+    const [item] = url ? readDevices(JSON.stringify([{ url, name: nameFromAddress(url) }])) : [];
+    ui.bad = !item;
+    if (!item) { render(); $('newurl').focus(); return; }
+    $('newurl').value = '';
+    addDevice(found(url) ? fromPeer(found(url)) : { ...item, id: '', type: '', wake: false });
+  },
+  addfound: (id) => addDevice(fromPeer(peers.find((item) => item.id === id))),
+  remove: (url) => { devices = devices.filter((item) => item.url !== url); saveDevices(); toast(T('已从列表移除', 'Removed from the list')); },
+  peer: (url) => {
+    const saved = devices.find((item) => item.url === url);
+    const link = linkTo(saved);
+    if (!native('peer', { id: saved.id, name: saved.name, url: link })) window.open(link, '_blank', 'noopener');
   },
   wake: (id) => during(id, async () => {
     await api('/api/wake', { peer: id });
     toast(T('已发送唤醒信号，稍等片刻', 'Wake signal sent. Give it a moment'));
+    setTimeout(() => checkDevices(true), 20000);
   }),
   copy: async (value) => {
     if (!native('copy', value)) await navigator.clipboard.writeText(value);
@@ -433,6 +478,7 @@ document.addEventListener('change', async (event) => {
 document.addEventListener('keydown', (event) => {
   if (event.isComposing) return;
   if (event.key === 'Enter' && event.target.id === 'pw') document.querySelector('[data-act=start],[data-act=savepw]')?.click();
+  if (event.key === 'Enter' && event.target.id === 'newurl') document.querySelector('[data-act=adddev]').click();
   if (event.key === 'Enter' && event.target.id === 'port') event.target.blur();
   if (event.key === 'Escape' && ui.page === 'settings') { ACT[ui.edit ? 'cancelpw' : 'back'](); render(); }
 });
@@ -440,7 +486,7 @@ document.addEventListener('mousedown', (event) => {
   if (MAC && event.button === 0 && event.target.closest('.tbar') && !event.target.closest('button')) native(event.detail > 1 ? 'zoom' : 'drag');
 });
 document.addEventListener('contextmenu', (event) => { if (event.target.tagName !== 'INPUT') event.preventDefault(); });
-const awake = () => { if (!document.hidden) { refresh(); findPeers(true); } };
+const awake = () => { if (!document.hidden) { refresh(); checkDevices(); findPeers(true); } };
 document.addEventListener('visibilitychange', awake);
 window.addEventListener('focus', awake);
 window.addEventListener('resize', () => { height = 0; });
@@ -450,6 +496,8 @@ native('language', language);
 render();
 refresh().then(() => { if (boot.has('check')) { ACT.check(); render(); } });
 if (boot.get('page') === 'settings') { ui.page = 'settings'; render(); }
+shareDevices();
+checkDevices();
 findPeers(true);
 setInterval(() => { if (!document.hidden) refresh(); }, 1500);
 setInterval(() => findPeers(false), 8000);

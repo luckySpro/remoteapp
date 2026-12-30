@@ -197,7 +197,7 @@ final class PeersAuthTests: XCTestCase {
         let statusDict = try XCTUnwrap(try JSONSerialization.jsonObject(with: statusResp.body) as? [String: Any])
         XCTAssertEqual(statusDict["deviceId"] as? String, deviceId)
 
-        // 2. Tailscale-authenticated remote request -> 200
+        // 2. Tailscale-authenticated remote request -> 200, but no other computer is named
         let tsResp = try request(
             "/api/peers",
             hostHeader: "mac.ts.net:7543",
@@ -205,7 +205,7 @@ final class PeersAuthTests: XCTestCase {
             on: mainPort
         )
         XCTAssertEqual(tsResp.status, 200)
-        try assertPeerPayload(tsResp.body)
+        XCTAssertEqual((try JSONSerialization.jsonObject(with: tsResp.body) as? [Any])?.count, 0)
 
         // 3. Direct Network authenticated remote request -> 403
         let directAuthResp = try request(

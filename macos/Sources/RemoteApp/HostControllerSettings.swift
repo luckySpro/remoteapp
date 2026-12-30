@@ -2,6 +2,13 @@ import AppKit
 import ServiceManagement
 
 /// Switches of the RemoteApp window that belong to this Mac rather than to a connection.
+/// A computer added in the window. `id` is its Tailscale id, or empty when it was added by address.
+struct ControlledComputer: Codable {
+    let id: String
+    let name: String
+    let url: String
+}
+
 enum HostPreferences {
     private static let autoUpdateKey = "AutoUpdate"
     private static let languageKey = "Language"
@@ -9,6 +16,12 @@ enum HostPreferences {
     static var autoUpdate: Bool {
         get { UserDefaults.standard.object(forKey: autoUpdateKey) as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: autoUpdateKey) }
+    }
+
+    /// The window keeps the list. This copy is for the menu.
+    static var controls: [ControlledComputer] {
+        get { UserDefaults.standard.data(forKey: "Controls").flatMap { try? JSONDecoder().decode([ControlledComputer].self, from: $0) } ?? [] }
+        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "Controls") }
     }
 
     /// True once for each version, so an update that fails is not tried again and again.

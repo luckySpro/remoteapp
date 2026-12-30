@@ -526,7 +526,7 @@ int main(void) {
         tr_json_free(st_jv);
     }
 
-    /* 2. Tailscale-authenticated remote request -> 200 */
+    /* 2. Tailscale-authenticated remote request -> 200, but no other computer is named */
     snprintf(req, sizeof(req),
              "GET /api/peers HTTP/1.1\r\n"
              "Host: linux.ts.net:7543\r\n"
@@ -534,7 +534,7 @@ int main(void) {
              "Connection: close\r\n\r\n");
     r = send_http(main_port, req);
     assert(r.status == 200);
-    assert_peer_row_json(r.body);
+    assert(strcmp(r.body, "[]") == 0);
 
     snprintf(req, sizeof(req), "POST /api/unlock HTTP/1.1\r\n"
              "Host: 127.0.0.1:%u\r\nOrigin: http://127.0.0.1:%u\r\n"

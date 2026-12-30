@@ -67,7 +67,8 @@ void registerPeersRoute(http::Server& server, HostState& state, std::function<vo
             res.set_header("X-Discovery-Complete", complete ? "1" : "0");
             reply(res, outDoc);
         };
-        if (!online) return writePeers({}, true);
+        // The list belongs to the person at this computer. Viewers, who come through Tailscale, bring their own.
+        if (!online || r.has_header("X-Forwarded-For")) return writePeers({}, true);
 
         const bool refresh = r.has_param("refresh") && r.get_param_value("refresh") == "1";
         writePeers(state.peerCache.get(peers, refresh), true);

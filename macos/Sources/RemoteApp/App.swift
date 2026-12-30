@@ -40,25 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private var server: HostHTTPServer!
     private var startupError: String?
-    private var peers: [DesktopPeer] = []
-    private var discoveryMessage: String = AppLanguage.t("menu.looking")
-    private var menuDiscoveryGen: UInt64 = 0
-    private weak var openMenu: NSMenu?
     var mainWindow: MainWindowController?
-    private var recent: [String: String] {
-        get {
-            if let existing = UserDefaults.standard.dictionary(forKey: "RecentDesktopHostNames") as? [String: String] {
-                return existing
-            }
-            if let legacy = UserDefaults.standard.dictionary(forKey: "RecentDesktopNames") as? [String: String] {
-                let migrated = Dictionary(uniqueKeysWithValues: legacy.keys.map { ($0, "") })
-                UserDefaults.standard.set(migrated, forKey: "RecentDesktopHostNames")
-                return migrated
-            }
-            return [:]
-        }
-        set { UserDefaults.standard.set(newValue, forKey: "RecentDesktopHostNames") }
-    }
 
     static func makeMainMenu(target: AnyObject? = nil) -> NSMenu {
         let mainMenu = NSMenu()
@@ -218,7 +200,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             LocalKeyStore.remove(at: LocalKeyStore.defaultURL, matching: server.localKey)
         }
         tailnetRecovery.stop()
-        menuDiscoveryGen &+= 1
         pathMonitor?.cancel()
         pathMonitor = nil
         if let wakeObserver {
@@ -267,51 +248,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return isTailnetOnline
     }
 
-    private static let peerItemTag = 100
-
+    /// The computers added in the window, as saved. Opening the menu searches for nothing.
     private func makePeerItems() -> [NSMenuItem] {
-        if peers.isEmpty {
-            let item = NSMenuItem(title: discoveryMessage, action: nil, keyEquivalent: "")
-            item.tag = Self.peerItemTag
-            return [item]
-        }
-        return peers.map { peer in
-            let incoming = host.media.isControlled(by: peer.id)
-            let title: String
-            if incoming { title = AppLanguage.t("menu.controlling", ["name": peer.name]) }
-            else if peer.available { title = peer.name }
-            else { title = AppLanguage.t("menu.unavailable", ["name": peer.name]) }
-            let item = NSMenuItem(title: title,
-                                  action: peer.available ? #selector(openDesktop(_:)) : nil,
-                                  keyEquivalent: "")
+        HostPreferences.controls.map { saved in
+            let title = host.media.isControlled(by: saved.id)
+                ? AppLanguage.t("menu.controlling", ["name": saved.name]) : saved.name
+            let item = NSMenuItem(title: title, action: #selector(openDesktop(_:)), keyEquivalent: "")
             item.target = self
-            item.representedObject = peer.id
-            item.tag = Self.peerItemTag
+            item.representedObject = saved
             return item
-        }
-    }
-
-    private func updatePeerItemsInPlace(in menu: NSMenu) {
-        let desired = makePeerItems()
-        let existingIndices = menu.items.indices.filter { menu.items[$0].tag == Self.peerItemTag }
-        guard let firstIndex = existingIndices.first else { return }
-
-        if existingIndices.count == desired.count {
-            for (idx, next) in zip(existingIndices, desired) {
-                let current = menu.items[idx]
-                if current.title != next.title { current.title = next.title }
-                if current.action != next.action { current.action = next.action }
-                current.target = next.target
-                current.representedObject = next.representedObject
-            }
-            return
-        }
-
-        for idx in existingIndices.reversed() {
-            menu.removeItem(at: idx)
-        }
-        for (offset, item) in desired.enumerated() {
-            menu.insertItem(item, at: firstIndex + offset)
         }
     }
 
@@ -322,10 +267,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             : AppLanguage.t("menu.connected", ["count": "\(host.media.sessionCount)"]))
         menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
         menu.addItem(.separator())
-        for item in makePeerItems() {
+        let computers = makePeerItems()
+        for item in computers {
             menu.addItem(item)
         }
-        menu.addItem(.separator())
+        if !computers.isEmpty { menu.addItem(.separator()) }
         menu.addItem(withTitle: AppLanguage.t("menu.open"), action: #selector(openMainWindow), keyEquivalent: ",").target = self
         if host.networkError != nil {
             menu.addItem(withTitle: AppLanguage.t("menu.connectTailscale"), action: #selector(connectAgain), keyEquivalent: "").target = self
@@ -362,34 +308,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    func menuWillOpen(_ menu: NSMenu) {
-        menuDiscoveryGen &+= 1
-        openMenu = menu
-        let gen = menuDiscoveryGen
-        PeerDiscovery.discover(recent: recent) { [weak self] result in
-            DispatchQueue.main.async {
-                guard let self, let menu = self.openMenu, self.menuDiscoveryGen == gen else { return }
-                switch result {
-                case .success(let found):
-                    self.peers = found
-                    self.discoveryMessage = AppLanguage.t("menu.noPeers")
-                case .failure(let error):
-                    self.peers = []
-                    self.discoveryMessage = error.localizedDescription
-                }
-                self.updatePeerItemsInPlace(in: menu)
-            }
-        }
-    }
-
-    func menuDidClose(_ menu: NSMenu) {
-        menuDiscoveryGen &+= 1
-        if openMenu === menu { openMenu = nil }
-    }
-
     @objc private func openDesktop(_ sender: NSMenuItem) {
-        guard let id = sender.representedObject as? String else { return }
-        openPeer(id: id, fallbackTitle: sender.title)
+        guard let saved = sender.representedObject as? ControlledComputer else { return }
+        openSaved(saved)
+    }
+
+    /// A computer found in Tailscale is checked there first. One added by its address is opened as it is.
+    private func openSaved(_ saved: ControlledComputer) {
+        if !saved.id.isEmpty {
+            openPeer(id: saved.id, fallbackTitle: saved.name, fragment: URLComponents(string: saved.url)?.percentEncodedFragment)
+        } else if let url = URL(string: saved.url), url.scheme == "https" || url.scheme == "http" {
+            openViewerURL(url, peerName: saved.name) { _ in }
+        }
     }
 
     nonisolated static let chromiumAppModeBundleIDs: [String] = [
@@ -590,15 +520,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         return
                     }
                     if let fragment, let styled = URL(string: url.absoluteString + "#" + fragment) { url = styled }
-                    let matchedPeer = self.peers.first { $0.id == id }
-                    let peerName = matchedPeer?.name ?? fallbackTitle
-                    self.openViewerURL(url, peerName: peerName) { [weak self] openResult in
+                    self.openViewerURL(url, peerName: fallbackTitle) { [weak self] openResult in
                         guard let self else { return }
                         guard openResult.opened else {
                             self.openingPeerIDs.removeAll { $0 == id }
                             return
                         }
-                        self.recent[id] = matchedPeer?.hostName ?? ""
                         DispatchQueue.main.asyncAfter(deadline: .now() + (openResult.focusedExisting ? 0.5 : 2.0)) { [weak self] in
                             self?.openingPeerIDs.removeAll { $0 == id }
                         }
@@ -647,8 +574,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let name = value as? String { _ = PlatformPermissions.request(name) }
         case "peer":
             guard let peer = value as? [String: Any], let id = peer["id"] as? String else { return }
-            let fragment = (peer["url"] as? String).flatMap { URLComponents(string: $0)?.percentEncodedFragment }
-            openPeer(id: id, fallbackTitle: peer["name"] as? String ?? id, fragment: fragment)
+            openSaved(ControlledComputer(id: id, name: peer["name"] as? String ?? id, url: peer["url"] as? String ?? ""))
+        case "devices":
+            HostPreferences.controls = (value as? [[String: Any]] ?? []).compactMap { item in
+                guard let name = item["name"] as? String, let url = item["url"] as? String else { return nil }
+                return ControlledComputer(id: item["id"] as? String ?? "", name: name, url: url)
+            }
         case "open":
             if let text = value as? String, text.hasPrefix("https://"), let url = URL(string: text) { NSWorkspace.shared.open(url) }
         case "copy":

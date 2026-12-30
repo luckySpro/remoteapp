@@ -268,7 +268,8 @@ final class HostController {
                 response = buildStatusPayload(req, sessions: sessions, system: system)
             case ("GET", "/api/peers"):
                 guard !req.direct else { throw PlatformError("Tailnet access required.", status: 403) }
-                guard let access, access.online else {
+                // The list belongs to the person at this computer. Viewers bring their own.
+                guard req.local, let access, access.online else {
                     response = [[String: Any]]()
                     break
                 }

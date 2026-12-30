@@ -247,11 +247,11 @@ int main() {
             rc = 1; break;
         }
 
-        // 2. Tailscale-authenticated remote request -> 200
+        // 2. Tailscale-authenticated remote request -> 200, but no other computer is named
         auto rTailnet = rawRequest(mainPort, "GET", "/api/peers", "win.ts.net:7543",
                                    {{"X-Forwarded-For", "100.64.0.99"}});
         auto tailnetJson = JsonDoc::parse(rTailnet.body);
-        if (rTailnet.status != 200 || !tailnetJson || !tailnetJson.root().isArray() || rTailnet.body != rLocal.body) {
+        if (rTailnet.status != 200 || !tailnetJson || !tailnetJson.root().isArray() || tailnetJson.root().size() != 0) {
             std::fprintf(stderr, "FAIL: tailnet /api/peers status=%d body=%s\n", rTailnet.status, rTailnet.body.c_str());
             rc = 1;
             break;

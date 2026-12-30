@@ -654,6 +654,11 @@ static void host_handle_request(tr_host_t *host, tailhttp_conn_t *conn,
             tailhttp_send_error(conn, 403, "Tailnet access required.", NULL, false);
             return;
         }
+        if (!local) {
+            /* The list belongs to the person at this computer. Viewers bring their own. */
+            tailhttp_send_json(conn, 200, "[]", 2, "X-Discovery-Complete: 1\r\n");
+            return;
+        }
         tr_host_handle_peers(host, conn, req);
         return;
     }
