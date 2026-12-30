@@ -199,14 +199,24 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     /// Filter, pixel size and crop for the display, or for the window shown on it.
     @MainActor
     private func source(display: SCDisplay, content: SCShareableContent) throws -> (filter: SCContentFilter, size: (Int, Int), crop: CGRect?) {
-        let full = SCContentFilter(display: display, excludingWindows: [])
+        let curtains = PrivacyScreen.shared.windowNumbers
+        let own = content.applications.first { $0.processID == getpid() }
+        let full: SCContentFilter
+        if PrivacyScreen.shared.isOn {
+            // Without the application itself, windows of the privacy screen that come later stay out as well.
+            guard let own else { throw MediaError("The privacy screen could not be left out of the picture.") }
+            let visible = content.windows.filter { $0.owningApplication?.processID == own.processID && !curtains.contains($0.windowID) }
+            full = SCContentFilter(display: display, excludingApplications: [own], exceptingWindows: visible)
+        } else {
+            full = SCContentFilter(display: display, excludingWindows: [])
+        }
         let size = Self.pixelSize(for: display, filter: full, displayID: display.displayID)
         guard let crop else { return (full, size, nil) }
         // Sandboxed applications show their open and save panels from this helper process.
         let panels = "com.apple.appkit.xpc.openAndSavePanelService"
         let apps = content.applications.filter { $0.processID == crop.pid || $0.bundleIdentifier == panels }
         guard apps.contains(where: { $0.processID == crop.pid }) else { throw WindowGone() }
-        return (SCContentFilter(display: display, including: apps, exceptingWindows: []),
+        return (SCContentFilter(display: display, including: apps, exceptingWindows: content.windows.filter { curtains.contains($0.windowID) }),
                 Self.cropPixelSize(crop.rect, display: display, pixels: size), crop.rect)
     }
 

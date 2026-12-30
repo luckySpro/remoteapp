@@ -334,6 +334,19 @@ final class HostController {
                 response = PluginManager.shared.state()
             case ("POST", "/api/settings"):
                 response = try await handleSettingsPost(req)
+            case (_, "/api/privacy/picture"):
+                guard req.local else { throw PlatformError("Local access required.", status: 403) }
+                switch req.method {
+                case "GET":
+                    guard let jpeg = try? Data(contentsOf: PrivacyScreen.pictureURL) else {
+                        throw PlatformError("No picture chosen.", status: 404)
+                    }
+                    return HostResponse(status: 200, type: "image/jpeg", body: jpeg)
+                case "POST": try PrivacyScreen.savePicture(req.body)
+                case "DELETE": try PrivacyScreen.removePicture()
+                default: throw PlatformError("Unknown endpoint.", status: 404)
+                }
+                response = ["ok": true]
             case ("POST", "/api/direct"):
                 let parsed = try parseDirectPost(req)
                 _ = try await withCheckedThrowingContinuation { (cont: CheckedContinuation<DirectNetworkConfig, Error>) in
@@ -377,6 +390,8 @@ final class HostController {
             return .error("Another device is already controlling this host.", status: 409, code: "reverse-control")
         } catch let error as WindowGone {
             return .error(error.localizedDescription, status: 404, code: "window-closed")
+        } catch let error as PrivacyScreenError {
+            return .error(error.localizedDescription, status: 409, code: error.code)
         } catch let error as PlatformError {
             return .error(error.localizedDescription, status: error.status)
         } catch {
