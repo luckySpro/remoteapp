@@ -9,6 +9,7 @@ TailRemote links against the following third-party open-source library:
 | Component | Platform | License | Source |
 |---|---|---|---|
 | **Mbed TLS** | macOS, Windows | Apache-2.0 OR GPL-2.0-or-later | https://github.com/Mbed-TLS/mbedtls |
+| **jsQR** 1.4.0 | Phone app (`mobile/jsqr.js`) | Apache-2.0 | https://github.com/cozmo/jsQR |
 
 ### Optional Runtime Downloads (Not Bundled)
 

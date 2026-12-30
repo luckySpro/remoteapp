@@ -1,0 +1,133 @@
+// Uses the app on a connected phone or emulator: adds a computer, opens a window, full screen, back, restart, download.
+// node android/test/phone.mjs <link of the code> [folder for pictures]. Needs adb and Node.js 22.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const [link, out = '.'] = process.argv.slice(2);
+const APP = 'com.mjgroup.remoteapp.debug';
+const PORT = 9333;
+const { origin } = new URL(link);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const adb = (...args) => execFileSync('adb', args, { maxBuffer: 1 << 26 });
+const text = (...args) => adb(...args).toString().trim();
+let count = 0;
+const picture = (name) => writeFileSync(join(out, `${++count}-${name}.png`), adb('exec-out', 'screencap', '-p'));
+const back = () => adb('shell', 'input', 'keyevent', 'KEYCODE_BACK');
+
+async function until(what, check, seconds = 30) {
+  const end = Date.now() + seconds * 1000;
+  let last;
+  while (Date.now() < end) {
+    try {
+      last = await check();
+      if (last) return last;
+    } catch (error) {
+      last = error.message;
+    }
+    await sleep(500);
+  }
+  picture('failure');
+  throw new Error(`Waited ${seconds} s for: ${what}. Last answer: ${JSON.stringify(last)}`);
+}
+
+/** Runs code in one of the two pages. `start` is how the address of the page begins. */
+async function run(start, code) {
+  const pages = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
+  const page = pages.find((item) => item.url.startsWith(start));
+  if (!page) throw new Error('Open pages: ' + pages.map((item) => item.url));
+  const socket = new WebSocket(page.webSocketDebuggerUrl);
+  try {
+    return await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('No answer from the page')), 10000);
+      socket.onerror = () => reject(new Error('The page closed'));
+      socket.onopen = () => socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: code, awaitPromise: true, returnByValue: true, userGesture: true } }));
+      socket.onmessage = ({ data }) => {
+        const { id, result } = JSON.parse(data);
+        if (id !== 1) return;
+        clearTimeout(timer);
+        if (result.exceptionDetails) reject(new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text));
+        else resolve(result.result.value);
+      };
+    });
+  } finally {
+    socket.close();
+  }
+}
+const HOME = 'http://app.localhost';
+const home = (code) => run(HOME, code);
+const remote = (code) => run(origin, code);
+
+async function start() {
+  adb('shell', 'am', 'start', '-W', '-n', `${APP}/com.mjgroup.remoteapp.MainActivity`);
+  const pid = await until('the app to start', () => text('shell', 'pidof', APP));
+  adb('forward', `tcp:${PORT}`, `localabstract:webview_devtools_remote_${pid}`);
+  await until('the start page', () => home('Boolean(window.raShell)'));
+}
+const shown = (id) => `getComputedStyle(document.getElementById('${id}')).display !== 'none' && !document.hidden`;
+const landscape = () => /mCurrentRotation=ROTATION_(90|270)|mRotation=(1|3|ROTATION_90|ROTATION_270)\b/.test(text('shell', 'dumpsys', 'window', 'displays'));
+
+adb('shell', 'pm', 'grant', APP, 'android.permission.CAMERA');
+await start();
+console.log('WebView:', await home('navigator.userAgent'));
+await until('the camera to be allowed on this page', () => home('isSecureContext && Boolean(navigator.mediaDevices)'));
+picture('empty');
+
+await home("document.getElementById('scan').click()");
+await until('the camera picture', () => home("document.getElementById('view').videoWidth > 0"), 20);
+picture('scan');
+back();
+await until('back to close the camera', () => home("document.getElementById('camera').hidden"));
+
+await home(`document.getElementById('type').click(); document.querySelector('#sheet input').value = ${JSON.stringify(link)}; document.querySelector('#sheet .btn:not(.quiet)').click()`);
+await until('the windows of the computer', () => remote("document.querySelectorAll('.win').length > 1 && " + shown('raHome')));
+await until('the button of the app', () => remote("Boolean(document.getElementById('raShellHome'))"));
+await sleep(1500);
+picture('computer');
+
+await remote("[...document.querySelectorAll('.win')].find((node) => node.textContent.includes('Clock')).click()");
+await until('the video', () => remote("document.getElementById('screen').videoWidth > 0 && document.getElementById('raPoster').hidden"), 40);
+const before = await remote("document.getElementById('screen').currentTime");
+await sleep(2000);
+assert.ok(await remote("document.getElementById('screen').currentTime") > before, 'the video must move');
+picture('window');
+assert.match(text('shell', 'dumpsys', 'window'), /KEEP_SCREEN_ON/, 'the screen must stay on');
+
+await remote("document.getElementById('raFull').click()");
+await until('full screen', () => remote('Boolean(document.fullscreenElement)'));
+await until('the phone to turn', landscape);
+await sleep(2000);
+picture('full-screen');
+back();
+await until('back to leave full screen', () => remote('!document.fullscreenElement'));
+await until('the phone to turn back', () => !landscape());
+back();
+await until('back to lead to the windows', () => remote("document.body.classList.contains('ra-home')"));
+
+await remote("Object.assign(document.createElement('a'), { href: '/icon.svg', download: 'remoteapp-test.svg' }).click()");
+await until('the file in Downloads', () => /\.svg/.test(text('shell', 'ls', '/sdcard/Download')));
+await remote("navigator.clipboard.writeText('from the computer')");
+await until('the clipboard', async () => (await remote('navigator.clipboard.readText()')) === 'from the computer');
+
+back();
+await until('back to lead to the list', () => home("!document.hidden && document.querySelectorAll('.pc').length === 1"));
+const saved = JSON.parse(await home("localStorage.getItem('remoteapp.computers')"));
+assert.deepEqual([saved[0].url, saved[0].os], [origin, 'Linux']);
+await until('the computer to answer', () => home("Boolean(document.querySelector('.pc.on'))"));
+picture('list');
+
+await sleep(1000); // the sign-in is written when the app is left
+adb('shell', 'input', 'keyevent', 'KEYCODE_HOME');
+await sleep(1500);
+adb('shell', 'am', 'force-stop', APP);
+await start();
+await home("document.querySelector('.pc .go').click()");
+await until('to get in again without a password', () => remote("document.querySelectorAll('.win').length > 1 && !document.querySelector('.pw')"));
+await remote("document.getElementById('raShellHome').click()");
+await until('the list', () => home('!document.hidden'));
+
+await home("document.getElementById('type').click(); document.querySelector('#sheet input').value = '10.255.255.1'; document.querySelector('#sheet .btn:not(.quiet)').click()");
+await until('a word about a computer that is off', () => home("document.getElementById('sheet').open && document.querySelectorAll('#sheet li').length > 1"), 40);
+picture('unreachable');
+console.log('ok');

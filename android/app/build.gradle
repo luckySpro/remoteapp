@@ -1,0 +1,58 @@
+plugins {
+    id 'com.android.application'
+}
+
+// The release workflow passes the version and the key. Every other build is a test build with its own app id.
+def version = (findProperty('appVersion') ?: '0.0.1') as String
+def (major, minor, patch) = version.tokenize('.')*.toInteger()
+def keyFile = System.getenv('REMOTEAPP_KEYSTORE')
+
+// The start page is shared with other phone systems. It uses the look and some code of the page every computer serves.
+def pages = tasks.register('pages', Sync) {
+    from('../../mobile') { exclude 'README.md', 'test/**' }
+    from('../../web') { include 'address.js', 'launcher-icons.js', 'skins.css', 'icon.svg' }
+    from('../../LICENSE')
+    from('../../THIRD_PARTY_LICENSES.md')
+    into layout.buildDirectory.dir('pages/app')
+}
+
+android {
+    namespace = 'com.mjgroup.remoteapp'
+    compileSdk = 37
+    defaultConfig {
+        applicationId = 'com.mjgroup.remoteapp'
+        minSdk = 30
+        targetSdk = 37
+        versionCode = major * 1000000 + minor * 1000 + patch
+        versionName = version
+    }
+    if (keyFile) {
+        signingConfigs {
+            release {
+                storeFile = file(keyFile)
+                storeType = 'pkcs12'
+                storePassword = System.getenv('REMOTEAPP_KEYSTORE_PASSWORD')
+                keyAlias = 'remoteapp'
+                keyPassword = System.getenv('REMOTEAPP_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            applicationIdSuffix = '.debug'
+        }
+        release {
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig = keyFile ? signingConfigs.release : null
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    sourceSets.main.assets.srcDir layout.buildDirectory.dir('pages')
+}
+
+tasks.named('preBuild') { dependsOn pages }

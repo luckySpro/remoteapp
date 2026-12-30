@@ -1,0 +1,89 @@
+name: Android App
+
+on:
+  push:
+    branches:
+      - 'claude/**'
+    paths:
+      - 'android/**'
+      - 'mobile/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Build and use the app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest system the app supports would need an old WebView, so a current one stands in for it.
+        image: ['system-images;android-36;google_apis;x86_64']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Check the pages of the app
+        run: |
+          node --test mobile/test/computers.test.mjs
+          npm install --prefix "$RUNNER_TEMP/web" --no-save playwright@1.56.1
+          "$RUNNER_TEMP/web/node_modules/.bin/playwright" install --with-deps chromium-headless-shell
+          mkdir -p shots/pages
+          NODE_PATH="$RUNNER_TEMP/web/node_modules" node mobile/test/home.cjs shots/pages
+
+      - name: Build
+        run: |
+          export JAVA_HOME=$JAVA_HOME_21_X64
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;36.0.0' > /dev/null || true
+          cd android
+          ./gradlew --no-daemon --console=plain lintDebug assembleDebug assembleRelease
+          ls -l app/build/outputs/apk/*/
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: apk
+          path: android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+
+      - name: Start a computer with the released RemoteApp
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LOG_DIR: ${{ github.workspace }}/shots
+        run: |
+          gh release download --pattern '*linux-amd64.deb' --dir "$RUNNER_TEMP"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq sway foot libx264-164 wl-clipboard fonts-noto-cjk "$RUNNER_TEMP"/*.deb > /dev/null
+          android/test/computer.sh "$(hostname -I | awk '{print $1}')" | tail -1 > "$RUNNER_TEMP/link"
+
+      - name: Use the app on an emulator
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          tools=$ANDROID_HOME/cmdline-tools/latest/bin
+          "$tools/sdkmanager" --list 2>/dev/null | grep 'system-images;android-37' | head -20 || true
+          yes | "$tools/sdkmanager" emulator platform-tools "$IMAGE" > /dev/null
+          echo no | "$tools/avdmanager" create avd --name phone --package "$IMAGE" --device pixel_7
+          export PATH=$ANDROID_HOME/platform-tools:$PATH
+          "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
+            -camera-back virtualscene -memory 4096 -cores 4 -prop persist.sys.locale=zh-CN > shots/emulator.log 2>&1 &
+          adb wait-for-device
+          timeout 300 bash -c 'until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 2; done'
+          adb shell settings put global window_animation_scale 0
+          adb install -g android/app/build/outputs/apk/debug/app-debug.apk
+          adb logcat -c
+          node android/test/phone.mjs "$(cat "$RUNNER_TEMP/link")" shots || { adb logcat -d > shots/logcat.log; exit 1; }
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: pictures
+          path: shots

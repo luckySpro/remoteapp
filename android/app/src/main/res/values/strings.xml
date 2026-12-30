@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="saving">Downloading %s</string>
+    <string name="saved">%s is in Downloads</string>
+    <string name="not_saved">%s could not be downloaded</string>
+    <string name="no_app">No app can open this</string>
+</resources>
