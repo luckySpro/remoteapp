@@ -241,7 +241,7 @@ static std::vector<TailnetPeer> sweepEasyTierPeers(
     if (!et.running || et.peers.empty()) return {};
 
     const uint16_t port = directPort ? directPort : DirectConfig::kDefaultPort;
-    auto probeOne = [port](const EasyTierPeer& peer) -> std::optional<TailnetPeer> {
+    auto probePort = [](const EasyTierPeer& peer, uint16_t port) -> std::optional<TailnetPeer> {
         const auto& session = probeSession();
         if (!session || peer.ipv4.empty()) return std::nullopt;
         std::wstring host(peer.ipv4.begin(), peer.ipv4.end());
@@ -274,6 +274,11 @@ static std::vector<TailnetPeer> sweepEasyTierPeers(
         out.networkPath = peer.networkPath;
         return out;
     };
+    // The other computer may have kept the default port although this one has not.
+    auto probeOne = [&probePort, port](const EasyTierPeer& peer) {
+        auto item = probePort(peer, port);
+        return item || port == DirectConfig::kDefaultPort ? item : probePort(peer, DirectConfig::kDefaultPort);
+    };
 
     std::vector<TailnetPeer> found;
     std::mutex foundMutex;
@@ -282,6 +287,14 @@ static std::vector<TailnetPeer> sweepEasyTierPeers(
         const size_t count = std::min(kBatch, et.peers.size() - base);
         std::vector<std::thread> workers;
         workers.reserve(count);
+        struct JoinGuard {
+            std::vector<std::thread>& threads;
+            ~JoinGuard() {
+                for (auto& w : threads) {
+                    if (w.joinable()) w.join();
+                }
+            }
+        } joinGuard{workers};
         for (size_t i = 0; i < count; ++i) {
             const EasyTierPeer peer = et.peers[base + i];
             workers.emplace_back([&probeOne, &found, &foundMutex, peer]() {
@@ -290,9 +303,6 @@ static std::vector<TailnetPeer> sweepEasyTierPeers(
                     found.push_back(std::move(*item));
                 }
             });
-        }
-        for (auto& w : workers) {
-            if (w.joinable()) w.join();
         }
     }
     return found;

@@ -21,14 +21,15 @@ enum EasyTier {
     // MARK: - Networks
 
     /// The addresses this Mac has on EasyTier, empty when EasyTier is not running. Read at most every ten seconds.
-    static func networks() -> [Network] {
-        if let cached = networksCache.withLock({ $0 }), .now - cached.at < .seconds(10) { return cached.value }
+    static func networks(fresh: Bool = false) -> [Network] {
+        if !fresh, let cached = networksCache.withLock({ $0 }), .now - cached.at < .seconds(10) { return cached.value }
         let value = isRunning() ? readNetworks() : []
         networksCache.withLock { $0 = Cached(value: value, at: .now) }
         return value
     }
 
     /// Tunnels of a Mac are all called utun and a number, so the process tells whether one can belong to EasyTier.
+    /// macOS does not say which program owns one: another VPN with a private network is searched as well.
     private static func isRunning() -> Bool {
         var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_ALL]
         var size = 0
@@ -94,7 +95,7 @@ enum EasyTier {
 
     /// Rows for /api/peers. Without `fresh`, an answer of the last 30 seconds is used again.
     static func peers(ports: [UInt16], fresh: Bool) async -> [[String: Any]] {
-        let joined = networks()
+        let joined = networks(fresh: fresh)
         guard !joined.isEmpty else { return [] }
         if !fresh, let cached = foundCache.withLock({ $0 }), .now - cached.at < .seconds(30) { return cached.value.map(row) }
         let targets = joined.flatMap { candidates(in: $0) }.flatMap { address in ports.map { (address: address, port: $0) } }

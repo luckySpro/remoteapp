@@ -87,7 +87,10 @@ static size_t sweep(tr_host_peer_row_t *rows, const tr_ts_status_t *ts,
                     const atomic_bool *stop) {
     size_t ts_cap = (ts && ts->running && ts->url[0]) ? ts->peer_count : 0;
     size_t et_cap = (et && et->running) ? et->peer_count : 0;
-    size_t total_cap = ts_cap + et_cap;
+    /* The other computer may have kept the default port although this one has not. */
+    const uint16_t et_ports[2] = {direct_port ? direct_port : TR_DIRECT_DEFAULT_PORT, TR_DIRECT_DEFAULT_PORT};
+    const size_t et_port_count = et_ports[0] == et_ports[1] ? 1 : 2;
+    size_t total_cap = ts_cap + et_cap * et_port_count;
     if (total_cap == 0) return 0;
 
     tr_host_probe_meta_t *meta = calloc(total_cap, sizeof(*meta));
@@ -108,9 +111,9 @@ static size_t sweep(tr_host_peer_row_t *rows, const tr_ts_status_t *ts,
                  target, (unsigned)TR_TS_DEFAULT_HTTPS_PORT);
     }
 
-    uint16_t et_port = direct_port ? direct_port : TR_DIRECT_DEFAULT_PORT;
-    for (size_t i = 0; i < et_cap; ++i) {
-        const tr_et_peer_t *ep = &et->peers[i];
+    for (size_t i = 0; i < et_cap * et_port_count; ++i) {
+        const tr_et_peer_t *ep = &et->peers[i / et_port_count];
+        const uint16_t et_port = et_ports[i % et_port_count];
         if (ep->is_local || !ep->ipv4[0]) continue;
 
         tr_host_probe_meta_t *m = &meta[job_count++];
@@ -328,11 +331,14 @@ void tr_host_handle_peers(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
     bool stopping = host->stopping;
     pthread_mutex_unlock(&host->mu);
 
+    char refresh[8] = {0};
+    if (req) tailhttp_query_param(req, "refresh", refresh, sizeof(refresh));
+
     bool has_ts = copied && ts.running && ts.url[0];
     bool has_et = false;
     if (!stopping && !has_ts) {
         tr_et_status_t et = {0};
-        if (tr_easytier_query_cached(&et, false) == 0 && et.peer_count > 0) {
+        if (tr_easytier_query_cached(&et, strcmp(refresh, "1") == 0) == 0 && et.peer_count > 0) {
             has_et = true;
         }
         tr_et_status_free(&et);
@@ -423,8 +429,6 @@ void tr_host_handle_peers(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
         tailhttp_send_error(conn, 500, "Failed to start peer discovery.", NULL, false);
         return;
     }
-    char refresh[8] = {0};
-    if (req) tailhttp_query_param(req, "refresh", refresh, sizeof(refresh));
     tr_host_peer_row_t *rows = calloc(TR_DISCOVERY_MAX_PEERS, sizeof(*rows));
     if (!rows) {
         tr_ts_status_free(&ts);

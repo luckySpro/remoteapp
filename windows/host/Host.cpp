@@ -73,9 +73,10 @@ void registerPeersRoute(http::Server& server, HostState& state, std::function<vo
         };
         // The list belongs to the person at this computer. Viewers, who come through Tailscale, bring their own.
         if (r.has_header("X-Forwarded-For")) return writePeers({}, true);
+        const bool refresh = r.has_param("refresh") && r.get_param_value("refresh") == "1";
         bool hasEasyTierPeers = false;
         if (!online) {
-            auto et = queryEasyTierCached(false);
+            auto et = queryEasyTierCached(refresh);
             hasEasyTierPeers = et.running && !et.peers.empty();
         }
         if (!online && !hasEasyTierPeers) return writePeers({}, true);
@@ -94,7 +95,6 @@ void registerPeersRoute(http::Server& server, HostState& state, std::function<vo
             return reply(res, outDoc);
         }
 
-        const bool refresh = r.has_param("refresh") && r.get_param_value("refresh") == "1";
         state.peerCache.setDirectPort(directPort);
         writePeers(state.peerCache.get(peers, refresh), true);
     });
