@@ -144,6 +144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     catch { self.host.displayError = error.localizedDescription }
                 }
                 self.updater.startAutomaticChecks()
+                PluginManager.shared.startEnabled()
                 self.startAutomaticInstalls()
                 self.startTailnetObservers()
                 await self.connectTailnet()

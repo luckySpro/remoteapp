@@ -1,3 +1,4 @@
+#include "Plugins.h"
 #include "media/TimerResolution.h"
 #include "media/WgcTrayBridge.h"
 #include "cli/Cli.h"
@@ -539,6 +540,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
     int result = 0;
     std::thread host;
     std::thread bridge;
+    std::thread(tv::plugins::startEnabled).detach();
     std::thread updatePoller(pollUpdateStateLoop);
     if (serviceMode) bridge = std::thread(tv::runWgcTrayBridgeServer, std::cref(quitting));
     if (!serviceMode) {

@@ -81,7 +81,10 @@ std::wstring createUpdateStagingDir() {
     return fs::createProtectedStagingDir(L"RemoteAppUpdate", false);
 }
 
-bool extractZipWithTar(const std::wstring& zipPath, const std::wstring& destDir, std::string& error) {
+} // namespace
+
+bool detail::extractZipWithTar(const std::wstring& zipPath, const std::wstring& destDir, std::string& error,
+                               unsigned long timeoutMs) {
     fs::removeAll(destDir);
     fs::createDirectories(destDir);
 
@@ -98,7 +101,7 @@ bool extractZipWithTar(const std::wstring& zipPath, const std::wstring& destDir,
         error = "Could not launch tar.exe to extract update";
         return false;
     }
-    DWORD wait = WaitForSingleObject(pi.hProcess, 60000);
+    DWORD wait = WaitForSingleObject(pi.hProcess, timeoutMs);
     DWORD exitCode = 1;
     GetExitCodeProcess(pi.hProcess, &exitCode);
     CloseHandle(pi.hThread);
@@ -109,6 +112,8 @@ bool extractZipWithTar(const std::wstring& zipPath, const std::wstring& destDir,
     }
     return true;
 }
+
+namespace {
 
 std::wstring locateExtractedRoot(const std::wstring& stageDir) {
     if (fs::exists(fs::join(stageDir, L"RemoteApp.exe"))) return stageDir;
@@ -546,7 +551,7 @@ ApplyResult downloadAndApplyUpdate(const UpdateInfo& info,
     // Portable zip update flow
     const auto stageDir = fs::join(updateDir, L"stage-" + std::to_wstring(GetCurrentProcessId()));
     std::string extractErr;
-    if (!extractZipWithTar(downloadPath, stageDir, extractErr)) {
+    if (!detail::extractZipWithTar(downloadPath, stageDir, extractErr)) {
         fs::removeAll(updateDir);
         res.error = extractErr;
         return res;
