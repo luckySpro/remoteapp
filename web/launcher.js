@@ -1,6 +1,7 @@
 import { measure, nameFromAddress, parseDeviceAddress, readDevices } from './address.js';
 import { api, readStorage, writeStorage } from './api.js';
 import { onLanguageChange, setLocale } from './i18n.js';
+import { fetchIcon, iconsReady, knownIcon } from './icon-store.js';
 import { ICON } from './launcher-icons.js';
 import { tr } from './launcher-text.js';
 
@@ -60,6 +61,8 @@ const waiting = [];
 const loaded = new Set();
 let loading = 0;
 let iconsAllowed = false;
+let iconsRead = false;
+iconsReady.then(() => { iconsRead = true; });
 const onScreen = new IntersectionObserver((entries) => {
   for (const { target, isIntersecting } of entries) {
     if (!isIntersecting) continue;
@@ -75,27 +78,31 @@ function loadPictures() {
     const [img] = waiting.splice(next, 1);
     if (!img.isConnected) continue;
     loading += 1;
-    const done = () => {
+    img.fetchPicture().catch(() => {}).then(() => {
       loading -= 1;
       loadPictures();
-    };
-    img.addEventListener('load', () => {
-      loaded.add(img.wanted);
-      done();
-    }, { once: true });
-    img.addEventListener('error', done, { once: true });
-    img.src = img.wanted;
+    });
   }
 }
 /** `later` pictures also wait until the connection is up. */
-function setPicture(img, src, later = false) {
+function queuePicture(img, fetchPicture, later) {
+  img.fetchPicture = fetchPicture;
+  img.later = later;
+  onScreen.observe(img);
+}
+function setPicture(img, src) {
   if (loaded.has(src) || !src.startsWith('/')) {
     img.src = src;
     return;
   }
-  img.wanted = src;
-  img.later = later;
-  onScreen.observe(img);
+  queuePicture(img, () => new Promise((resolve) => {
+    img.addEventListener('load', () => {
+      loaded.add(src);
+      resolve();
+    }, { once: true });
+    img.addEventListener('error', resolve, { once: true });
+    img.src = src;
+  }), false);
 }
 function allowIcons() {
   if (iconsAllowed) return;
@@ -103,11 +110,22 @@ function allowIcons() {
   loadPictures();
 }
 
+/** An icon kept from an earlier visit shows at once. Checking it for changes waits until the connection is up. */
 function appIcon(appId, name, later) {
   const img = el('img');
   img.alt = '';
-  img.onerror = () => img.replaceWith(letterTile(name));
-  setPicture(img, '/api/apps/icon?id=' + encodeURIComponent(appId), later);
+  const failed = () => img.replaceWith(letterTile(name));
+  img.onerror = failed;
+  const show = () => {
+    const { picture, due } = knownIcon(appId, name);
+    if (picture) img.src = picture;
+    if (!due) return;
+    queuePicture(img, () => fetchIcon(appId, name).then((next) => {
+      if (img.src !== next) img.src = next;
+    }, () => picture || failed()), later || Boolean(picture));
+  };
+  if (iconsRead) show();
+  else iconsReady.then(show);
   return img;
 }
 
