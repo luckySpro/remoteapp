@@ -396,7 +396,7 @@ function settingsPage() {
     row(T('系统变深色时', 'When the system is dark'), '', seg('night', [['same', T('不变', 'Same')], ['obsidian', T('暗夜微光', 'Night glow')], ['terminal', T('极客面板', 'Terminal')]], night, T('系统变深色时', 'When the system is dark'))),
   ) + section(T('通用', 'General')) + rows(
     row(T('登录时启动', 'Start at login'), '', sw('login', host.launchAtLogin, T('登录时启动', 'Start at login'), ui.busy.has('launchAtLogin') ? 'disabled' : '')),
-    host.autoUpdate != null && row(T('自动更新', 'Automatic updates'), T('没有人连接时安装', 'Installed when nobody is connected'), sw('auto', host.autoUpdate, T('自动更新', 'Automatic updates'))),
+    host.autoUpdate != null && row(T('自动更新', 'Automatic updates'), host.autoUpdateAsks ? T('安装前 Windows 会请你确认，打开远程解锁后不用确认', 'Windows asks you first, unless remote unlock is on') : T('没有人连接、电脑空闲几分钟后自动安装', 'Installed when nobody is connected and the computer has been idle for a few minutes'), sw('auto', host.autoUpdate, T('自动更新', 'Automatic updates'))),
     row(T('语言', 'Language'), '', seg('lang', [['', T('跟随系统', 'System')], ['zh-Hans', '中文'], ['en', 'English']], language, T('语言', 'Language'))),
   ) + section(T('插件', 'Plugins')) + rows(
     row(T('插件管理', 'Manage plugins'), plugins.length ? T('正在运行：', 'Running: ') + esc(plugins.map((item) => T(item.zh, item.en)).join(T('、', ', '))) : T('远程开发、挂载其他电脑的文件夹，按需下载', 'Remote development, folders of other computers and more, as separate downloads'), button('plugins', T('打开', 'Open'), 'act')),
@@ -409,6 +409,15 @@ function settingsPage() {
 function footer() {
   const unlock = CAN.has('unlock') ? `<label>${sw('unlock', unlockOn(), T('远程解锁', 'Remote unlock'), ui.busy.has('unlock') ? 'disabled' : '')}${T('远程解锁', 'Remote unlock')}</label>` : '';
   return `<div class="foot"><span class="ver">v${esc(host.update?.current)}</span><div>${unlock}<label>${sw('login', host.launchAtLogin, T('登录时启动', 'Start at login'), ui.busy.has('launchAtLogin') ? 'disabled' : '')}${T('登录时启动', 'Start at login')}</label>${button('settings', ic('gear'), 'ib', '', `aria-label="${T('设置', 'Settings')}"`)}</div></div>`;
+}
+
+/** An update closes this window. The program around it waits while something here would be lost. */
+let unsaved;
+function tellUnsaved() {
+  const next = ui.busy.size > 0 || Boolean(ui.plugin) || (ui.page === 'plugins' && Boolean(store?.job))
+    || [...document.querySelectorAll('#host input')].some((input) => input.value !== input.defaultValue);
+  if (next !== unsaved) native('unsaved', next);
+  unsaved = next;
 }
 
 /* ---------- drawing ---------- */
@@ -428,7 +437,7 @@ function render() {
     const body = page === 'first' ? firstPage() : page === 'settings' ? settingsPage() : page === 'plugins' ? pluginsPage() : mainPage();
     html = titleBar(page) + `<div class="wbody">${body}</div>` + (page === 'main' ? footer() + (ui.add ? addSheet() : '') : '');
   }
-  if (html === drawn) return;
+  if (html === drawn) { tellUnsaved(); return; }
   const keepScroll = page === drawnPage ? document.querySelector('.wbody')?.scrollTop || 0 : 0;
   const focus = document.activeElement;
   const mark = focus?.id ? '#' + focus.id : focus?.dataset?.act ? `[data-act="${focus.dataset.act}"][data-v="${CSS.escape(focus.dataset.v || '')}"]` : '';
@@ -445,6 +454,7 @@ function render() {
     if (mark === '#' + id) requestAnimationFrame(() => input.setSelectionRange?.(caret, caret));
   }
   if (mark) document.querySelector('#host ' + mark)?.focus({ preventScroll: true });
+  tellUnsaved();
   fit();
 }
 
@@ -765,6 +775,7 @@ document.addEventListener('change', async (event) => {
   }
   render();
 });
+document.addEventListener('input', tellUnsaved);
 document.addEventListener('keydown', (event) => {
   if (event.isComposing) return;
   if (event.key === 'Enter' && event.target.id === 'pw') document.querySelector('[data-act=start],[data-act=savepw]')?.click();

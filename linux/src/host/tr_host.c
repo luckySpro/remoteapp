@@ -337,7 +337,10 @@ static uint64_t run_update_check(tr_host_t *host, uint64_t now) {
                  notify_ver);
         (void)tr_omarchy_notify("RemoteApp update available", body);
     }
-    return now + 6ULL * 3600ULL * 1000ULL;
+    // Hourly, with up to ten more minutes so that not all computers ask at once.
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    return now + 3600ULL * 1000ULL + (uint64_t)(ts.tv_nsec / 1000) % (600ULL * 1000ULL);
 }
 
 static void *reaper_thread_main(void *arg) {

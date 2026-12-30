@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -37,6 +38,7 @@ enum class ApplyStage {
 
 struct ApplyResult {
     bool ok = false;
+    bool postponed = false; // an automatic update found somebody using the computer
     std::string error;
 };
 
@@ -56,6 +58,14 @@ struct RemoteSnapshot {
     RemotePhase phase = RemotePhase::Idle;
     double progress = 0.0;
     std::string error;
+};
+
+// An update nobody asked for. The host keeps it current, and the install worker, which can outlive the host,
+// looks at it again right before it replaces the program.
+struct AutomaticInstall {
+    std::atomic<bool> allowed{false};
+    std::atomic<bool> reopenWindow{false};
+    bool (*claim)(const std::string& version) = nullptr;
 };
 
 // Thread-safe host update coordinator for Web remote 1-click updates.
@@ -84,7 +94,8 @@ public:
     // Returns false if no update is available.
     bool installAvailable(bool relaunchPanel = false,
                           unsigned long panelPid = 0,
-                          const std::string& manualRefreshLang = {});
+                          const std::string& manualRefreshLang = {},
+                          std::shared_ptr<AutomaticInstall> automatic = nullptr);
 
 private:
     struct Impl;
@@ -134,11 +145,13 @@ CheckResult checkForUpdates(const std::string& resolvedLang, bool manual,
 
 // Downloads (with URL fallback), verifies SHA-256 (+ Authenticode if current binary is signed),
 // and launches either the silent setup installer or the portable --apply-update helper.
+// `mayInstall` is asked right before that and can change whether the window opens again.
 ApplyResult downloadAndApplyUpdate(const UpdateInfo& info,
                                    bool relaunchPanel,
                                    unsigned long panelPid,
                                    const std::function<void(ApplyStage)>& onStage = nullptr,
-                                   const std::function<void(double)>& onProgress = nullptr);
+                                   const std::function<void(double)>& onProgress = nullptr,
+                                   const std::function<bool(bool&)>& mayInstall = nullptr);
 
 // Entry point for `RemoteApp.exe --apply-update <sourceDir> <targetDir> <relaunchPanel> <panelPid>`.
 int runApplyUpdate(const std::vector<std::wstring>& args);

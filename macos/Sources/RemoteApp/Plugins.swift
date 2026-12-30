@@ -27,6 +27,8 @@ final class PluginManager {
         self.releaseKey = releaseKey?.isEmpty == false ? releaseKey : nil // Development builds read an unsigned list.
     }
 
+    var isInstalling: Bool { job != nil }
+
     /// Reads another list from now on. For tests.
     func use(catalogURL: String) { catalogSource = catalogURL }
 

@@ -346,7 +346,8 @@ void ensureDefaultLaunchAtLogin();
 std::string resolvedLanguage();
 std::string skippedUpdateVersion();
 bool autoUpdate();
-// True once for each version, so an update that fails is not tried again and again.
+bool triedAutomaticInstall(const std::string& version);
+// True once for each version, so an update that does not work is not installed again and again.
 bool claimAutomaticInstall(const std::string& version);
 bool saveSettings(JsonVal, std::string* err = nullptr);
 bool configureServe(const Tailnet&, std::string& err, TailnetErrKind* kindOut = nullptr);

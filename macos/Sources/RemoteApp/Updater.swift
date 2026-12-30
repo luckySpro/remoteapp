@@ -76,8 +76,14 @@ final class AppUpdater {
         return payload
     }
 
+    /// How an update that nobody asked for opens the app again, or nil to leave it for later. Asked right before the app is replaced.
+    typealias AutomaticInstall = @MainActor (_ version: String) -> [String]?
+    private var automatic: AutomaticInstall?
+
+    /// `automatic` is left out when a person asks, who then does not wait for the computer to be idle.
     @discardableResult
-    func installAvailableForRemote() -> Bool {
+    func installAvailableForRemote(automatic: AutomaticInstall? = nil) -> Bool {
+        self.automatic = automatic
         switch state {
         case .downloading, .verifying, .installing: return true
         case .available: prepareAvailableUpdate(install: true)
@@ -119,7 +125,8 @@ final class AppUpdater {
     func startAutomaticChecks() {
         guard periodicTimer == nil else { return }
         let timer = DispatchSource.makeTimerSource(queue: .main)
-        timer.schedule(deadline: .now() + .seconds(6), repeating: .seconds(24 * 60 * 60), leeway: .seconds(60))
+        // Hourly, with up to ten more minutes so that not all computers ask at once.
+        timer.schedule(deadline: .now() + .seconds(6), repeating: .seconds(3600 + Int.random(in: 0...600)), leeway: .seconds(60))
         timer.setEventHandler { [weak self] in
             self?.checkForUpdates(manual: false)
         }
@@ -287,6 +294,7 @@ final class AppUpdater {
     }
 
     func retryInstall() {
+        automatic = nil
         guard resolveInstalledApp() != nil else {
             state = .error(Self.appBundleRequiredMessage)
             return
@@ -391,11 +399,20 @@ final class AppUpdater {
                                         ])
                                     }
                                     try Self.checkInstallWritable(for: liveTarget)
+                                    var openArguments = [liveTarget.bundleURL.path]
+                                    if let automatic = self.automatic {
+                                        guard let arguments = automatic(release.version) else {
+                                            self.state = .available(release)
+                                            return
+                                        }
+                                        openArguments = ["-g"] + openArguments + arguments
+                                    }
                                     self.state = .installing
                                     try Self.launchSwapHelper(
                                         newAppURL: staged.extractedApp,
                                         targetAppURL: liveTarget.bundleURL,
-                                        stageDir: staged.stageDir
+                                        stageDir: staged.stageDir,
+                                        openArguments: openArguments
                                     )
                                     helperLaunched = true
                                     DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(150)) {
@@ -431,6 +448,7 @@ final class AppUpdater {
         laterButton.keyEquivalent = "\u{1b}"
         NonModalAlert.present(alert, tag: "update-available", onResponse: { [weak self] response in
             guard response == .alertFirstButtonReturn, let self else { return }
+            self.automatic = nil
             self.prepareAvailableUpdate(install: true)
         })
     }

@@ -122,9 +122,12 @@ bool autoUpdate() {
     const auto doc = settings::read();
     return !doc.root().isObject() || doc.root().boolean("autoUpdate", true);
 }
-bool claimAutomaticInstall(const std::string& version) {
+bool triedAutomaticInstall(const std::string& version) {
     const auto doc = settings::read();
-    if (version.empty() || (doc.root().isObject() && doc.root().str("autoUpdateTried") == version)) return false;
+    return version.empty() || (doc.root().isObject() && doc.root().str("autoUpdateTried") == version);
+}
+bool claimAutomaticInstall(const std::string& version) {
+    if (triedAutomaticInstall(version)) return false;
     return settings::update([&](MutJsonVal root) { root.set("autoUpdateTried", version); });
 }
 bool saveSettings(JsonVal settings, std::string* err) {

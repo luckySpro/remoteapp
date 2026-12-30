@@ -449,7 +449,8 @@ ApplyResult downloadAndApplyUpdate(const UpdateInfo& info,
                                    bool relaunchPanel,
                                    unsigned long panelPid,
                                    const std::function<void(ApplyStage)>& onStage,
-                                   const std::function<void(double)>& onProgress) {
+                                   const std::function<void(double)>& onProgress,
+                                   const std::function<bool(bool&)>& mayInstall) {
     ApplyResult res;
     if (info.urls.empty() || !detail::isValidSha256Hex(info.sha256)) {
         res.error = "Invalid update metadata";
@@ -515,6 +516,11 @@ ApplyResult downloadAndApplyUpdate(const UpdateInfo& info,
             res.error = "Authenticode signature verification failed";
             return res;
         }
+        if (mayInstall && !mayInstall(relaunchPanel)) {
+            fs::removeAll(updateDir);
+            res.postponed = true;
+            return res;
+        }
         if (onStage) onStage(ApplyStage::Installing);
         const std::wstring setupParams = relaunchPanel ? L"/VERYSILENT --open-panel" : L"/VERYSILENT";
         std::wstring setupCmd = L"\"" + downloadPath + L"\" " + setupParams;
@@ -573,6 +579,11 @@ ApplyResult downloadAndApplyUpdate(const UpdateInfo& info,
         return res;
     }
 
+    if (mayInstall && !mayInstall(relaunchPanel)) {
+        fs::removeAll(updateDir);
+        res.postponed = true;
+        return res;
+    }
     if (onStage) onStage(ApplyStage::Installing);
     const auto targetDir = detail::selfExecutableDir();
     const auto hostExe = fs::join(targetDir, L"RemoteApp.exe");
