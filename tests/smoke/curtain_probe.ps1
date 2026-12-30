@@ -31,7 +31,7 @@ public static class P {
   static double Shot(string name) {
     var v = SystemInformation.VirtualScreen; var bmp = new Bitmap(v.Width, v.Height);
     using (var g = Graphics.FromImage(bmp)) { var to = g.GetHdc(); var from = GetDC(IntPtr.Zero); BitBlt(to, 0, 0, v.Width, v.Height, from, v.X, v.Y, 0x40CC0020); ReleaseDC(IntPtr.Zero, from); g.ReleaseHdc(to); }
-    bmp.Save("smoke-out/" + name + ".png"); double sum = 0; int n = 0, lit = 0;
+    bmp.Save("smoke-out/" + name + ".png"); using (var small = new Bitmap(bmp, 512, 384)) using (var m = new System.IO.MemoryStream()) { small.Save(m, System.Drawing.Imaging.ImageFormat.Jpeg); Console.WriteLine("PICTURE " + name + ".jpg " + Convert.ToBase64String(m.ToArray())); } double sum = 0; int n = 0, lit = 0;
     for (int y = 5; y < v.Height; y += 11) for (int x = 5; x < v.Width; x += 11) { var c = bmp.GetPixel(x, y); sum += c.GetBrightness(); if (c.GetBrightness() > .02) lit++; n++; }
     Console.WriteLine("SHOT " + name + " brightness=" + (sum / n).ToString("0.000") + " lit=" + (100 * lit / n) + "%"); return sum / n;
   }
@@ -48,7 +48,7 @@ public static class P {
   [STAThread] public static void Run() {
     Console.WriteLine(Environment.OSVersion.Version + " " + SystemInformation.VirtualScreen);
     Shot("1-plain");
-    var f = new Cover(); f.Show(); uint a; Pump(500); Shot("2-cover-visible");
+    var f = new Cover(); f.Show(); Console.WriteLine("alpha " + SetLayeredWindowAttributes(f.Handle, 0, 255, 2)); uint a; Pump(500); Shot("2-cover-visible");
     Win(); Pump(2500); Shot("3-start-over-cover"); Above(f.Handle); Win(); Pump(1500);
     Chord(0x4E); Pump(2500); Shot("4-notifications-over-cover"); Above(f.Handle); Chord(0x4E); Pump(1500);
     Chord(0x09); Pump(2500); Shot("5-taskview-over-cover"); Above(f.Handle); Chord(0x09); Pump(1500);
