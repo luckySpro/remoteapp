@@ -770,7 +770,7 @@ function startViewer() {
       if (cur !== getCurrent()) return; // the next connection asks again
       if (on) privacyWanted = false;
       if (on) showPrivacy(false);
-      launcher.toast(again ? tr('privacyEnded') : PRIVACY_ERRORS[error.code] ? tr(PRIVACY_ERRORS[error.code]) : on ? tr('privacyFail') : error.message);
+      launcher.toast(again ? tr('privacyEnded') : PRIVACY_ERRORS[error.code] ? tr(PRIVACY_ERRORS[error.code]) : on ? [tr('privacyFail'), error.detail || error.message].filter(Boolean).join(': ') : error.message);
     }
   }
 
