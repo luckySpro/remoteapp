@@ -275,6 +275,7 @@ private final class LocalInputLock: @unchecked Sendable {
         var heldKeys: Set<Int64> = []
         var heldButtons: Set<Int64> = []
         var pointer = CGEvent(source: nil)?.location
+        var returning = false
         var runLoop: CFRunLoop?
         var stopped = false
     }
@@ -339,6 +340,22 @@ private final class LocalInputLock: @unchecked Sendable {
         CFMachPortInvalidate(tap)
     }
 
+    /// Puts the arrow back to where the viewer left it, a moment later, when the system is done with the movement.
+    private func returnPointer() {
+        let first = state.withLock { state in
+            defer { state.returning = true }
+            return !state.returning
+        }
+        guard first else { return }
+        DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + .milliseconds(20)) { [state] in
+            let place = state.withLock { state -> CGPoint? in
+                state.returning = false
+                return state.stopped ? nil : state.pointer
+            }
+            if let place { CGWarpMouseCursorPosition(place) }
+        }
+    }
+
     private func passes(_ type: CGEventType, _ event: CGEvent) -> Bool {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             if let tap, !state.withLock({ $0.stopped }) { CGEvent.tapEnable(tap: tap, enable: true) }
@@ -358,7 +375,7 @@ private final class LocalInputLock: @unchecked Sendable {
         let key = event.getIntegerValueField(.keyboardEventKeycode)
         let button = event.getIntegerValueField(.mouseEventButtonNumber)
         // Without the event no application hears of the movement, but the arrow has moved already.
-        if isPointer, let place = state.withLock({ $0.pointer }), place != event.location { CGWarpMouseCursorPosition(place) }
+        if isPointer { returnPointer() }
         return state.withLock { state in
             switch type {
             case .keyUp, .flagsChanged: return state.heldKeys.remove(key) != nil
