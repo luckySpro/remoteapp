@@ -1,0 +1,16 @@
+{
+  "id": "",
+  "version": "",
+  "port": 0,
+  "name": { "zh": "测速", "en": "Latency" },
+  "about": {
+    "zh": "测量其他电脑的端口多久有回应。",
+    "en": "Measures how fast a port of your other computers answers."
+  },
+  "help": "https://github.com/luckySpro/remoteapp/tree/HEAD/plugins/example",
+  "author": "你的名字",
+  "source": "https://github.com/luckySpro/remoteapp/tree/HEAD/plugins/example",
+  "license": "MIT-0",
+  "access": [],
+  "platforms": {}
+}

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>测速</title>
+<link rel="stylesheet" href="style.css">
+<h1>测速</h1>
+<form id="form">
+  <label>电脑地址 <input id="host" required></label>
+  <label>端口 <input id="port" type="number" min="1" max="65535" value="22" required></label>
+  <button>开始测速</button>
+</form>
+<p id="result" role="status"></p>
+<h2 id="help">使用说明</h2>
+<ol>
+  <li>在 RemoteApp 的“我控制的电脑”里，点那台电脑旁的“测速”。</li>
+  <li>填一个那台电脑上已打开的端口。SSH 是 22。</li>
+  <li>点“开始测速”，显示建立一次连接用的时间。</li>
+</ol>
+<script type="module" src="app.js"></script>
+</html>

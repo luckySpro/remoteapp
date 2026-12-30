@@ -51,6 +51,8 @@ RemoteApp 基于 [TailRemote](https://github.com/LewisOrton/tailremote)（作者
 - **[开发](plugins/agentlive/README.md)：** 给其他电脑上的 Claude Code、GPT（Codex）、Gemini 等编程助手派任务、审批操作、收发文件。通过 SSH 连接，只传文字和文件，延时高也能用。
 - **[挂载文件夹](plugins/mount/README.md)：** 把其他电脑上的文件夹当作这台电脑上的磁盘，用平常的软件打开和修改。
 
+想自己写插件，看[插件规范](docs/PLUGINS.md)和[示例插件](plugins/example/README.md)。
+
 ## 速度和流量
 
 在 Linux 被控端上，用 300 毫秒往返延时的模拟网络测得：
