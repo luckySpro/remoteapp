@@ -98,7 +98,7 @@ await home(`document.getElementById('type').click(); document.querySelector('#sh
 if (asksForNetwork) await answer('permission_allow_button');
 await until('the windows of the computer', () => remote("document.querySelectorAll('.win').length > 1 && " + shown('raHome')));
 await until('the button of the app', () => remote("Boolean(document.getElementById('raShellHome'))"));
-await sleep(1500);
+await sleep(5000); // the emulator draws slowly
 picture('computer');
 
 await remote("[...document.querySelectorAll('.win')].find((node) => node.textContent.includes('Clock')).click()");

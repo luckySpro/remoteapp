@@ -80,11 +80,12 @@ jobs:
           timeout 60 adb wait-for-device || { cat shots/emulator.log; exit 1; }
           timeout 240 bash -c 'until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 2; done' || { cat shots/emulator.log; exit 1; }
           adb shell settings put global window_animation_scale 0
+          adb shell settings put secure immersive_mode_confirmations confirmed # the hint of the system about full screen
           adb install -g android/app/build/outputs/apk/debug/app-debug.apk
           adb logcat -c
           timeout 420 node android/test/phone.mjs "$(cat "$RUNNER_TEMP/link")" shots || failed=1
           adb logcat -d > shots/logcat.log
-          [[ -z ${failed:-} ]] || { grep -E 'AndroidRuntime|chromium|mjgroup' shots/logcat.log | tail -60; exit 1; }
+          [[ -z ${failed:-} ]] || { grep -iE 'surfaceflinger|hwcomposer|ranchu|F DEBUG|F libc' shots/logcat.log | head -60; grep -E 'AndroidRuntime|chromium|mjgroup' shots/logcat.log | grep -v 'backed up' | tail -40; exit 1; }
 
       # Small copies in the log, for looking at them without downloading anything.
       - name: Pictures
