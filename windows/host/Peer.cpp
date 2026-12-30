@@ -16,6 +16,11 @@ const tv::http::Session& sharedSession() {
     static const tv::http::Session session(true, 1500, 1500, 2000, 2000);
     return session;
 }
+// Over a relay, a computer that does answer needs more than two seconds for a new connection.
+const tv::http::Session& probeSession() {
+    static const tv::http::Session session(true, 1500, 3000, 4000, 4000);
+    return session;
+}
 bool validDns(const std::string& dns) {
     return !dns.empty() &&
            dns.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-") == std::string::npos;
@@ -77,7 +82,7 @@ static std::vector<TailnetPeer> sweepDesktops(
     }
 
     auto probePeer = [](const TailnetPeer& peer) -> std::optional<TailnetPeer> {
-        const auto& session = sharedSession();
+        const auto& session = probeSession();
         if (!session) return std::nullopt;
         std::wstring name(peer.dns.begin(), peer.dns.end());
         auto connect = session.connect(name.c_str(), 7543);

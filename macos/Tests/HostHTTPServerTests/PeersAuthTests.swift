@@ -351,7 +351,7 @@ final class PeersAuthTests: XCTestCase {
             XCTAssertEqual(peers?.first?.hostName, "Office")
             menu.fulfill()
         }
-        await fulfillment(of: [endpoint, hub, menu], timeout: 4)
+        await fulfillment(of: [endpoint, hub, menu], timeout: 10)
         let payload = try await PeerDiscovery.discoverJSONPayload(nodes: [probing, offline], wolCacheURL: cache)
         XCTAssertTrue(payload.isEmpty)
     }

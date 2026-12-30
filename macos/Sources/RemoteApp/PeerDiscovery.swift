@@ -49,6 +49,9 @@ struct DesktopPeer: Sendable, Equatable {
 struct ReverseControlActive: Error {}
 
 enum PeerDiscovery {
+    /// Over a relay, a computer that does answer needs more than two seconds for a new connection.
+    private static let probeTimeout: TimeInterval = 6
+
     private static let directSession: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.connectionProxyDictionary = [:]
@@ -480,7 +483,7 @@ enum PeerDiscovery {
                     group.enter()
                     let request = URLRequest(url: url.appendingPathComponent("api/device"),
                                              cachePolicy: .reloadIgnoringLocalCacheData,
-                                             timeoutInterval: 2)
+                                             timeoutInterval: probeTimeout)
                     let started = CFAbsoluteTimeGetCurrent()
                     directSession.dataTask(with: request) { data, response, _ in
                         if let data, let response {

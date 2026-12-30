@@ -104,8 +104,9 @@ static size_t sweep(tr_host_peer_row_t *rows, const tr_ts_status_t *ts, const at
             }
             tr_curl_probe_opts_t opts = {
                 .max_concurrent = 16,
-                .timeout_ms = 2200,
-                .connect_timeout_ms = 1500,
+                /* Over a relay, a computer that does answer needs more than two seconds. */
+                .timeout_ms = 6000,
+                .connect_timeout_ms = 3000,
                 .deadline_ms = 0,
                 .stop_flag = stop,
                 .measure_latency = true,
