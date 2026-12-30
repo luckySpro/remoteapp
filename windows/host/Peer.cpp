@@ -1,4 +1,6 @@
 #include "HttpClient.h"
+#include "DirectNetwork.h"
+#include "EasyTier.h"
 #include "SettingsStore.h"
 #include "SmallContainers.h"
 #include "Tailnet.h"
@@ -103,6 +105,7 @@ static std::vector<TailnetPeer> sweepDesktops(
             out.dns = peer.dns;
             out.os = peer.os;
             out.url = "https://" + peer.dns + ":7543";
+            out.network = "tailscale";
             out.deviceType = response.root().str("deviceType", "laptop") == "desktop" ? "desktop" : "laptop";
             out.available = true;
             out.viewing = viewing;
@@ -211,6 +214,7 @@ static std::vector<TailnetPeer> mergeOffline(std::vector<TailnetPeer> found,
             offline.name = resolvePeerDisplayName(rawHost, matchedDns, matchedHostName);
             offline.dns = matchedDns;
             offline.url = matchedDns.empty() ? std::string() : ("https://" + matchedDns + ":7543");
+            offline.network = "tailscale";
             offline.deviceType = c.deviceType.empty() ? "laptop" : c.deviceType;
             offline.online = false;
             offline.available = false;
@@ -230,9 +234,87 @@ PeerCache::~PeerCache() {
     }
     worker_.join();
 }
+static std::vector<TailnetPeer> sweepEasyTierPeers(
+    uint16_t directPort,
+    const std::atomic_bool* stop = nullptr) {
+    auto et = queryEasyTierCached(true);
+    if (!et.running || et.peers.empty()) return {};
+
+    const uint16_t port = directPort ? directPort : DirectConfig::kDefaultPort;
+    auto probePort = [](const EasyTierPeer& peer, uint16_t port) -> std::optional<TailnetPeer> {
+        const auto& session = probeSession();
+        if (!session || peer.ipv4.empty()) return std::nullopt;
+        std::wstring host(peer.ipv4.begin(), peer.ipv4.end());
+        auto connect = session.connect(host.c_str(), port);
+        if (!connect) return std::nullopt;
+        tv::http::RequestOptions opts;
+        opts.method = L"GET";
+        opts.path = L"/viewer.webmanifest";
+        opts.secure = false;
+        opts.maxBytes = 16384;
+        const auto started = std::chrono::steady_clock::now();
+        auto resp = connect.send(opts);
+        if (!resp.transportOk || resp.truncated || resp.status != 200) return std::nullopt;
+        auto doc = JsonDoc::parse(resp.body);
+        if (!doc.isObject() || doc.root().str("name") != "RemoteApp") return std::nullopt;
+
+        double elapsedMs = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - started).count();
+        TailnetPeer out;
+        out.id = "et:" + peer.ipv4;
+        out.name = peer.hostname.empty() ? peer.ipv4 : peer.hostname;
+        out.hostName = out.name;
+        out.dns = peer.ipv4;
+        out.url = "http://" + peer.ipv4 + ":" + std::to_string(port);
+        out.network = "easytier";
+        out.deviceType = "desktop";
+        out.online = true;
+        out.available = true;
+        out.latencyMs = std::max(1, static_cast<int>(std::lround(elapsedMs)));
+        out.networkPath = peer.networkPath;
+        return out;
+    };
+    // The other computer may have kept the default port although this one has not.
+    auto probeOne = [&probePort, port](const EasyTierPeer& peer) {
+        auto item = probePort(peer, port);
+        return item || port == DirectConfig::kDefaultPort ? item : probePort(peer, DirectConfig::kDefaultPort);
+    };
+
+    std::vector<TailnetPeer> found;
+    std::mutex foundMutex;
+    constexpr size_t kBatch = 16;
+    for (size_t base = 0; base < et.peers.size() && (!stop || !stop->load()); base += kBatch) {
+        const size_t count = std::min(kBatch, et.peers.size() - base);
+        std::vector<std::thread> workers;
+        workers.reserve(count);
+        struct JoinGuard {
+            std::vector<std::thread>& threads;
+            ~JoinGuard() {
+                for (auto& w : threads) {
+                    if (w.joinable()) w.join();
+                }
+            }
+        } joinGuard{workers};
+        for (size_t i = 0; i < count; ++i) {
+            const EasyTierPeer peer = et.peers[base + i];
+            workers.emplace_back([&probeOne, &found, &foundMutex, peer]() {
+                if (auto item = probeOne(peer)) {
+                    std::lock_guard lock(foundMutex);
+                    found.push_back(std::move(*item));
+                }
+            });
+        }
+    }
+    return found;
+}
+
 void PeerCache::setTtl(std::chrono::milliseconds ttl) {
     std::lock_guard lock(mu_);
     ttl_ = ttl;
+}
+void PeerCache::setDirectPort(uint16_t port) {
+    std::lock_guard lock(mu_);
+    directPort_ = port ? port : DirectConfig::kDefaultPort;
 }
 void PeerCache::run() {
     std::unique_lock lock(mu_);
@@ -240,8 +322,12 @@ void PeerCache::run() {
         cv_.wait(lock, [&] { return stopping_ || requested_; });
         if (stopping_) break;
         auto nodes = nodes_;
+        uint16_t directPort = directPort_;
         lock.unlock();
         auto found = sweepDesktops(nodes, &stopping_);
+        auto etFound = sweepEasyTierPeers(directPort, &stopping_);
+        for (auto& item : etFound) found.push_back(std::move(item));
+        sortPeersByName(found);
         lock.lock();
         peers_ = std::move(found);
         refreshed_ = std::chrono::steady_clock::now();

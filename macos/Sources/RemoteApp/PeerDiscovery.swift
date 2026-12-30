@@ -522,6 +522,7 @@ enum PeerDiscovery {
                 "dns": dns,
                 "os": node?.OS ?? "",
                 "url": urlStr,
+                "network": "tailscale",
                 "deviceType": peer.deviceType ?? "laptop",
                 "available": peer.available,
                 "canWake": peer.canWake,

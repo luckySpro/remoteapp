@@ -1,5 +1,6 @@
 #include "HostInternal.h"
 #include "DisplayModes.h"
+#include "EasyTier.h"
 #include "input/Stylus.h"
 #include "media/DesktopSync.h"
 #include "Service.h"
@@ -230,6 +231,7 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
         const auto cachedPeers =
             (!isDirect && !localLans.empty()) ? wol::loadCachedPeers() : decltype(wol::loadCachedPeers()){};
         const std::string skippedVer = hostLocal ? skippedUpdateVersion() : std::string{};
+        const EasyTierStatus etSnap = hostLocal ? queryEasyTierCached(false) : EasyTierStatus{};
         const auto updateSnap = updaterMgr.snapshot();
 
         std::string netAuthority;
@@ -351,6 +353,9 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
         }
         writeUpdateStatus(payload.addObj("update"), updateSnap);
         writeDirectStatus(payload.addObj("direct"), directCfgSnap, directErrSnap, hostLocal);
+        if (hostLocal) {
+            writeEasyTierStatus(payload.addObj("easytier"), etSnap, directCfgSnap, hostLocal);
+        }
         writeLanList(payload.addArr("lan"), localLans);
         if (!cachedPeers.empty()) {
             struct WakeableRow {

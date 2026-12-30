@@ -1,4 +1,5 @@
 #include "tr_host_internal.h"
+#include "tr_easytier.h"
 #include "tr_json.h"
 #include "tr_settings.h"
 #include "util/tr_curl.h"
@@ -19,6 +20,7 @@ typedef struct {
     char dns[256];
     char os[32];
     char url[320];
+    char network[16];
     char device_type[32];
     bool available;
     bool can_wake;
@@ -32,7 +34,10 @@ typedef struct {
 } tr_host_peer_row_t;
 
 typedef struct {
+    bool is_easytier;
     tr_ts_peer_t ts_peer;
+    tr_et_peer_t et_peer;
+    uint16_t et_port;
     char probe_url[340];
 } tr_host_probe_meta_t;
 
@@ -77,12 +82,22 @@ typedef struct {
     tr_host_peer_row_t scratch[TR_DISCOVERY_MAX_PEERS];
 } peer_cache_t;
 
-static size_t sweep(tr_host_peer_row_t *rows, const tr_ts_status_t *ts, const atomic_bool *stop) {
-    tr_host_probe_meta_t *meta = calloc(ts->peer_count, sizeof(*meta));
+static size_t sweep(tr_host_peer_row_t *rows, const tr_ts_status_t *ts,
+                    const tr_et_status_t *et, uint16_t direct_port,
+                    const atomic_bool *stop) {
+    size_t ts_cap = (ts && ts->running && ts->url[0]) ? ts->peer_count : 0;
+    size_t et_cap = (et && et->running) ? et->peer_count : 0;
+    /* The other computer may have kept the default port although this one has not. */
+    const uint16_t et_ports[2] = {direct_port ? direct_port : TR_DIRECT_DEFAULT_PORT, TR_DIRECT_DEFAULT_PORT};
+    const size_t et_port_count = et_ports[0] == et_ports[1] ? 1 : 2;
+    size_t total_cap = ts_cap + et_cap * et_port_count;
+    if (total_cap == 0) return 0;
+
+    tr_host_probe_meta_t *meta = calloc(total_cap, sizeof(*meta));
     if (!meta) return 0;
     size_t job_count = 0;
 
-    for (size_t i = 0; i < ts->peer_count; ++i) {
+    for (size_t i = 0; i < ts_cap; ++i) {
         const tr_ts_peer_t *tp = &ts->peers[i];
         if (tp->mullvad_exit_node || !is_desktop_os(tp->os) || !tp->online) continue;
         const char *target = tp->dns[0] ? tp->dns : tp->ipv4;
@@ -90,9 +105,24 @@ static size_t sweep(tr_host_peer_row_t *rows, const tr_ts_status_t *ts, const at
 
         tr_host_probe_meta_t *m = &meta[job_count++];
         memset(m, 0, sizeof(*m));
+        m->is_easytier = false;
         m->ts_peer = *tp;
         snprintf(m->probe_url, sizeof(m->probe_url), "https://%s:%u/api/device",
                  target, (unsigned)TR_TS_DEFAULT_HTTPS_PORT);
+    }
+
+    for (size_t i = 0; i < et_cap * et_port_count; ++i) {
+        const tr_et_peer_t *ep = &et->peers[i / et_port_count];
+        const uint16_t et_port = et_ports[i % et_port_count];
+        if (ep->is_local || !ep->ipv4[0]) continue;
+
+        tr_host_probe_meta_t *m = &meta[job_count++];
+        memset(m, 0, sizeof(*m));
+        m->is_easytier = true;
+        m->et_peer = *ep;
+        m->et_port = et_port;
+        snprintf(m->probe_url, sizeof(m->probe_url), "http://%s:%u/viewer.webmanifest",
+                 ep->ipv4, (unsigned)et_port);
     }
 
     tr_curl_probe_item_t *items = NULL;
@@ -129,6 +159,32 @@ static size_t sweep(tr_host_peer_row_t *rows, const tr_ts_status_t *ts, const at
             tr_json_free(root);
             continue;
         }
+
+        if (m->is_easytier) {
+            const char *app_name = tr_jv_str(tr_jv_get(root, "name"), "");
+            if (strcmp(app_name, "RemoteApp") != 0) {
+                tr_json_free(root);
+                continue;
+            }
+            tr_host_peer_row_t *dst = &rows[row_count++];
+            memset(dst, 0, sizeof(*dst));
+            snprintf(dst->id, sizeof(dst->id), "et:%s", m->et_peer.ipv4);
+            snprintf(dst->name, sizeof(dst->name), "%s",
+                     m->et_peer.hostname[0] ? m->et_peer.hostname : m->et_peer.ipv4);
+            snprintf(dst->dns, sizeof(dst->dns), "%s", m->et_peer.ipv4);
+            snprintf(dst->url, sizeof(dst->url), "http://%s:%u",
+                     m->et_peer.ipv4, (unsigned)m->et_port);
+            snprintf(dst->network, sizeof(dst->network), "easytier");
+            snprintf(dst->device_type, sizeof(dst->device_type), "desktop");
+            dst->available = true;
+            dst->latency_ms = it->latency_ms >= 0 ? it->latency_ms : m->et_peer.latency_ms;
+            if (m->et_peer.network_path[0]) {
+                snprintf(dst->network_path, sizeof(dst->network_path), "%s", m->et_peer.network_path);
+            }
+            tr_json_free(root);
+            continue;
+        }
+
         const char *svc = tr_jv_str(tr_jv_get(root, "service"), "");
         if (strcmp(svc, "remoteapp") != 0) {
             tr_json_free(root);
@@ -151,6 +207,7 @@ static size_t sweep(tr_host_peer_row_t *rows, const tr_ts_status_t *ts, const at
         snprintf(dst->dns, sizeof(dst->dns), "%s", m->ts_peer.dns);
         snprintf(dst->os, sizeof(dst->os), "%s", m->ts_peer.os);
         format_peer_url(&m->ts_peer, dst->url, sizeof(dst->url));
+        snprintf(dst->network, sizeof(dst->network), "tailscale");
         snprintf(dst->device_type, sizeof(dst->device_type), "%s", dev_type[0] ? dev_type : "desktop");
         dst->available = true;
         dst->viewing = viewing;
@@ -222,10 +279,15 @@ static void *refresh_peers(void *arg) {
         if (atomic_load(&cache->stop)) break;
         pthread_mutex_unlock(&cache->mu);
         tr_ts_status_t ts = {0};
+        uint16_t direct_port = TR_DIRECT_DEFAULT_PORT;
         pthread_mutex_lock(&cache->host->mu);
         bool copied = tr_ts_status_copy(&ts, &cache->host->ts);
+        if (cache->host->direct_port) direct_port = cache->host->direct_port;
         pthread_mutex_unlock(&cache->host->mu);
-        size_t count = copied ? sweep(cache->scratch, &ts, &cache->stop) : 0;
+        tr_et_status_t et = {0};
+        (void)tr_easytier_query_cached(&et, true);
+        size_t count = sweep(cache->scratch, copied ? &ts : NULL, &et, direct_port, &cache->stop);
+        tr_et_status_free(&et);
         tr_ts_status_free(&ts);
         pthread_mutex_lock(&cache->mu);
         memcpy(cache->rows, cache->scratch, count * sizeof(cache->rows[0]));
@@ -266,7 +328,30 @@ void tr_host_handle_peers(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
     tr_ts_status_t ts = {0};
     pthread_mutex_lock(&host->mu);
     bool copied = tr_ts_status_copy(&ts, &host->ts);
-    if (host->stopping || !copied || !ts.running || !ts.url[0]) {
+    bool stopping = host->stopping;
+    pthread_mutex_unlock(&host->mu);
+
+    char refresh[8] = {0};
+    if (req) tailhttp_query_param(req, "refresh", refresh, sizeof(refresh));
+
+    bool has_ts = copied && ts.running && ts.url[0];
+    bool has_et = false;
+    if (!stopping && !has_ts) {
+        tr_et_status_t et = {0};
+        if (tr_easytier_query_cached(&et, strcmp(refresh, "1") == 0) == 0 && et.peer_count > 0) {
+            has_et = true;
+        }
+        tr_et_status_free(&et);
+    }
+
+    if (stopping || (!has_ts && !has_et)) {
+        tr_ts_status_free(&ts);
+        tailhttp_send_json(conn, 200, "[]", 2, "X-Discovery-Complete: 1\r\n");
+        return;
+    }
+
+    pthread_mutex_lock(&host->mu);
+    if (host->stopping) {
         tr_ts_status_free(&ts);
         pthread_mutex_unlock(&host->mu);
         tailhttp_send_json(conn, 200, "[]", 2, "X-Discovery-Complete: 1\r\n");
@@ -344,8 +429,6 @@ void tr_host_handle_peers(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
         tailhttp_send_error(conn, 500, "Failed to start peer discovery.", NULL, false);
         return;
     }
-    char refresh[8] = {0};
-    if (req) tailhttp_query_param(req, "refresh", refresh, sizeof(refresh));
     tr_host_peer_row_t *rows = calloc(TR_DISCOVERY_MAX_PEERS, sizeof(*rows));
     if (!rows) {
         tr_ts_status_free(&ts);
@@ -402,6 +485,7 @@ void tr_host_handle_peers(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
         snprintf(dst->dns, sizeof(dst->dns), "%s", tp->dns);
         snprintf(dst->os, sizeof(dst->os), "%s", tp->os);
         format_peer_url(tp, dst->url, sizeof(dst->url));
+        snprintf(dst->network, sizeof(dst->network), "tailscale");
         snprintf(dst->device_type, sizeof(dst->device_type), "%s",
                  cached->device_type[0] ? cached->device_type : "desktop");
         dst->available = false;
@@ -437,6 +521,9 @@ void tr_host_handle_peers(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
         tr_jb_kv_str(&jb, "dns", p->dns);
         tr_jb_kv_str(&jb, "os", p->os);
         tr_jb_kv_str(&jb, "url", p->url);
+        if (p->network[0]) {
+            tr_jb_kv_str(&jb, "network", p->network);
+        }
         tr_jb_kv_str(&jb, "deviceType", p->device_type);
         tr_jb_kv_bool(&jb, "available", p->available);
         tr_jb_kv_bool(&jb, "canWake", p->can_wake);

@@ -30,19 +30,19 @@ const CAN = new Set((session.get('can') || '').split(','));
 const MAC = SHELL === 'mac';
 document.body.classList.add(SHELL);
 
-const ui = { page: 'main', net: read('localStorage', 'remoteapp.net') || 'ts', pick: '', edit: false, copied: false, address: '', chosen: false, message: '', gone: '', busy: new Set(), checking: false, add: false, bad: false };
+const ui = { page: 'main', net: read('localStorage', 'remoteapp.net') || 'ts', pick: '', edit: false, copied: false, address: '', etAddress: '', chosen: false, message: '', gone: '', busy: new Set(), checking: false, add: false, bad: false };
 let host = null;
 let peers = null;
 /**
  * The computers this one controls, exactly as saved: showing them asks nobody. The list stays here and travels
- * only in the links this window opens. `id`, `type`, `wake` and `ip` are kept from what Tailscale said.
+ * only in the links this window opens. `id`, `type`, `network`, `wake` and `ip` are kept from the search that found the computer.
  */
 let devices = [];
 try {
   const extra = JSON.parse(read('localStorage', 'remoteapp.controls') || '[]');
   devices = readDevices(JSON.stringify(extra)).map((item) => {
-    const { id = '', type = '', wake = false, ip = '' } = extra.find((saved) => saved.url === item.url) || {};
-    return { ...item, id, type, wake, ip };
+    const { id = '', type = '', network = '', wake = false, ip = '' } = extra.find((saved) => saved.url === item.url) || {};
+    return { ...item, id, type, network, wake, ip };
   });
 } catch { /* start empty */ }
 /** Round trip to each one, or false when it does not answer, and how Tailscale reaches it. */
@@ -53,7 +53,7 @@ const linkTo = (saved) => saved.url + '/#' + new URLSearchParams({ skin: skin + 
 const shareDevices = () => MAC && native('devices', devices.map((saved) => ({ id: saved.id, name: saved.name, url: linkTo(saved) })));
 const saveDevices = () => { write('localStorage', 'remoteapp.controls', JSON.stringify(devices)); shareDevices(); };
 const found = (url) => peers?.find((item) => parseDeviceAddress(item.url) === url);
-const fromPeer = (peer) => ({ name: peer.name, os: peer.os || '', url: parseDeviceAddress(peer.url), id: peer.id, type: peer.deviceType || '', wake: Boolean(peer.canWake), ip: '' });
+const fromPeer = (peer) => ({ name: peer.name, os: peer.os || '', url: parseDeviceAddress(peer.url), id: peer.id, type: peer.deviceType || '', network: peer.network || '', wake: Boolean(peer.canWake), ip: '' });
 const suggestions = () => (peers || []).filter((item) => item.available);
 const isAdded = (peer) => devices.some((saved) => saved.url === parseDeviceAddress(peer.url));
 let [skin, night] = (read('localStorage', 'remoteapp.skin') || 'glass,same').split(',');
@@ -83,6 +83,7 @@ async function api(path, body) {
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw Object.assign(new Error(data.error || 'HTTP ' + response.status), { status: response.status });
+  if (response.headers.get('X-Discovery-Complete') === '0') data.partial = true;
   return data;
 }
 
@@ -108,7 +109,15 @@ const missing = () => [
   ['control', 'cursor', T('辅助功能', 'Accessibility'), T('让其他设备操作鼠标和键盘', 'Lets your other devices use the mouse and keyboard'), host.accessibility],
 ];
 const blocked = () => MAC && missing().some((item) => !item[4]);
-const direct = () => host.direct || {};
+const direct = () => host?.direct || {};
+const easytier = () => host?.easytier || {};
+const easytierAddresses = () => {
+  const fromEt = easytier().addresses || [];
+  if (fromEt.length) return fromEt;
+  return (direct().addresses || []).filter((item) => item.kind === 'easytier');
+};
+const hasEasyTier = () => Boolean(easytier().running || easytierAddresses().length);
+const activeNet = () => (ui.net === 'et' && !hasEasyTier() ? 'ts' : ui.net);
 const firstRun = () => !ui.chosen && direct().chosen === false;
 
 function passwordField() {
@@ -122,7 +131,7 @@ function titleBar(page) {
     ? (blocked() ? `<span class="pill warn"><i></i>${T('需要授权', 'Needs permission')}</span>` : `<span class="pill"><i></i>${host.connections ? T(`${host.connections} 个连接`, `${host.connections} connected`) : T('就绪', 'Ready')}</span>`)
     : '';
   const middle = page === 'main'
-    ? seg('net', [['ts', 'Tailscale'], ['lan', T('局域网 / VPN', 'LAN / VPN')]], ui.net, T('连接方式', 'Connection'), 'seg dots')
+    ? seg('net', hasEasyTier() ? [['ts', 'Tailscale'], ['et', 'EasyTier'], ['lan', T('局域网 / VPN', 'LAN / VPN')]] : [['ts', 'Tailscale'], ['lan', T('局域网 / VPN', 'LAN / VPN')]], activeNet(), T('连接方式', 'Connection'), 'seg dots')
     : `<b class="wt">${page === 'settings' ? T('设置', 'Settings') : 'RemoteApp'}</b>`;
   const left = page === 'settings' ? button('back', ic('back', 16) + T('返回', 'Back'), 'ghost') : '';
   return `<div class="tbar"><div class="tl">${left}</div>${middle}<div class="tr">${status}</div></div>`;
@@ -132,7 +141,7 @@ function firstPage() {
   const option = (value, icon, title, text) => `<button data-act="pick" data-v="${value}" aria-pressed="${ui.pick === value}"><span class="hi">${ic(icon, 20)}</span><b>${title}</b><small>${text}</small></button>`;
   const label = ui.pick === 'free' ? T('允许无密码直连', 'Allow without a password') : ui.pick ? T('保存密码并开始', 'Save password and start') : T('请选择一种方式', 'Choose one');
   return `<div class="welcome"><img src="/icon.svg" alt="" width="56" height="56"><h1>${T(`怎样连接${thisComputer()}？`, `How do you want to connect to ${thisComputer()}?`)}</h1><p>${T('选一种方式。以后可以在设置里更改。', 'Choose one. You can change it later in Settings.')}</p></div>
-  <div class="choices" role="group" aria-label="${T('连接方式', 'Connection')}">${option('password', 'lock', T('设置密码', 'Set a password'), T('Tailscale、局域网和 VPN 都能连接。每台设备输入一次密码，之后自动连接。', 'Works over Tailscale, LAN and VPN. Type it once on each device.'))}${option('free', 'shield', T('无密码直连', 'No password'), T('只有你自己 Tailscale 里的设备能连接，打开即用。局域网设备不能连接。', 'Only devices in your own Tailscale network can connect. LAN devices cannot.'))}</div>
+  <div class="choices" role="group" aria-label="${T('连接方式', 'Connection')}">${option('password', 'lock', T('设置密码', 'Set a password'), T('Tailscale、EasyTier、局域网和 VPN 都能连接。每台设备输入一次密码，之后自动连接。', 'Works over Tailscale, EasyTier, LAN and VPN. Type it once on each device.'))}${option('free', 'shield', T('无密码直连', 'No password'), T('只有你自己 Tailscale 里的设备能连接，打开即用。局域网设备不能连接。', 'Only devices in your own Tailscale network can connect. LAN devices cannot.'))}</div>
   ${ui.pick === 'password' ? passwordField() : ''}${button('start', label, 'btn big', '', ui.pick && !ui.busy.has('direct') ? '' : 'disabled')}`;
 }
 
@@ -151,30 +160,57 @@ function updateNotice() {
 }
 
 function links() {
-  if (ui.net === 'ts') {
+  const net = activeNet();
+  if (net === 'ts') {
     if (!host.url) return null;
     const url = host.url.replace(/\/$/, '');
     // Scanning signs a phone in, so the password is not needed there. The copied link never carries it.
     return { copy: url, qr: direct().tailnetOpen || !direct().token ? url : url + '/t/' + direct().token };
   }
+  if (net === 'et') {
+    const list = easytierAddresses();
+    const now = list.find((item) => item.url === ui.etAddress) || list[0];
+    return now ? { copy: now.url, qr: now.qrUrl || now.shareUrl || now.url, list, now, selectId: 'etAddress' } : null;
+  }
   const list = direct().addresses || [];
   const now = list.find((item) => item.url === ui.address) || list[0];
-  return now ? { copy: now.url, qr: now.qrUrl || now.shareUrl || now.url, list, now } : null;
+  return now ? { copy: now.url, qr: now.qrUrl || now.shareUrl || now.url, list, now, selectId: 'address' } : null;
 }
 
 function shareCard() {
-  const lan = ui.net === 'lan';
-  if (lan && !direct().passwordSet) return note('lock', T('局域网连接需要密码', 'LAN connections need a password'), T('你选择了无密码直连，目前只有 Tailscale 里的设备能连接。', 'You chose no password, so only devices in your Tailscale network can connect.'), button('topw', T('设置密码', 'Set password')));
-  if (lan && !direct().enabled) return note('devices', T('局域网 / VPN 连接已关闭', 'LAN / VPN connections are off'), T('打开后，同一网络里的设备用密码连接。', 'Turn this on to let devices on the same network connect with the password.'), button('lanon', T('打开', 'Turn on')));
-  if (lan && direct().error) return note('devices', T('局域网 / VPN 连接没有打开', 'LAN / VPN connections could not start'), esc(direct().error), button('settings', T('设置', 'Settings')));
+  const net = activeNet();
+  const isEt = net === 'et';
+  const isDirectNet = net === 'lan' || isEt;
+  if (isDirectNet && !direct().passwordSet) {
+    return note(
+      'lock',
+      isEt ? T('EasyTier 连接需要密码', 'EasyTier connections need a password') : T('局域网连接需要密码', 'LAN connections need a password'),
+      T('你选择了无密码直连，目前只有 Tailscale 里的设备能连接。设置密码后即可同时支持 EasyTier 和局域网。', 'You chose no password, so only devices in your Tailscale network can connect. Set a password to also use EasyTier and LAN.'),
+      button('topw', T('设置密码', 'Set password')),
+    );
+  }
+  if (isDirectNet && !direct().enabled) {
+    return note(
+      'devices',
+      isEt ? T('EasyTier / 直连监听已关闭', 'EasyTier / Direct connections are off') : T('局域网 / VPN 连接已关闭', 'LAN / VPN connections are off'),
+      T('打开后，EasyTier、局域网或 VPN 里的设备可用密码连接，不影响 Tailscale 同时使用。', 'Turn this on to let devices on EasyTier, LAN or VPN connect with the password alongside Tailscale.'),
+      button('lanon', T('打开', 'Turn on')),
+    );
+  }
+  if (isDirectNet && direct().error) {
+    return note('devices', isEt ? T('EasyTier / 直连监听没有打开', 'EasyTier / Direct connections could not start') : T('局域网 / VPN 连接没有打开', 'LAN / VPN connections could not start'), esc(direct().error), button('settings', T('设置', 'Settings')));
+  }
   const link = links();
   if (!link) {
-    return lan
+    if (isEt) {
+      return note('devices', T('EasyTier 没有连接', 'EasyTier is not connected'), T('启动并加入 EasyTier 网络后会自动显示地址。', 'Start EasyTier and join a network to see its address here.'));
+    }
+    return isDirectNet
       ? note('devices', T('没有找到可用的网络', 'No network found'), T('连接 Wi-Fi、网线或 VPN 后会自动显示。', 'Connect to Wi-Fi, Ethernet or a VPN.'))
       : note('devices', T('Tailscale 没有连接', 'Tailscale is not connected'), esc(host.networkError) || T('打开并登录 Tailscale 后会自动显示。', 'Open Tailscale and sign in.'), button('open', T('获取 Tailscale', 'Get Tailscale'), 'act', 'https://tailscale.com/download'));
   }
-  const several = link.list?.length > 1 ? `<select id="address" aria-label="${T('网络地址', 'Network address')}">${link.list.map((item) => `<option value="${esc(item.url)}" ${item === link.now ? 'selected' : ''}>${esc(item.label)}</option>`).join('')}</select>` : '';
-  const open = !lan && direct().tailnetOpen;
+  const several = link.list?.length > 1 ? `<select id="${link.selectId || 'address'}" aria-label="${T('网络地址', 'Network address')}">${link.list.map((item) => `<option value="${esc(item.url)}" ${item === link.now ? 'selected' : ''}>${esc(item.label)}</option>`).join('')}</select>` : '';
+  const open = !isDirectNet && direct().tailnetOpen;
   return `<div class="card hero"><div class="hl"><div class="who"><span class="hi">${ic(host.deviceType === 'laptop' || MAC ? 'laptop' : 'pc', 22)}</span><div><b>${esc(host.name)}</b><small>${T('用手机扫码，或复制链接', 'Scan with a phone, or copy the link')}</small>${several}</div></div>
    ${button('copy', ui.copied ? ic('check', 15) + T('已复制', 'Copied') : ic('link', 15) + T('复制链接', 'Copy link'), ui.copied ? 'btn ok' : 'btn', link.copy)}</div><div class="qr">${qrSvg(link.qr, T('连接二维码', 'Connection QR code'))}</div></div>
    <button class="access" data-act="settings">${ic(open ? 'shield' : 'lock', 16)}<span>${open ? T('你的 Tailscale 设备无需密码', 'Your Tailscale devices need no password') : T('新设备需要输入密码，扫码则不用', 'New devices need the password. Scanning does not')}</span><em>${T('更改', 'Change')}</em></button>`;
@@ -182,12 +218,18 @@ function shareCard() {
 
 const osName = (os) => ({ macos: 'macOS', darwin: 'macOS', windows: 'Windows', linux: 'Linux' }[String(os || '').toLowerCase()] || os || '');
 const deviceIcon = (type, os) => (/server|linux/i.test(type || os) ? 'server' : type === 'laptop' ? 'laptop' : 'pc');
-
 /** What Tailscale on this computer knows of a saved one. */
 const known = (saved) => paths.find((item) => (saved.id && item.id === saved.id) || parseDeviceAddress(item.url) === saved.url);
 
+/** Found on EasyTier, or typed with an address next to the one this computer has there. */
+const onEasyTier = (saved) => saved.network === 'easytier' || Boolean(easytier().ipv4) && new URL(saved.url).hostname.replace(/\.\d+$/, '') === easytier().ipv4.replace(/\.\d+$/, '');
+
 /** "直接连接", "经 Tailscale 中继 tok" or "局域网或 VPN". Empty while Tailscale has not said. */
 function route(saved) {
+  if (onEasyTier(saved)) {
+    const path = found(saved.url)?.networkPath;
+    return path === 'direct' ? T('EasyTier 直连', 'Direct over EasyTier') : path === 'relay' ? T('经 EasyTier 中继', 'Through an EasyTier relay') : 'EasyTier';
+  }
   if (!/\.ts\.net$/i.test(new URL(saved.url).hostname)) return T('局域网或 VPN', 'LAN or VPN');
   const path = known(saved)?.networkPath || '';
   if (path === 'direct') return T('直接连接', 'Direct');
@@ -196,7 +238,7 @@ function route(saved) {
 }
 
 /** The Tailscale address, or the one typed for a computer on a local network. */
-const ipOf = (saved) => { const { hostname } = new URL(saved.url); return /\.ts\.net$/i.test(hostname) ? saved.ip : /^[\d.]+$|^\[/.test(hostname) ? hostname : ''; };
+const ipOf = (saved) => { const { hostname } = new URL(saved.url); return /\.ts\.net$/i.test(hostname) ? saved.ip : /^[\d.]+$|^\[/.test(hostname) && hostname !== saved.name ? hostname : ''; };
 
 /** "3 天前在线". Empty when it is online or Tailscale has never seen it. */
 function lastSeen(saved) {
@@ -235,11 +277,23 @@ function deviceRow(saved) {
 function addSheet() {
   const near = suggestions();
   const plus = (peer) => isAdded(peer) ? `<span class="done">${ic('check', 16)}${T('已添加', 'Added')}</span>` : button('addfound', ic('plus', 16), 'plus', peer.id, `aria-label="${esc(T('添加 ', 'Add ') + peer.name)}" title="${T('添加', 'Add')}"`);
+  const row = (peer) => {
+    const ip = peer.network === 'easytier' && peer.dns !== peer.name ? peer.dns : '';
+    const sub = [osName(peer.os), peer.latencyMs && T(`${peer.latencyMs} 毫秒`, `${peer.latencyMs} ms`), ip].filter(Boolean).join(T('，', ', '));
+    return `<div class="dev"><span class="hi">${ic(deviceIcon(peer.deviceType, peer.os))}</span><div><b>${esc(peer.name)}</b><small>${esc(sub)}</small></div>${plus(peer)}</div>`;
+  };
+  const group = (title, list) => list.length ? `<h3>${title}</h3>${list.map(row).join('')}` : '';
+  const inEasyTier = near.filter((peer) => peer.network === 'easytier');
+  const results = !peers
+    ? `<h3>${hasEasyTier() ? T('正在 Tailscale 和 EasyTier 里查找', 'Looking on Tailscale and EasyTier') : T('正在你的 Tailscale 里查找', 'Looking in your Tailscale network')}<i class="spin"></i></h3>`
+    : group(T('在你的 Tailscale 里找到', 'Found in your Tailscale network'), near.filter((peer) => peer.network !== 'easytier'))
+      + group(T('在你的 EasyTier 里找到', 'Found in your EasyTier network'), inEasyTier)
+      + (hasEasyTier() && !inEasyTier.length ? `<h3>${T('EasyTier 里没有找到电脑', 'No computer found on EasyTier')}</h3><small>${T('在那台电脑上设置连接密码，并打开“局域网和 VPN 连接”，才能找到它。', 'It can be found once it has a connection password and “LAN and VPN connections” is on.')}</small>` : '');
   return `<div class="veil" data-act="add"></div><div class="card sheet" role="dialog" aria-modal="true" aria-labelledby="addtitle"><div class="sheethead"><h2 id="addtitle">${T('添加电脑', 'Add a computer')}</h2>${button('add', T('完成', 'Done'), 'act')}</div>
-   ${near.length || !peers ? `<h3>${peers ? T('在你的 Tailscale 里找到', 'Found in your Tailscale network') : T('正在你的 Tailscale 里查找', 'Looking in your Tailscale network') + '<i class="spin"></i>'}</h3>${near.map((peer) => `<div class="dev"><span class="hi">${ic(deviceIcon(peer.deviceType, peer.os))}</span><div><b>${esc(peer.name)}</b><small>${esc(osName(peer.os))}</small></div>${plus(peer)}</div>`).join('')}` : ''}
+   ${results}
    <label for="newurl">${near.length ? T('或者输入网址', 'Or enter its address') : T('输入网址', 'Enter its address')}</label>
-   <div class="inp"><input id="newurl" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="office.tail1234.ts.net">${button('adddev', ic('plus', 16), 'plus', '', `aria-label="${T('添加', 'Add')}" title="${T('添加', 'Add')}"`)}</div>
-   <small${ui.bad ? ' class="err" role="alert"' : ''}>${ui.bad ? T('这个网址不对。只能添加 Tailscale、局域网或 VPN 里的电脑。', 'That address does not work. Only computers on Tailscale, your local network or a VPN can be added.') : T('在那台电脑的 RemoteApp 窗口里点“复制链接”就能得到。', 'Click “Copy link” in the RemoteApp window of that computer to get it.')}</small></div>`;
+   <div class="inp"><input id="newurl" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${hasEasyTier() ? 'office.tail1234.ts.net / 10.144.144.2' : 'office.tail1234.ts.net'}">${button('adddev', ic('plus', 16), 'plus', '', `aria-label="${T('添加', 'Add')}" title="${T('添加', 'Add')}"`)}</div>
+   <small${ui.bad ? ' class="err" role="alert"' : ''}>${ui.bad ? T('这个网址不对。只能添加 Tailscale、EasyTier、局域网或 VPN 里的电脑。', 'That address does not work. Only computers on Tailscale, EasyTier, your local network or a VPN can be added.') : T('在那台电脑的 RemoteApp 窗口里点“复制链接”就能得到。', 'Click “Copy link” in the RemoteApp window of that computer to get it.')}</small></div>`;
 }
 
 function mainPage() {
@@ -373,7 +427,9 @@ async function findPeers(force) {
   searching = true;
   try {
     const list = await api('/api/peers' + (force ? '?refresh=1' : ''));
-    peers = list.sort((a, b) => Number(b.available) - Number(a.available) || String(a.name).localeCompare(b.name));
+    // The first search on Linux answers before it is done. Keep looking instead of saying that nothing was found.
+    if (list.partial) setTimeout(findPeers, 1000);
+    if (!list.partial || list.length) peers = list.sort((a, b) => Number(b.available) - Number(a.available) || String(a.name).localeCompare(b.name));
   } catch {
     peers ||= [];
   } finally {
@@ -467,7 +523,7 @@ const ACT = {
     ui.bad = !item;
     if (!item) { render(); $('newurl').focus(); return; }
     $('newurl').value = '';
-    addDevice(found(url) ? fromPeer(found(url)) : { ...item, id: '', type: '', wake: false, ip: '' });
+    addDevice(found(url) ? fromPeer(found(url)) : { ...item, id: '', type: '', network: '', wake: false, ip: '' });
   },
   addfound: (id) => addDevice(fromPeer(peers.find((item) => item.id === id))),
   remove: (url) => { devices = devices.filter((item) => item.url !== url); saveDevices(); toast(T('已从列表移除', 'Removed from the list')); },
@@ -515,6 +571,7 @@ document.addEventListener('click', async (event) => {
 });
 document.addEventListener('change', async (event) => {
   if (event.target.id === 'address') ui.address = event.target.value;
+  if (event.target.id === 'etAddress') ui.etAddress = event.target.value;
   if (event.target.id === 'port') {
     const port = Number(event.target.value);
     if (port !== direct().port && !(await setDirect({ port }))) $('port').value = direct().port;

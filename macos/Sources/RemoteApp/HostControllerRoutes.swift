@@ -88,6 +88,7 @@ extension HostController {
             let wakeable = wakeablePeersPayload(localLANs: localLANs)
             if !wakeable.isEmpty { status["wakeablePeers"] = wakeable }
         }
+        if req.local { status["easytier"] = easyTierStatusPayload() }
         if let error = media.lastSessionError { status["lastSessionError"] = error }
         return status
     }
