@@ -47,10 +47,14 @@ for (const [name, start] of shells)
     for (const dir of [project, other]) mkdirSync(dir)
     const target = { address: address ?? 'dev@100.80.10.20', port: 22, project }
     assert.equal(remoteSchema.parse(target).project, project)
+    // A shim stands in for Claude Code.
+    const bin = join(homedir(), '.local', 'bin')
+    mkdirSync(bin, { recursive: true })
+    writeFileSync(join(bin, 'claude'), '#!/bin/sh\nif [ "$3" = user ]; then exit 0; fi\nexec node -e "process.stdout.write(JSON.stringify([process.cwd(), ...process.argv.slice(1)]) + \'\\n\'); process.stdin.pipe(process.stdout)" -- "$@"\n')
     const ssh = await openRemote(target, start)
     await ssh.verify([other])
     await assert.rejects(ssh.verify([join(root, 'missing')]), /missing/)
-    await assert.rejects((await openRemote({ ...target, project: join(root, 'none') }, start)).verify(), /none/)
+    await assert.rejects((await openRemote({ ...target, project: join(root, 'none') }, start)).verify(), name === 'PowerShell' ? /没有完成/ : /none/) // PowerShell reports every failure as 1.
 
     // Attachments and results are exact bytes, including line endings.
     const local = folders(mkdtempSync(join(tmpdir(), 'agentlive-local-')), crypto.randomUUID())
@@ -73,10 +77,7 @@ for (const [name, start] of shells)
     assert.equal(await ssh.allowed(unixPath(join(project, 'hard.txt')), 'Read', signal), false)
     assert.deepEqual([...await ssh.filterFiles([safe, join(project, 'none')].map(unixPath), signal)], [unixPath(safe)])
 
-    // The CLI gets the same arguments and a two-way channel. A shim stands in for it.
-    const bin = join(homedir(), '.local', 'bin')
-    mkdirSync(bin, { recursive: true })
-    writeFileSync(join(bin, 'claude'), '#!/bin/sh\nif [ "$3" = user ]; then exit 0; fi\nexec node -e "process.stdout.write(JSON.stringify([process.cwd(), ...process.argv.slice(1)]) + \'\\n\'); process.stdin.pipe(process.stdout)" -- "$@"\n')
+    // The CLI gets the same arguments and a two-way channel.
     const args = ['--add-dir', windowsPath(dirs.output), '--append-system-prompt', `Create a file under ${windowsPath(dirs.output)}.\nUse .venv/bin "quoted" 中文`,
       '--settings', '{"a":"b/c","d":["/x"]}', '--tools', 'Read,Glob', '--safe-mode']
     const child = ssh.claude(args, signal)
