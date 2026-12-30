@@ -110,7 +110,7 @@ function appIcon(appId, name, later) {
   return img;
 }
 
-export function installLauncher({ fitScreen, unfitScreen, isFitted, onFullScreen, openView, goHome, reload, getStats, setDataSaver, getDataSaver, revealTools, showKeyboard }) {
+export function installLauncher({ fitScreen, unfitScreen, isFitted, onFullScreen, onLeaveFullScreen, openView, goHome, reload, getStats, setDataSaver, getDataSaver, revealTools, showKeyboard }) {
   const root = $('ra');
   const video = $('screen');
   const poster = $('raPoster');
@@ -914,7 +914,9 @@ export function installLauncher({ fitScreen, unfitScreen, isFitted, onFullScreen
     $('raFull').hidden = !document.fullscreenEnabled || (full() && !document.fullscreenElement);
     $('raFull').replaceChildren(ico(full() ? 'unfull' : 'full'));
     labels();
-    if (!isHome() && full()) onFullScreen();
+    if (isHome()) return;
+    if (full()) onFullScreen();
+    else onLeaveFullScreen();
   };
   document.addEventListener('fullscreenchange', syncFull);
   systemFull.addEventListener?.('change', syncFull);

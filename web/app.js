@@ -274,7 +274,7 @@ function startViewer() {
     const btn = $('pinBarButton');
     btn.setAttribute('aria-pressed', String(toolbarPinned));
     btn.title = toolbarPinned ? t('toolbar.unpinTitle') : t('toolbar.pinTitle');
-    if (toolbarPinned) {
+    if (staysOpen()) {
       clearTimeout(hideTimer);
       toolbar.classList.remove('collapsed');
       $('revealBar').classList.remove('visible');
@@ -900,6 +900,7 @@ function startViewer() {
       // followRoom() does this for a Windows desktop.
       if (display?.isVirtual && (view || host?.platform !== 'windows')) setTimeout(() => softly(fitScreen).catch(() => {}), 500);
     },
+    onLeaveFullScreen: refreshPin,
     showKeyboard: () => $('dockKeyboard').click(),
     getStats: async () => {
       const pc = getCurrent()?.pc;
