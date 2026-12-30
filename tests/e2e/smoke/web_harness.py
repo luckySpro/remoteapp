@@ -331,7 +331,7 @@ class SmokeHTTPHandler(http.server.SimpleHTTPRequestHandler):
             self.mode_requests.append((path, body))
             disp_id = urllib.parse.unquote(path[len("/api/displays/"):-len("/mode")])
             for disp in self.status_state.get("displays") or []:
-                if disp.get("id") == disp_id:
+                if disp.get("id") == disp_id or (disp_id == "virtual" and disp.get("isVirtual")):
                     w = int(body.get("width") or disp["width"])
                     h = int(body.get("height") or disp["height"])
                     if self.status_state.get("platform") == "windows":

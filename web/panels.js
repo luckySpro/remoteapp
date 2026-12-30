@@ -327,13 +327,15 @@ export function installPanels({
       const generation = getSelectionGeneration();
       const modeChanged = (updated, applied) => {
         const prevDisplay = getDisplay();
-        if (!isSelectionCurrent(generation) || prevDisplay?.id !== updated.id) return;
+        // A virtual display can come back under another id with its new size.
+        const isSame = (d) => d?.id === updated.id || Boolean(d?.isVirtual && updated.isVirtual);
+        if (!isSelectionCurrent(generation) || !isSame(prevDisplay)) return;
         const resized = geometryChanged(prevDisplay, updated);
         const currentHost = getHost();
         if (currentHost?.displays) {
           setHost({
             ...currentHost,
-            displays: currentHost.displays.map((d) => (d.id === updated.id ? updated : d)),
+            displays: currentHost.displays.map((d) => (isSame(d) ? updated : d)),
           });
         }
         setDisplay(updated);

@@ -378,17 +378,18 @@ function startViewer() {
   async function selectDisplay(next, push, generation = beginSelection(), matchViewer = true) {
     if (!isSelectionCurrent(generation)) return;
     const isWin = host.platform === 'windows';
-    const modeOf = (item, body) => api('/api/displays/' + encodeURIComponent(item.id) + '/mode', 'POST', { ...body, sessionID: getCurrent()?.id });
+    // By role: the id of a virtual display changes when its driver loads a new size.
+    const modeOf = (body) => api('/api/displays/virtual/mode', 'POST', { ...body, sessionID: getCurrent()?.id });
     if (matchViewer && isWin) {
       const virtual = host.displays.find((item) => item.isVirtual);
       try {
         if (!next.isVirtual) {
           // The icons and new windows belong on the display in view, so the virtual one hands its role back.
-          if (virtual?.primary) await modeOf(virtual, { primary: false });
+          if (virtual?.primary) await modeOf({ primary: false });
         } else if (!launcher.isHome()) { // on the app list the room is not known yet; followRoom() matches it later
           const target = phoneViewer ? {} : viewerMatchTarget('windows', { virtual: true });
           if (!phoneViewer) roomTarget = target;
-          if (!next.primary || (!phoneViewer && !sameSize(next, target))) next = await modeOf(next, { ...target, primary: true });
+          if (!next.primary || (!phoneViewer && !sameSize(next, target))) next = await modeOf({ ...target, primary: true });
         }
       } catch {
         // Keep the current mode if the host cannot apply this one.
@@ -631,7 +632,7 @@ function startViewer() {
       const follows = !touchViewer && (!roomTarget || sameSize(now, roomTarget) || sameSize(now, target));
       if (follows) roomTarget = target;
       if (now.primary && (!follows || sameSize(now, target))) return;
-      const updated = await api('/api/displays/' + encodeURIComponent(now.id) + '/mode', 'POST',
+      const updated = await api('/api/displays/virtual/mode', 'POST',
         { ...(follows ? target : {}), primary: true, sessionID: getCurrent()?.id });
       if (stale()) return;
       host = { ...status, displays: status.displays.map((item) => (item.isVirtual ? updated : { ...item, primary: item.primary && !updated.primary })) };

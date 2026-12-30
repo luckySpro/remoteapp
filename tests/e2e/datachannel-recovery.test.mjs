@@ -326,7 +326,7 @@ test('a fitted Windows desktop fills the picture area and follows its size', { t
       return { name: 'WIN11', platform: 'windows', screenRecording: true, sameDevice: false, virtualDisplays: true,
         codecs: ['H264'], update: null, displays: virtual ? [screenDisplay, virtual] : [screenDisplay] };
     }
-    if (method === 'POST' && (pathname === '/api/displays' || pathname === '/api/displays/virtual-1/mode')) {
+    if (method === 'POST' && (pathname === '/api/displays' || pathname === '/api/displays/virtual/mode')) {
       asked.push(body);
       virtual = { ...screenDisplay, ...virtual, id: 'virtual-1', name: 'Virtual Display', isVirtual: true,
         primary: body.primary ?? Boolean(virtual?.primary) };

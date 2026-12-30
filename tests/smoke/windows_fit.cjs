@@ -98,6 +98,7 @@ let page;
     if (!virtual.primary || state.primary === realName) fail('The virtual display is not the primary one');
     if (virtual.pixelWidth !== room.width || virtual.pixelHeight !== room.height) fail('The virtual display does not fill the picture area');
     for (const [program, screen] of Object.entries(state.windows)) if (screen !== state.primary) fail(program + ' is not in the picture');
+    if (Math.abs(room.video[0] / room.video[1] - room.width / room.height) > 0.02) fail('The picture still has the old shape');
     if (!state.windows.notepad) fail('Notepad has no window');
     return state;
   };

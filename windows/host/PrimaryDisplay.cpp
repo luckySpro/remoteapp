@@ -105,30 +105,64 @@ bool workArea(const std::wstring& name, RECT& area) {
     return search.found;
 }
 
-// Only asynchronous calls: a program that hangs must not hold up the host.
-void moveWindows(const std::wstring& from, const std::wstring& to) {
-    Sleep(200); // Windows and Explorer first settle the new arrangement
-    RECT source{}, target{};
-    if (!workArea(from, source) || !workArea(to, target)) return;
+std::wstring screenOf(HWND window) {
+    MONITORINFOEXW info{};
+    info.cbSize = sizeof(info);
+    return GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &info) ? info.szDevice : L"";
+}
+
+struct Moving {
+    HWND handle;
+    WINDOWPLACEMENT placement;
+};
+
+// The windows on a display, with their place relative to its work area. Read before the arrangement changes, because
+// Windows shifts the coordinates of open windows a moment later.
+std::vector<Moving> windowsOn(const std::wstring& name) {
+    std::vector<Moving> out;
+    RECT area{};
+    if (!workArea(name, area)) return out;
     for (const auto& item : appwin::list()) {
-        MONITORINFOEXW info{};
-        info.cbSize = sizeof(info);
-        if (!GetMonitorInfoW(MonitorFromWindow(item.handle, MONITOR_DEFAULTTONEAREST), &info) ||
-            _wcsicmp(info.szDevice, from.c_str()) != 0) continue;
-        WINDOWPLACEMENT placement{};
-        placement.length = sizeof(placement);
-        if (!GetWindowPlacement(item.handle, &placement)) continue;
-        const RECT old = placement.rcNormalPosition;
-        const LONG width = std::min(old.right - old.left, target.right - target.left);
-        const LONG height = std::min(old.bottom - old.top, target.bottom - target.top);
-        const LONG left = std::clamp(target.left + old.left - source.left, target.left, target.right - width);
-        const LONG top = std::clamp(target.top + old.top - source.top, target.top, target.bottom - height);
-        placement.rcNormalPosition = {left, top, left + width, top + height};
-        placement.flags |= WPF_ASYNCWINDOWPLACEMENT;
-        const bool maximized = placement.showCmd == SW_SHOWMAXIMIZED;
-        placement.showCmd = placement.showCmd == SW_SHOWMINIMIZED ? SW_SHOWMINNOACTIVE : SW_SHOWNOACTIVATE;
-        SetWindowPlacement(item.handle, &placement);
-        if (maximized) ShowWindowAsync(item.handle, SW_SHOWMAXIMIZED);
+        if (_wcsicmp(screenOf(item.handle).c_str(), name.c_str()) != 0) continue;
+        Moving moving{item.handle, {}};
+        moving.placement.length = sizeof(moving.placement);
+        if (!GetWindowPlacement(item.handle, &moving.placement)) continue;
+        OffsetRect(&moving.placement.rcNormalPosition, -area.left, -area.top);
+        out.push_back(moving);
+    }
+    return out;
+}
+
+// Only asynchronous calls: a program that hangs must not hold up the host.
+void place(const Moving& moving, const RECT& target) {
+    WINDOWPLACEMENT placement = moving.placement;
+    const RECT old = placement.rcNormalPosition;
+    const LONG width = std::min(old.right - old.left, target.right - target.left);
+    const LONG height = std::min(old.bottom - old.top, target.bottom - target.top);
+    const LONG left = std::clamp(target.left + old.left, target.left, target.right - width);
+    const LONG top = std::clamp(target.top + old.top, target.top, target.bottom - height);
+    placement.rcNormalPosition = {left, top, left + width, top + height};
+    placement.flags |= WPF_ASYNCWINDOWPLACEMENT;
+    const bool maximized = placement.showCmd == SW_SHOWMAXIMIZED;
+    placement.showCmd = placement.showCmd == SW_SHOWMINIMIZED ? SW_SHOWMINNOACTIVE : SW_SHOWNOACTIVATE;
+    SetWindowPlacement(moving.handle, &placement);
+    if (maximized) ShowWindowAsync(moving.handle, SW_SHOWMAXIMIZED);
+}
+
+// Windows moves the windows itself while the new arrangement settles, so check until they stay.
+void bring(const std::vector<Moving>& windows, const std::wstring& to) {
+    int quiet = 0;
+    for (int i = 0; i < 8 && quiet < 3 && !windows.empty(); ++i) {
+        Sleep(200);
+        RECT target{};
+        if (!workArea(to, target)) continue;
+        bool moved = false;
+        for (const auto& item : windows) {
+            if (!IsWindow(item.handle) || _wcsicmp(screenOf(item.handle).c_str(), to.c_str()) == 0) continue;
+            place(item, target);
+            moved = true;
+        }
+        quiet = moved ? 0 : quiet + 1;
     }
 }
 } // namespace
@@ -143,11 +177,12 @@ bool giveToVirtual() {
     const std::wstring id = identity(before->name);
     if (id.empty() || RegSetKeyValueW(HKEY_CURRENT_USER, key, value, REG_SZ, id.c_str(),
                                       static_cast<DWORD>((id.size() + 1) * sizeof(wchar_t))) != ERROR_SUCCESS) return false;
+    const auto windows = windowsOn(before->name);
     if (!makePrimary(wanted->name)) {
         restore();
         return false;
     }
-    moveWindows(before->name, wanted->name);
+    bring(windows, wanted->name);
     return true;
 }
 
@@ -164,8 +199,9 @@ bool restore() {
     }
     // Without another display the virtual one has to stay; Windows chooses again when a monitor is connected.
     if (before->isVirtual && wanted) {
+        const auto windows = windowsOn(before->name);
         if (!makePrimary(wanted->name)) return false;
-        moveWindows(before->name, wanted->name);
+        bring(windows, wanted->name);
     }
     forget();
     return true;
