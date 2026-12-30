@@ -246,7 +246,7 @@ inline std::string resolvePeerDisplayName(
 bool isTailscaleInstalled();
 bool tailscale(std::wstring args, std::string& out, std::string& err, TailnetErrKind* kindOut = nullptr);
 struct TailnetPeer {
-    std::string id, deviceId, name, hostName, dns, os, curAddr, peerRelay, relay, url, deviceType, lastSeen;
+    std::string id, deviceId, name, hostName, dns, os, curAddr, peerRelay, relay, url, network, deviceType, lastSeen;
     bool online = true;
     bool active = false;
     bool available = true;
@@ -322,6 +322,7 @@ public:
     explicit PeerCache(std::chrono::milliseconds ttl = std::chrono::seconds(5));
     ~PeerCache();
     void setTtl(std::chrono::milliseconds ttl);
+    void setDirectPort(uint16_t port);
     std::vector<TailnetPeer> get(const std::vector<TailnetPeer>& nodes, bool refresh = false);
     std::vector<TailnetPeer> getFresh(const std::vector<TailnetPeer>& nodes);
 private:
@@ -332,6 +333,7 @@ private:
     std::chrono::milliseconds ttl_;
     std::atomic_bool stopping_{false};
     bool requested_ = false, ready_ = false;
+    uint16_t directPort_ = 7544;
     std::chrono::steady_clock::time_point refreshed_{};
     std::vector<TailnetPeer> nodes_, peers_;
     std::thread worker_;

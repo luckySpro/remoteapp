@@ -1,4 +1,5 @@
 #include "tr_tailscale.h"
+#include "tr_easytier.h"
 #include "tr_json.h"
 #include "tr_proc.h"
 
@@ -438,26 +439,13 @@ bool tr_tailscale_peer_network_path(const tr_ts_status_t *st, const char *peer_i
 
 size_t tr_tailscale_local_ipv4s(char out[][64], size_t max_out) {
     if (!out || max_out == 0) return 0;
-    struct ifaddrs *ifaddr = NULL;
-    if (getifaddrs(&ifaddr) != 0 || !ifaddr) return 0;
-
-    size_t count = 0;
-    for (struct ifaddrs *ifa = ifaddr; ifa && count < max_out; ifa = ifa->ifa_next) {
-        if (!ifa->ifa_addr || ifa->ifa_addr->sa_family != AF_INET) continue;
-        if ((ifa->ifa_flags & IFF_UP) == 0 || (ifa->ifa_flags & IFF_LOOPBACK) != 0) continue;
-        struct sockaddr_in *sin = (struct sockaddr_in *)ifa->ifa_addr;
-        char ip[64];
-        if (!inet_ntop(AF_INET, &sin->sin_addr, ip, sizeof(ip))) continue;
-        bool dup = false;
-        for (size_t j = 0; j < count; ++j) {
-            if (strcmp(out[j], ip) == 0) { dup = true; break; }
-        }
-        if (!dup) {
-            snprintf(out[count++], 64, "%s", ip);
-        }
+    tr_direct_iface_t ifaces[TR_DIRECT_MAX_INTERFACES];
+    size_t cap = max_out < TR_DIRECT_MAX_INTERFACES ? max_out : TR_DIRECT_MAX_INTERFACES;
+    size_t n = tr_direct_list_interfaces(ifaces, cap, NULL);
+    for (size_t i = 0; i < n; ++i) {
+        snprintf(out[i], 64, "%s", ifaces[i].address);
     }
-    freeifaddrs(ifaddr);
-    return count;
+    return n;
 }
 
 static bool ts_is_alnum(unsigned char c) {

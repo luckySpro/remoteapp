@@ -1,6 +1,7 @@
 #include <winsock2.h>
 #include "Host.h"
 #include "HostInternal.h"
+#include "EasyTier.h"
 #include "mdns/DirectMdns.h"
 #include "DisplayModes.h"
 #include "media/DesktopSync.h"
@@ -36,10 +37,12 @@ void registerPeersRoute(http::Server& server, HostState& state, std::function<vo
         if (onLocalRequest && state.local && state.local(r)) onLocalRequest();
         std::vector<TailnetPeer> peers;
         bool online = false;
+        uint16_t directPort = DirectConfig::kDefaultPort;
         {
             std::lock_guard lock(state.mutex);
             online = !state.net.authority.empty();
             peers = state.net.peers;
+            if (state.directCfg.port) directPort = state.directCfg.port;
         }
         auto writePeers = [&](const std::vector<TailnetPeer>& list, bool complete) {
             auto outDoc = MutJsonDoc::array();
@@ -55,6 +58,7 @@ void registerPeersRoute(http::Server& server, HostState& state, std::function<vo
                    .set("available", p.available)
                    .set("canWake", !p.lan.empty())
                    .set("viewing", p.viewing);
+                if (!p.network.empty()) row.set("network", p.network);
                 if (!p.lan.empty()) {
                     row.set("mac", p.lan.front().mac)
                        .set("broadcast", p.lan.front().broadcast)
@@ -68,9 +72,16 @@ void registerPeersRoute(http::Server& server, HostState& state, std::function<vo
             reply(res, outDoc);
         };
         // The list belongs to the person at this computer. Viewers, who come through Tailscale, bring their own.
-        if (!online || r.has_header("X-Forwarded-For")) return writePeers({}, true);
+        if (r.has_header("X-Forwarded-For")) return writePeers({}, true);
+        bool hasEasyTierPeers = false;
+        if (!online) {
+            auto et = queryEasyTierCached(false);
+            hasEasyTierPeers = et.running && !et.peers.empty();
+        }
+        if (!online && !hasEasyTierPeers) return writePeers({}, true);
 
         const bool refresh = r.has_param("refresh") && r.get_param_value("refresh") == "1";
+        state.peerCache.setDirectPort(directPort);
         writePeers(state.peerCache.get(peers, refresh), true);
     });
 }

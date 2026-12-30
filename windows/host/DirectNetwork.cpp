@@ -1,4 +1,5 @@
 #include "DirectNetwork.h"
+#include "EasyTier.h"
 #include "I18n.h"
 #include "SettingsStore.h"
 #include "SmallContainers.h"
@@ -43,6 +44,7 @@ std::string stripPort(const std::string& authority) {
 std::string classifyInterface(const std::string& ip, const std::string& friendlyName, ULONG ifType) {
     std::array<int, 4> parts{};
     const auto lowerName = toLower(friendlyName);
+    if (isEasyTierInterfaceName(friendlyName)) return "EasyTier";
     const bool looksVpn = ifType == IF_TYPE_TUNNEL ||
                           lowerName.find("tailscale") != std::string::npos ||
                           lowerName.find("wireguard") != std::string::npos ||
@@ -61,6 +63,13 @@ std::string classifyInterface(const std::string& ip, const std::string& friendly
         }
     }
     return friendlyName.empty() ? "Network" : friendlyName;
+}
+
+std::string interfaceKindCode(std::string_view labelPrefix) {
+    if (labelPrefix == "EasyTier") return "easytier";
+    if (labelPrefix == "LAN") return "lan";
+    if (labelPrefix == "VPN") return "vpn";
+    return "private";
 }
 
 } // namespace
@@ -83,6 +92,7 @@ int directInterfaceRank(const DirectInterface& item, uint32_t ifType, bool isHar
         if (physicalLan) return hasGateway ? 0 : 1;
         return hasGateway ? 2 : 3;
     }
+    if (item.label.starts_with("EasyTier")) return 3;
     if (item.label.starts_with("VPN")) return 4;
     if (item.label.starts_with("Private")) return 5;
     return 6;
@@ -302,7 +312,11 @@ DirectInterfaceLists enumerateDirectInterfaces(bool collectLinkLocal) {
             if (!insertUnique(seen, ip)) continue;
 
             std::string kind = classifyInterface(ip, friendly, adapter->IfType);
-            DirectInterface entry{friendly.empty() ? ip : friendly, ip, kind + " \xC2\xB7 " + ip};
+            std::string kindCode = interfaceKindCode(kind);
+            std::string displayLabel = (kindCode == "easytier" && !friendly.empty())
+                ? ("EasyTier (" + friendly + ") \xC2\xB7 " + ip)
+                : (kind + " \xC2\xB7 " + ip);
+            DirectInterface entry{friendly.empty() ? ip : friendly, ip, std::move(displayLabel), std::move(kindCode)};
             if (linkLocal) {
                 const bool physical = isHardware &&
                     (adapter->IfType == IF_TYPE_ETHERNET_CSMACD || adapter->IfType == IF_TYPE_IEEE80211);
@@ -431,6 +445,7 @@ void writeDirectStatus(MutJsonVal payload, const DirectConfig& cfg, const std::s
         row.set("interface", iface.name)
            .set("address", iface.address)
            .set("label", iface.label)
+           .set("kind", iface.kind.empty() ? std::string("private") : iface.kind)
            .set("url", directBaseURL(iface.address, cfg.port));
         if (includeToken && !cfg.token.empty()) {
             auto share = directShareURL(iface.address, cfg.port, cfg.token);
@@ -449,6 +464,62 @@ void writeDirectStatus(MutJsonVal payload, const DirectConfig& cfg, const std::s
         payload.set("token", cfg.token);
         auto urls = payload.addArr("urls");
         for (const auto& u : shareUrls) urls.push(u);
+    }
+}
+
+void writeEasyTierStatus(MutJsonVal payload, const EasyTierStatus& et, const DirectConfig& cfg, bool includeToken) {
+    auto allIfaces = listDirectInterfaces();
+    std::vector<DirectInterface> etIfaces;
+    for (const auto& iface : allIfaces) {
+        if (iface.kind == "easytier" || (!et.ipv4.empty() && iface.address == et.ipv4)) {
+            DirectInterface copy = iface;
+            copy.kind = "easytier";
+            if (!copy.label.starts_with("EasyTier")) {
+                copy.label = "EasyTier (" + copy.name + ") \xC2\xB7 " + copy.address;
+            }
+            etIfaces.push_back(std::move(copy));
+        }
+    }
+    if (!et.ipv4.empty()) {
+        bool found = false;
+        for (const auto& iface : etIfaces) {
+            if (iface.address == et.ipv4) { found = true; break; }
+        }
+        if (!found) {
+            etIfaces.push_back(DirectInterface{"easytier", et.ipv4, "EasyTier \xC2\xB7 " + et.ipv4, "easytier"});
+        }
+    }
+
+    const bool running = et.running || !etIfaces.empty();
+    const std::string primaryIp = !et.ipv4.empty() ? et.ipv4 : (!etIfaces.empty() ? etIfaces.front().address : std::string{});
+    const uint16_t port = cfg.port ? cfg.port : DirectConfig::kDefaultPort;
+
+    payload.set("installed", et.installed || running)
+           .set("running", running)
+           .set("peerCount", static_cast<uint64_t>(et.peers.size()));
+    if (!primaryIp.empty()) {
+        payload.set("ipv4", primaryIp)
+               .set("url", directBaseURL(primaryIp, port));
+        if (includeToken && !cfg.token.empty()) {
+            payload.set("shareUrl", directShareURL(primaryIp, port, cfg.token))
+                   .set("qrUrl", directQRURL(primaryIp, port, cfg.token));
+        }
+    }
+    if (!et.hostname.empty()) {
+        payload.set("hostname", et.hostname);
+    }
+    auto addresses = payload.addArr("addresses");
+    for (const auto& iface : etIfaces) {
+        auto row = addresses.pushObj();
+        row.set("interface", iface.name)
+           .set("address", iface.address)
+           .set("label", iface.label)
+           .set("kind", "easytier")
+           .set("url", directBaseURL(iface.address, port));
+        if (includeToken && !cfg.token.empty()) {
+            row.set("shareUrl", directShareURL(iface.address, port, cfg.token))
+               .set("qrUrl", directQRURL(iface.address, port, cfg.token));
+        }
     }
 }
 
