@@ -79,12 +79,17 @@ func (d Disk) tryLogin(ctx context.Context) error {
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	// Ask the file service for its version. Waiting for it to end without input takes forever on Windows.
-	cmd.Stdin = strings.NewReader("\x00\x00\x00\x05\x01\x00\x00\x00\x03")
+	// The input stays open until the answer is in, or the service ends before it answers.
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return err
 	}
 	if err = cmd.Start(); err == nil {
+		_, _ = stdin.Write([]byte{0, 0, 0, 5, 1, 0, 0, 0, 3})
 		reply := make([]byte, 5)
 		_, readErr := io.ReadFull(stdout, reply)
 		if readErr == nil {
