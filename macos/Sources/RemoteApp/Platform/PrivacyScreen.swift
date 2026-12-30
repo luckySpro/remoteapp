@@ -137,7 +137,7 @@ private final class CurtainWindow: NSWindow {
     init(screen: NSScreen) {
         super.init(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
         isReleasedWhenClosed = false
-        level = NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()))
+        level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.maximumWindow)))
         collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         // The viewer's clicks go to the windows below.
         ignoresMouseEvents = true
@@ -309,7 +309,12 @@ private final class LocalInputLock: @unchecked Sendable {
 
     func beat() {
         let now = ProcessInfo.processInfo.systemUptime
-        state.withLock { $0.lastBeat = now }
+        let place = CGEvent(source: nil)?.location
+        state.withLock { state in
+            state.lastBeat = now
+            // The system moves the arrow too, such as when a display comes or goes. That is its place then.
+            if !state.returning, let place { state.pointer = place }
+        }
     }
 
     func stop() {
