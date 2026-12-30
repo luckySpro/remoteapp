@@ -203,7 +203,8 @@ bool restore() {
         fallback = &item;
         if (identity(item.name) == id) wanted = &item;
     }
-    // Without another display the virtual one has to stay; Windows chooses again when a monitor is connected.
+    // Without another display the virtual one has to stay. The host asks again until one is back.
+    if (!wanted && !fallback) return false;
     const Attached* target = wanted ? wanted : before->isVirtual ? fallback : nullptr;
     if (target && !target->primary) {
         const auto windows = windowsOn(before->name);
@@ -212,7 +213,7 @@ bool restore() {
     }
     // The remembered monitor may only be asleep, so the host asks again for about a minute.
     static std::atomic<int> missing{0};
-    if (!wanted && fallback && ++missing < 20) return false;
+    if (!wanted && ++missing < 20) return false;
     missing = 0;
     forget();
     return true;
