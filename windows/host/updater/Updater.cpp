@@ -323,6 +323,8 @@ struct RemoteManager::Impl {
     std::optional<UpdateInfo> lastAvailable;
     bool checking = false;
     bool installPending = false;
+    std::shared_ptr<AutomaticInstall> automatic;
+    bool reopenAsked = false;
     std::string lastLanguage = "en";
     ULONGLONG lastCheckedAtMs = 0;
 
@@ -514,7 +516,8 @@ CheckResult RemoteManager::checkNow(const std::string& resolvedLang, bool manual
 
 bool RemoteManager::installAvailable(bool relaunchPanel,
                                      unsigned long panelPid,
-                                     const std::string& manualRefreshLang) {
+                                     const std::string& manualRefreshLang,
+                                     std::shared_ptr<AutomaticInstall> automatic) {
     std::string refreshLanguage;
     RemoteSnapshot pending;
     {
@@ -522,6 +525,11 @@ bool RemoteManager::installAvailable(bool relaunchPanel,
         if (impl_->installPending || impl_->state.phase == RemotePhase::Downloading ||
             impl_->state.phase == RemotePhase::Verifying ||
             impl_->state.phase == RemotePhase::Installing) {
+            // Somebody asked for the update that was already on its way, so it no longer waits for a quiet moment.
+            if (!automatic) {
+                impl_->automatic.reset();
+                impl_->reopenAsked = impl_->reopenAsked || relaunchPanel;
+            }
             return true;
         }
         if ((impl_->state.phase != RemotePhase::Available && impl_->state.phase != RemotePhase::Error &&
@@ -531,6 +539,8 @@ bool RemoteManager::installAvailable(bool relaunchPanel,
         }
         refreshLanguage = manualRefreshLang.empty() ? impl_->lastLanguage : manualRefreshLang;
         impl_->installPending = true;
+        impl_->automatic = std::move(automatic);
+        impl_->reopenAsked = relaunchPanel;
         pending = impl_->snapshotLocked();
     }
     impl_->notify(pending);
@@ -628,9 +638,25 @@ bool RemoteManager::installAvailable(bool relaunchPanel,
                     s = impl->state;
                 }
                 impl->notify(s);
+            },
+            [&](bool& reopenWindow) {
+                auto impl = weak.lock();
+                if (!impl) return false;
+                std::shared_ptr<AutomaticInstall> automatic;
+                {
+                    std::lock_guard lock(impl->mutex);
+                    automatic = impl->automatic;
+                    reopenWindow = impl->reopenAsked;
+                }
+                if (!automatic) return true;
+                if (!automatic->allowed || !automatic->claim(release.version)) return false;
+                reopenWindow = automatic->reopenWindow;
+                return true;
             });
 
-        if (!res.ok) {
+        if (res.postponed) {
+            emitPhase(RemotePhase::Available, 0.0, {});
+        } else if (!res.ok) {
             emitPhase(RemotePhase::Error, 0.0, res.error.empty() ? "Update failed." : res.error);
         }
     }).detach();

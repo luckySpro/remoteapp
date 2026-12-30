@@ -316,10 +316,11 @@ extension AppUpdater {
         targetAppURL: URL,
         stageDir: URL,
         pid: Int32 = ProcessInfo.processInfo.processIdentifier,
-        relaunchExecutable: String = "/usr/bin/open"
+        relaunchExecutable: String = "/usr/bin/open",
+        openArguments: [String]? = nil
     ) throws -> Process {
         let script = """
-        PID="$1";NEW_APP="$2";TARGET_APP="$3";STAGE_DIR="$4";RELAUNCH_BIN="$5"
+        PID="$1";NEW_APP="$2";TARGET_APP="$3";STAGE_DIR="$4";RELAUNCH_BIN="$5";shift 5
         cleanup_stage(){
         case "$STAGE_DIR" in /*)
         base=$(/usr/bin/basename -- "$STAGE_DIR" 2>/dev/null || true)
@@ -361,7 +362,7 @@ extension AppUpdater {
         if /usr/bin/ditto "$NEW_APP" "$STAGED_NEXT" 2>/dev/null && validate_app "$STAGED_NEXT"; then
         if /bin/mv -- "$TARGET_APP" "$BACKUP" 2>/dev/null; then
         if [ ! -e "$TARGET_APP" ] && [ ! -L "$TARGET_APP" ] && /bin/mv -- "$STAGED_NEXT" "$TARGET_APP" 2>/dev/null; then
-        if "$RELAUNCH_BIN" "$TARGET_APP"; then /bin/rm -rf -- "$BACKUP";cleanup_stage;exit 0; fi
+        if "$RELAUNCH_BIN" "$@"; then /bin/rm -rf -- "$BACKUP";cleanup_stage;exit 0; fi
         /bin/rm -rf -- "$TARGET_APP"
         fi
         [ ! -e "$TARGET_APP" ] && [ ! -L "$TARGET_APP" ] && /bin/mv -- "$BACKUP" "$TARGET_APP" 2>/dev/null || true
@@ -369,7 +370,7 @@ extension AppUpdater {
         fi
         /bin/rm -rf -- "$STAGED_NEXT" 2>/dev/null || true
         fi
-        "$RELAUNCH_BIN" "$TARGET_APP" 2>/dev/null || true
+        "$RELAUNCH_BIN" "$@" 2>/dev/null || true
         cleanup_stage
         exit 1
         """
@@ -378,7 +379,7 @@ extension AppUpdater {
         proc.arguments = [
             "-c", script, "remoteapp-updater",
             String(pid), newAppURL.path, targetAppURL.path, stageDir.path, relaunchExecutable
-        ]
+        ] + (openArguments ?? [targetAppURL.path])
         try proc.run()
         return proc
     }

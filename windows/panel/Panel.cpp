@@ -29,6 +29,7 @@ using Microsoft::WRL::ComPtr;
 namespace {
 constexpr wchar_t kClass[] = L"RemoteApp.NativePanel"; // host/Main.cpp finds the window by this name
 constexpr wchar_t kPortProp[] = L"RemoteApp.ApiPort";
+constexpr wchar_t kUnsavedProp[] = L"RemoteApp.Unsaved"; // host/Host.cpp reads it before an automatic update
 constexpr UINT msgCheckUpdates = WM_APP + 20;
 constexpr UINT msgServiceDone = WM_APP + 21;
 constexpr UINT msgDriverDone = WM_APP + 22;
@@ -105,6 +106,13 @@ void load() {
 void reveal() {
     KillTimer(window, timerShow);
     if (IsWindowVisible(window)) return;
+    LASTINPUTINFO input{sizeof input, 0};
+    if (GetLastInputInfo(&input) && GetTickCount() - input.dwTime >= 240000) {
+        // Nobody asked for the window: an automatic update opens it again, behind whatever is on the screen.
+        SetWindowPos(window, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        if (controller) controller->put_IsVisible(TRUE);
+        return;
+    }
     ShowWindow(window, showCommand == SW_HIDE ? SW_SHOWNORMAL : showCommand);
     SetForegroundWindow(window);
     if (controller) {
@@ -216,6 +224,9 @@ void receive(const std::wstring &raw) {
         if (value.isObject()) paint(value.str("color"), value.boolean("dark", false));
         // The first message comes after the page has drawn itself, so no blank window is seen.
         SetTimer(window, timerShow, 60, nullptr);
+    } else if (action == "unsaved") {
+        if (message.boolean("value", false)) SetPropW(window, kUnsavedProp, reinterpret_cast<HANDLE>(1));
+        else RemovePropW(window, kUnsavedProp);
     } else if (action == "language") {
         auto body = tv::MutJsonDoc::object();
         body.root().set("language", message.str("value"));
@@ -412,6 +423,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
     }
     case WM_DESTROY:
         RemovePropW(w, kPortProp);
+        RemovePropW(w, kUnsavedProp);
         if (controller) controller->Close();
         view.Reset();
         controller.Reset();

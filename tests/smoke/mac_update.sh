@@ -59,3 +59,32 @@ cp "$work/good.json" "$work/files/latest.json"
 wait_for 0.0.2
 codesign --verify --deep --strict "$app"
 echo "PASS: updated from 0.0.1 to 0.0.2 and kept both permissions"
+
+# Nobody touches this Mac, so the old version has to update itself, with its window open and without one.
+cat > "$work/window.swift" <<'EOF'
+import CoreGraphics
+let all = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+let open = all.contains { window in
+    window["kCGWindowOwnerName"] as? String == "RemoteApp" && window["kCGWindowLayer"] as? Int == 0
+        && ((window["kCGWindowBounds"] as? [String: Double])?["Width"] ?? 0) >= 500
+}
+print(open ? "open" : "closed")
+EOF
+for window in open closed; do
+    pkill -x RemoteApp || true
+    while pgrep -x RemoteApp > /dev/null; do sleep 0.5; done
+    defaults delete com.mjgroup.remoteapp AutoUpdateTried 2>/dev/null || true
+    rm -rf "$app"; ditto "$work/0.0.1/RemoteApp.app" "$app"
+    arguments=(); [ "$window" = open ] || arguments=(--args --headless)
+    open --env REMOTEAPP_UPDATE_URL=http://127.0.0.1:8899/latest.json "$app" ${arguments[@]+"${arguments[@]}"}
+    wait_for 0.0.1
+    sleep 5
+    before=$(swift "$work/window.swift")
+    [ "$before" = "$window" ] || { echo "The window should be $window before the update, but it is $before"; exit 1; }
+    for _ in $(seq 40); do grep -Eq "^Version: +0\.0\.2" <<<"$(status)" && break; sleep 5; done
+    wait_for 0.0.2
+    sleep 5
+    after=$(swift "$work/window.swift")
+    [ "$after" = "$window" ] || { echo "The window should be $window after the update, but it is $after"; exit 1; }
+    echo "PASS: updated by itself, window $window"
+done

@@ -7,6 +7,7 @@
 #include "PrimaryDisplay.h"
 #include "media/DesktopSync.h"
 #include "Firewall.h"
+#include "ProtectedFs.h"
 #include "Service.h"
 #include "SettingsStore.h"
 #include "VirtualDisplay.h"
@@ -99,6 +100,23 @@ void registerPeersRoute(http::Server& server, HostState& state, std::function<vo
         state.peerCache.setDirectPort(directPort);
         writePeers(state.peerCache.get(peers, refresh), true);
     });
+}
+OpenWindow openWindow(const HostState& state) {
+    OpenWindow out;
+    if (HWND window = FindWindowW(L"RemoteApp.NativePanel", nullptr)) {
+        out.open = out.native = true;
+        out.unsaved = GetPropW(window, L"RemoteApp.Unsaved") != nullptr;
+    } else {
+        const uint64_t last = state.lastWindowRequest;
+        out.open = last && GetTickCount64() - last < 10000;
+    }
+    LASTINPUTINFO input{sizeof input, 0};
+    if (GetLastInputInfo(&input)) out.idleMs = GetTickCount() - input.dwTime;
+    return out;
+}
+bool automaticInstallAsks() {
+    static const bool asks = updater::isInstalledBuild() && !fs::isCurrentProcessElevated();
+    return asks;
 }
 } // namespace host_detail
 using namespace host_detail;
@@ -539,9 +557,12 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
     }
     rtc.startHevcProbe();
     if (test) refresh();
+    const auto automaticInstall = std::make_shared<updater::AutomaticInstall>();
+    automaticInstall->claim = claimAutomaticInstall;
     std::jthread maintenance([&](std::stop_token stop){
         if (!test && !stop.stop_requested() && !quitting) refresh();
         unsigned ticks = 0;
+        uint64_t lastAutomaticInstall = 0, nextUpdateCheck = 0;
         bool powerActive = false;
         bool screenLocked = isCurrentProcessSessionLocked();
         while (!stop.stop_requested() && !quitting) {
@@ -632,14 +653,27 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                 rtc.ensureHevcSupported();
                 if (SUCCEEDED(hrCom)) CoUninitialize();
             }
-            if (!test && (ticks == 50 || ticks % 108000 == 0)) {
+            if (!test && ticks >= 50 && GetTickCount64() >= nextUpdateCheck) {
+                // Hourly, with up to ten more minutes so that not all computers ask at once.
+                LARGE_INTEGER now{};
+                QueryPerformanceCounter(&now);
+                nextUpdateCheck = GetTickCount64() + 3600000 + uint64_t(now.QuadPart) % 600000;
                 updaterMgr.checkAsync(resolvedLanguage(), skippedUpdateVersion());
             }
-            if (!test && ticks % 600 == 0 && !hasSessions && GetTickCount64() - state.lastWindowRequest > 10000) {
+            if (!test && ticks % 5 == 0) {
+                const auto window = openWindow(state);
+                automaticInstall->reopenWindow = window.open;
+                automaticInstall->allowed = !hasSessions && mayInstallAutomatically(window, automaticInstallAsks());
+            }
+            if (!test && ticks % 600 == 0 && automaticInstall->allowed &&
+                // A download that fails is tried again after an hour.
+                (!lastAutomaticInstall || GetTickCount64() - lastAutomaticInstall >= 3600000)) {
                 const auto update = updaterMgr.snapshot();
                 if (update.phase == updater::RemotePhase::Available && update.available != skippedUpdateVersion() &&
-                    autoUpdate() && claimAutomaticInstall(update.available))
-                    updaterMgr.installAvailable(false, 0, {});
+                    autoUpdate() && !triedAutomaticInstall(update.available)) {
+                    lastAutomaticInstall = GetTickCount64();
+                    updaterMgr.installAvailable(false, 0, {}, automaticInstall);
+                }
             }
             if (hasSessions && ticks % 2 == 0) {
                 if (auto event = transfer.pollClipboard()) {

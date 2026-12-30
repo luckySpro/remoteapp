@@ -44,5 +44,22 @@ if ((Installed) -notlike '0.0.2*') { throw "Still $(Installed)" }
 $running = $null
 for ($i = 0; $i -lt 30 -and -not $running; $i++) { Start-Sleep 2; $running = Get-Process RemoteApp -ErrorAction SilentlyContinue }
 if (-not $running) { throw 'RemoteApp did not start again' }
-Stop-Process $server.Id
 Write-Host 'PASS: updated from 0.0.1 to 0.0.2 and started again'
+
+# Nobody touches this computer, so the old version has to update itself while its window is open.
+Add-Type -Namespace Smoke -Name User -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string name, IntPtr title);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+'@
+function WindowOpen { $w = [Smoke.User]::FindWindowW('RemoteApp.NativePanel', [IntPtr]::Zero); $w -ne [IntPtr]::Zero -and [Smoke.User]::IsWindowVisible($w) }
+$setup = Start-Process dist/RemoteApp-0.0.1-windows-x64-setup.exe -ArgumentList '/VERYSILENT', '--open-panel' -PassThru
+if (-not $setup.WaitForExit(120000)) { throw 'The installer did not finish' }
+if ((Installed) -notlike '0.0.1*') { throw "Unexpected version $(Installed)" }
+for ($i = 0; $i -lt 30 -and -not (WindowOpen); $i++) { Start-Sleep 1 }
+if (-not (WindowOpen)) { throw 'The window did not open' }
+for ($i = 0; $i -lt 210 -and (Installed) -notlike '0.0.2*'; $i++) { Start-Sleep 2 }
+if ((Installed) -notlike '0.0.2*') { & $cli status | Out-Host; throw 'RemoteApp did not update itself' }
+for ($i = 0; $i -lt 60 -and -not (WindowOpen); $i++) { Start-Sleep 1 }
+if (-not (WindowOpen)) { throw 'The window did not open again' }
+Stop-Process $server.Id
+Write-Host 'PASS: updated by itself and opened the window again'

@@ -125,7 +125,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 NSLog("RemoteApp HTTP: %@", error.localizedDescription)
             }
         }
-        if !loginLaunch { showMainWindow() }
+        // An update that installed itself while the Mac was idle opens the window again behind whatever is on the screen.
+        if !loginLaunch { showMainWindow(inFront: Self.idleTime() < Self.awayAfter) }
         LoginItemService.configureIfNeeded {}
         Task { [weak self] in
             guard let self else { return }
@@ -542,14 +543,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Task { await syncTailnetStatus() }
     }
 
-    func showMainWindow() {
+    func showMainWindow(inFront: Bool = true) {
         if mainWindow == nil {
             mainWindow = MainWindowController(
                 pageURL: { [weak self] in await self?.windowPageURL() },
                 onAction: { [weak self] action, value in self?.handleWindowAction(action, value) }
             )
         }
-        mainWindow?.show()
+        mainWindow?.show(inFront: inFront)
     }
 
     private func windowPageURL() async -> URL? {
@@ -569,8 +570,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return URL(string: "http://127.0.0.1:\(port)/host.html#k=\(server.localKey)&shell=mac&can=unlock")
     }
 
+    /// Something in the window would be lost if it closed now. The page says so.
+    private var windowHasUnsaved = false
+
     private func handleWindowAction(_ action: String, _ value: Any?) {
         switch action {
+        case "unsaved":
+            windowHasUnsaved = value as? Bool ?? false
         case "permission":
             if let name = value as? String { _ = PlatformPermissions.request(name) }
         case "peer":
@@ -597,15 +603,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private var autoInstallTimer: Timer?
 
-    /// Installs a found update once nobody is connected and the window, which offers the same update, is closed.
+    private var lastAutomaticInstall = Date.distantPast
+    /// Seconds without mouse or keyboard after which nobody is at this Mac or controls another computer from it.
+    nonisolated static let awayAfter: TimeInterval = 240
+
+    private static func idleTime() -> TimeInterval {
+        guard let anyEvent = CGEventType(rawValue: ~0) else { return 0 }
+        return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyEvent)
+    }
+
+    /// With the window closed an update is not seen. An open window closes for a moment, so then the Mac has to be idle.
+    nonisolated static func mayInstallAutomatically(
+        sessions: Int, windowOpen: Bool, unsaved: Bool, idle: TimeInterval
+    ) -> Bool {
+        sessions == 0 && (!windowOpen || (!unsaved && idle >= awayAfter + 60))
+    }
+
+    private var isQuiet: Bool {
+        HostPreferences.autoUpdate && !PluginManager.shared.isInstalling && Self.mayInstallAutomatically(
+            sessions: host.media.sessionCount, windowOpen: mainWindow?.window != nil,
+            unsaved: windowHasUnsaved, idle: Self.idleTime()
+        )
+    }
+
+    /// Installs a found update while nobody is connected or uses the window.
     private func startAutomaticInstalls() {
         guard autoInstallTimer == nil else { return }
         autoInstallTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, HostPreferences.autoUpdate, let release = self.updater.availableRelease,
-                      self.host.media.sessionCount == 0, self.mainWindow?.window == nil,
-                      HostPreferences.claimAutomaticInstall("\(release.version)") else { return }
-                self.updater.installAvailableForRemote()
+                // A download that fails is tried again after an hour.
+                guard let self, let release = self.updater.availableRelease, self.isQuiet,
+                      !HostPreferences.triedAutomaticInstall(release.version),
+                      Date().timeIntervalSince(self.lastAutomaticInstall) >= 3600 else { return }
+                self.lastAutomaticInstall = Date()
+                self.updater.installAvailableForRemote { [weak self] version in
+                    guard let self, self.isQuiet, HostPreferences.claimAutomaticInstall(version) else { return nil }
+                    return self.mainWindow?.window == nil ? ["--args", "--headless"] : []
+                }
             }
         }
     }
