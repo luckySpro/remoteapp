@@ -4,6 +4,7 @@ import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.net.Uri;
+import android.os.FileUtils;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
@@ -61,7 +62,7 @@ final class Download extends Thread {
             file = store.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, entry);
             if (file == null) throw new IOException("No entry in Downloads");
             try (InputStream in = connection.getInputStream(); OutputStream out = store.openOutputStream(file)) {
-                in.transferTo(out);
+                FileUtils.copy(in, out);
             }
             ContentValues done = new ContentValues();
             done.put(MediaStore.Downloads.IS_PENDING, 0);

@@ -17,6 +17,7 @@ import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.FileUtils;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
@@ -292,7 +293,7 @@ public final class MainActivity extends Activity {
 
     private byte[] asset(String name) throws IOException {
         try (InputStream in = getAssets().open("app/" + name); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            in.transferTo(out);
+            FileUtils.copy(in, out);
             return out.toByteArray();
         }
     }
