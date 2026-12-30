@@ -136,6 +136,94 @@ output = {"items": ordered[:500], "partial": partial or len(ordered) > 500}
 sys.stdout.buffer.write(json.dumps(output, ensure_ascii=False).encode("utf-8"))
 `
 
+// The same metadata on Windows, read with the PowerShell every Windows has. Python is rarely installed there.
+export const windowsScanCommand = `
+export AL_KIND="$1" AL_PROJECT="$2" AL_SELECTED="$3"
+cd "$HOME" || exit 47
+exec powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand "$(cat)"
+`
+
+export const windowsScanScript = String.raw`
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$project = $env:AL_PROJECT
+$selected = $env:AL_SELECTED
+$config = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $env:USERPROFILE '.claude' }
+$root = Join-Path $config 'projects'
+$partial = $false
+$items = @{}
+$link = [IO.FileAttributes]::ReparsePoint
+function Slug($path) { $path -replace '[^a-zA-Z0-9]', '-' }
+function Matches($group, $path) {
+  $slug = Slug $path
+  $group -eq $slug -or ($slug.Length -gt 200 -and $group.StartsWith($slug.Substring(0, 200) + '-', 'OrdinalIgnoreCase'))
+}
+function Records($text, $pattern) {
+  foreach ($line in $text.Split([char]10)) {
+    if ($line.StartsWith('{') -and $line -match $pattern) { try { $line | ConvertFrom-Json } catch {} }
+  }
+}
+function Part($stream, $from) {
+  $null = $stream.Seek($from, 'Begin')
+  $bytes = New-Object byte[] 65536
+  $size = 0
+  while ($size -lt 65536 -and ($n = $stream.Read($bytes, $size, 65536 - $size)) -gt 0) { $size += $n }
+  [Text.Encoding]::UTF8.GetString($bytes, 0, $size)
+}
+try {
+  if (Test-Path -LiteralPath $root) {
+    $files = @(Get-ChildItem -LiteralPath $root -Directory | Where-Object {
+      -not ($_.Attributes -band $link) -and (-not $project -or (Matches $_.Name $project))
+    } | ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -File -Filter '*.jsonl' } | Where-Object {
+      -not ($_.Attributes -band $link) -and $_.BaseName -cmatch '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -and
+      (-not $selected -or $_.BaseName -eq $selected)
+    } | Sort-Object LastWriteTimeUtc -Descending)
+    if ($files.Count -gt 500) { $partial = $true; $files = $files[0..499] }
+    foreach ($file in $files) {
+      try {
+        $id = $file.BaseName
+        $stream = New-Object IO.FileStream($file.FullName, 'Open', 'Read', 'ReadWrite, Delete')
+        try {
+          $head = Part $stream 0
+          $tail = if ($stream.Length -gt 65536) { Part $stream ($stream.Length - 65536) } else { '' }
+        } finally { $stream.Dispose() }
+        $first = Records $head '"cwd"' | Where-Object { $_.type -in 'user', 'assistant' -and $_.sessionId -eq $id -and $_.cwd } | Select-Object -First 1
+        if (-not $first) { if ($tail) { $partial = $true }; continue }
+        $cwd = [string]$first.cwd
+        if ($first.isSidechain -or $cwd -notmatch '^[a-zA-Z]:\\[^\\]' -or $cwd -eq $env:USERPROFILE -or $cwd.Length -gt 1024) { continue }
+        if (-not (Matches $file.Directory.Name $cwd) -or $cwd -match '\\(\.|\\)') { continue }
+        if ($project -and $cwd -ne $project) { continue }
+        $cwd = $cwd.Substring(0, 1).ToUpperInvariant() + $cwd.Substring(1)
+        $updated = [DateTimeOffset]::new($file.LastWriteTimeUtc).ToUnixTimeMilliseconds()
+        if ($env:AL_KIND -eq 'projects') {
+          if (-not $items.ContainsKey($cwd)) { $items[$cwd] = [ordered]@{ path = $cwd; updated = $updated } }
+          continue
+        }
+        # Explicit title records only. Never use a message, prompt or tool output.
+        $custom = ''; $auto = ''
+        foreach ($row in (Records ($head + [char]10 + $tail) '"(custom|ai)-title"')) {
+          if ($row.sessionId -and $row.sessionId -ne $id) { continue }
+          if ($row.type -eq 'custom-title' -and $row.customTitle -is [string]) { $custom = $row.customTitle }
+          if ($row.type -eq 'ai-title' -and $row.aiTitle -is [string]) { $auto = $row.aiTitle }
+        }
+        $title = if ($custom) { $custom } else { $auto }
+        $title = ($title -replace '\s+', ' ').Trim() -replace '[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]', ''
+        if ($title.Length -gt 120) { $title = $title.Substring(0, 120) }
+        $item = [ordered]@{ id = $id; title = $title; updated = $updated }
+        if (-not $project) { $item.path = $cwd }
+        $items[$cwd + '|' + $id] = $item
+      } catch { $partial = $true }
+    }
+  }
+} catch { exit 47 }
+$list = @($items.Values | Sort-Object { $_.updated } -Descending)
+$json = ConvertTo-Json -InputObject ([ordered]@{ items = $list; partial = $partial }) -Depth 4 -Compress
+$bytes = [Text.Encoding]::UTF8.GetBytes($json)
+$out = [Console]::OpenStandardOutput()
+$out.Write($bytes, 0, $bytes.Length)
+$out.Flush()
+`
+
 const updated = z.number().int().min(0).max(8.64e15)
 const project = z.strictObject({ path: z.string().max(1024), updated })
 const session = z.strictObject({

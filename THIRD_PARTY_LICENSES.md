@@ -94,3 +94,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 The separately downloaded AgentLive plugin packages include `@anthropic-ai/claude-agent-sdk`,
 © Anthropic PBC. All rights reserved. It is not covered by the AGPL-3.0. Its use is subject to
 Anthropic's Commercial Terms of Service: https://www.anthropic.com/legal/commercial-terms
+
+## rclone and Go modules (mount plugin only)
+
+The separately downloaded mount plugin contains [rclone](https://github.com/rclone/rclone) (MIT) and other Go modules.
+Each package lists them with their licenses in `THIRD-PARTY-NOTICES.txt`. WinFsp is not included; on Windows the user installs it.

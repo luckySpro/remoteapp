@@ -48,7 +48,7 @@ async function start(
   agent: Options['agent'],
   data = temp(),
   credentials = mockStore().store,
-  scans: Pick<Options, 'scanProjects' | 'scanHostSessions' | 'scanSessions' | 'readUsage'> = {},
+  scans: Pick<Options, 'scanProjects' | 'scanHostSessions' | 'scanSessions' | 'readUsage' | 'stop'> = {},
 ) {
   const verified: string[] = []
   const checked: Remote[] = []
@@ -1001,6 +1001,21 @@ test('RemoteApp on this computer can read the plugin card and nothing else', { t
   for (const bad of ['https://example.com', 'http://127.0.0.1.example.com:80', 'http://192.168.1.2:7544'])
     assert.equal((await fetch(url + '/remoteapp-plugin.json', { headers: { origin: bad } })).status, 403)
   assert.equal((await fetch(url + '/remoteapp-plugin.json', { headers: { origin, 'x-forwarded-for': '100.64.0.9' } })).status, 403)
+})
+
+test('RemoteApp on this computer can stop the program, running tasks need a second yes', { timeout: 5000 }, async (t) => {
+  let stopped = false
+  let finish = () => {}
+  const { base: url, post, create } = await start(t, () => new Promise<void>((resolve) => { finish = resolve }), undefined, undefined, { stop: () => { stopped = true } })
+  const stop = (force = '', origin = 'http://127.0.0.1:17591') =>
+    fetch(url + '/remoteapp-plugin/stop' + force, { method: 'POST', headers: { origin } })
+  assert.equal((await stop('?force', 'https://example.com')).status, 403)
+  await post('hosts', config)
+  await post('sessions/' + (await create()) + '/turn', turn('work'))
+  assert.deepEqual(await (await stop()).json(), { busy: true })
+  assert.deepEqual(await (await stop('?force')).json(), { stopping: true })
+  while (!stopped) await new Promise((resolve) => setTimeout(resolve, 5))
+  finish()
 })
 
 test('English and file-only turns must pass translation; untranslated prose never starts Claude',

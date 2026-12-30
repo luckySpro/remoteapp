@@ -6,8 +6,8 @@ export function targetHash(project: string, id = '') {
   return project ? '#/p/' + project + (id ? '/s/' + id : '') : ''
 }
 
-export type Computer = { name: string; host: string }
-// RemoteApp opens #/computer?name=…&host=… . It only prefills the form: nothing is saved or contacted.
+export type Computer = { name: string; host: string; windows?: boolean }
+// RemoteApp opens #/computer?name=…&host=…&os=… . It only prefills the form: nothing is saved or contacted.
 export function readComputer(hash: string): Computer | null {
   if (!hash.startsWith('#/computer?')) return null
   const params = new URLSearchParams(hash.slice(11))
@@ -16,7 +16,8 @@ export function readComputer(hash: string): Computer | null {
   // SSH targets are IPv4 or MagicDNS names. For an IPv6 address the form opens with the address left empty.
   const host = /^\[[\da-f:.]+\]$/i.test(given) ? '' : given
   if (host !== '' && !/^[a-z\d][a-z\d.-]{0,200}$/i.test(host)) return null
-  return { host: host.toLowerCase(), name: (params.get('name') ?? '').replace(/[\x00-\x1f]/g, '').trim().slice(0, 64) }
+  const name = (params.get('name') ?? '').replace(/[\x00-\x1f]/g, '').trim().slice(0, 64)
+  return { host: host.toLowerCase(), name, ...(params.get('os') === 'windows' && { windows: true }) }
 }
 // Without a usable address the name RemoteApp gave is all there is to recognize a saved host by.
 export const isComputer = (saved: { name: string; address?: string }, { name, host }: Computer) =>

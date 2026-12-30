@@ -2,13 +2,18 @@
 
 [RemoteApp](../../README.md) 的插件：在主控机上给其他电脑里的 Claude Code、GPT（Codex）、Gemini 等编程助手派任务。插件单独下载，不装它，RemoteApp 的大小和功能都不变。
 
-**[下载 Mac 和 Windows 安装包](https://github.com/luckySpro/remoteapp/releases/tag/agentlive-v0.1.0)**
+在 RemoteApp 的“设置 → 插件管理”里点“下载并安装”就能装好并启动（需要 RemoteApp 0.3.10 或以上）。也可以[手动下载安装包](https://github.com/luckySpro/remoteapp/releases/tag/agentlive-v0.2.0)。
+
+| | Mac（Apple 芯片） | Windows（64 位） | Linux |
+| --- | --- | --- | --- |
+| 安装插件的主控机 | 支持 | 支持 | 支持，x64 和 ARM64 |
+| 被控电脑 | 支持 | 支持，需要 Git for Windows | 支持 |
 
 ## 使用方法
 
 **1. 准备被控电脑（每台一次）**
 
-- 打开 SSH。Mac 在“系统设置 → 通用 → 共享”里打开“远程登录”；Linux 安装并启动 `openssh-server`。
+- 打开 SSH。Mac 在“系统设置 → 通用 → 共享”里打开“远程登录”；Linux 安装并启动 `openssh-server`；Windows 见下面的“被控电脑是 Windows”。
 - 装好 Claude Code，在终端运行 `claude`，确认已登录、能对话。
 
 **2. 在主控机上配置免密登录**，把用户名和地址换成那台电脑的：
@@ -25,7 +30,21 @@ ssh -F none 用户名@电脑地址 'PATH="$PATH:$HOME/.local/bin" claude --versi
 Get-Content "$HOME\.ssh\id_*.pub" | ssh 用户名@电脑地址 "umask 077; mkdir -p .ssh; tr -d '\r' >> .ssh/authorized_keys"
 ```
 
-**3. 启动插件**，见下面的“启动控制端”。插件运行时，RemoteApp 的“我控制的电脑”里会出现“开发”按钮（需要 RemoteApp 0.3.9 或以上）。
+**被控电脑是 Windows** 时，第 1、2 步改为：
+
+1. 在那台电脑上安装 [Git for Windows](https://git-scm.com/downloads/win) 和编程助手，然后重启一次。
+2. 用管理员身份打开 PowerShell，运行下面两行，打开 SSH：
+
+   ```powershell
+   Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0
+   Set-Service sshd -StartupType Automatic; Start-Service sshd
+   ```
+
+3. 在主控机上配置免密登录。命令较长，点“开发”后，在“首次使用这台电脑？先做这几步”里复制。
+
+项目目录写成 `C:\Users\名字\项目`。Windows 上的 Claude Code、GPT、Gemini 等助手都可以用；“终端环境”选项只用于 Mac 和 Linux。
+
+**3. 启动插件。** 从“插件管理”安装的会自动启动，手动下载的见下面的“启动控制端”。插件运行时，RemoteApp 的“我控制的电脑”里会出现“开发”按钮。
 
 **4. 点“开发”**，在 @ 前填写那台电脑的用户名，选择项目目录，点“验证并保存”。以后再点会直接进入项目。
 
@@ -52,7 +71,7 @@ Get-Content "$HOME\.ssh\id_*.pub" | ssh 用户名@电脑地址 "umask 077; mkdir
 - 暂不支持下载生成的文件和扫描已有会话。会话开始后不能换助手。
 - `agy` 按官方文档接入，还没有实测。
 
-插件界面左下角的“使用说明”有同样的步骤和常见问题。原生 Windows 被控电脑暂不支持，可以使用其中的 WSL。
+插件界面左下角的“使用说明”有同样的步骤和常见问题。
 
 ---
 
@@ -68,7 +87,7 @@ Mac App / 本机浏览器 ────┐
 ```
 
 - **控制端**：可用 Mac、Windows 或 Linux，需要系统 OpenSSH 客户端和 Tailscale。Mac App 和 Windows 11 x64 便携版自带 Node，源码版需要 Node.js 22.15+ 和 npm。通常先用自己的电脑，不需要 VPS。若希望电脑关机后仍能从手机发任务，再考虑常在线的控制端；远端也必须在线。
-- **远端**：受信任的 Linux、macOS 或 WSL 环境，能通过 SSH 直接进入 POSIX shell。需要已安装、已登录并配置好模型的 Claude Code。AgentLive 优先使用非交互 SSH 的 `PATH` 中的 `claude`，找不到时检查该远端账号的 `~/.local/bin/claude`。原生 Windows PowerShell / CMD 作为 SSH 远端暂不支持。
+- **远端**：受信任的 Linux、macOS、WSL 或 Windows 环境。Windows 通过 Git for Windows 自带的 Bash 执行命令，其他系统要能通过 SSH 直接进入 POSIX shell。需要已安装、已登录并配置好模型的 Claude Code。AgentLive 优先使用非交互 SSH 的 `PATH` 中的 `claude`，找不到时检查该远端账号的 `~/.local/bin/claude`。Windows 的 SSH 默认终端是 CMD 或 PowerShell 都可以。
 - **运行方式**：在指定项目启动新的 Claude Code 会话，通过会话 ID 续聊。不是远程桌面，也不接管已经运行的交互式终端。
 
 ## 1. 启动控制端
@@ -94,6 +113,10 @@ Mac App / 本机浏览器 ────┐
 2. 双击文件夹中的 `AgentLive.cmd`，保留命令窗口。监听成功后会用默认浏览器打开 [本机页面](http://127.0.0.1:4177)。未自动打开时按窗口中的地址手动访问。启动不会扫描或连接 SSH。
 3. 安装并登录 Tailscale，确认 Windows 可选功能「OpenSSH 客户端」已安装。使用系统自带的 `System32\OpenSSH\ssh.exe`，先按下节验证指纹和免交互登录。首屏选「添加主机」手动配置，或「导入配置」接收别人发来的 JSON。
 4. 等所有任务完成后在命令窗口按 Ctrl+C 退出。不是系统服务；关闭网页不会停止控制端。升级时换一个目录解压，先退出旧版。数据保存在当前 Windows 用户的 `%USERPROFILE%\.agentlive`，不随程序目录移动。
+
+### Linux 便携版（x64、ARM64）
+
+解压 `AgentLive-Linux-x64.tar.gz` 或 `AgentLive-Linux-arm64.tar.gz`，运行 `AgentLive/agentlive`，再打开 [本机页面](http://127.0.0.1:4177)。自带 Node，需要系统的 OpenSSH 客户端。按 Ctrl+C 停止。
 
 ### 从源码启动
 

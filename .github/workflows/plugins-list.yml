@@ -1,0 +1,37 @@
+name: Plugin List
+
+# Offers the newest release of each plugin to installed copies of RemoteApp. Run it after publishing a plugin.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: plugins-list
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Sign and publish the list
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNING_KEY: ${{ secrets.REMOTEAPP_SIGNING_KEY }}
+        run: |
+          printf '%s\n' "$SIGNING_KEY" > "$RUNNER_TEMP/key.pem"
+          cmp <(openssl pkey -in "$RUNNER_TEMP/key.pem" -pubout -outform DER) <(base64 -d .github/update-key.txt)
+          for id in $(jq -r '.[].id' plugins/catalog.json); do
+            tag=$(gh release list --limit 100 --exclude-drafts --json tagName --jq '.[].tagName' | grep -E "^$id-v[0-9]+\.[0-9]+\.[0-9]+$" | sort -V | tail -1 || true)
+            [[ -n "$tag" ]] || continue
+            gh release download "$tag" --dir "files/$tag"
+            (cd "files/$tag" && sha256sum --check *.sha256)
+          done
+          node scripts/generate-plugins-json.mjs files "$RUNNER_TEMP/key.pem"
+          rm "$RUNNER_TEMP/key.pem"
+          # Never the latest release: installed copies of RemoteApp read their update from that one.
+          gh release view plugins >/dev/null 2>&1 || gh release create plugins --latest=false --target "$GITHUB_SHA" \
+            --title "插件列表" --notes "RemoteApp 的插件管理页读取这里的 plugins.json。插件本身在各自的发布页里。"
+          gh release upload plugins files/plugins.json --clobber

@@ -1,4 +1,5 @@
 #include "host/tr_host_internal.h"
+#include "host/tr_plugins.h"
 #include "tr_settings.h"
 #include "wol/tr_wol.h"
 
@@ -56,6 +57,7 @@ void tr_host_peers_cancel(tr_host_t *host) { (void)host; }
 void tr_host_peers_stop(tr_host_t *host) { (void)host; }
 
 const char *tr_update_platform_key(void) { return NULL; }
+void tr_plugins_start_enabled(void) {}
 bool tr_update_launch_terminal(const char *v, const char *u, const char *s) {
     (void)v; (void)u; (void)s; return false;
 }

@@ -2,7 +2,7 @@ import { parseArgs } from 'node:util'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { createApp } from './server/app.js'
 import { systemCredentials } from './server/credentials.js'
 
@@ -25,7 +25,9 @@ const app = createApp({
   credentials: systemCredentials(),
   tailHost,
   tailUser,
-  staticDir: 'dist',
+  // Next to build/, whatever directory the program is started from.
+  staticDir: join(import.meta.dirname, basename(import.meta.dirname) === 'build' ? '../dist' : 'dist'),
+  stop: () => close(),
 })
 let pendingWrites = 0
 if (values.desktop) {

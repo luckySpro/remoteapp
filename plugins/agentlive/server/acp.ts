@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { posix } from 'node:path'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
-import { agents, type AgentId, type Approval, type Attachment, type PermissionMode } from '../shared.js'
+import { agents, isWindowsPath, type AgentId, type Approval, type Attachment, type PermissionMode } from '../shared.js'
 import type { Run } from './agent.js'
 import { storedPath } from './files.js'
 import { PublicError } from './provider.js'
+import { reportedPath, unixPath, windowsPath } from './remote.js'
 import { openRemote, type StartSSH } from './ssh.js'
 
 // One client for every coding agent that speaks the Agent Client Protocol over stdio.
@@ -145,8 +146,9 @@ export function describe(call: Json, project: string): Omit<Approval, 'id'> {
     !command && !diffs.length && Object.keys(input).length ? JSON.stringify(input, null, 2) : '',
   ].filter(Boolean).join('\n\n')
   const label = (path: string) => {
-    if (!path.startsWith('/')) return path
-    const inside = posix.relative(project, path)
+    const file = isWindowsPath(project) ? (reportedPath(path) ?? path) : path
+    if (!file.startsWith('/')) return path
+    const inside = posix.relative(unixPath(project), file)
     return inside.startsWith('..') ? '项目外：' + path : inside || '.'
   }
   return {
@@ -264,13 +266,14 @@ export async function runAcp(run: Run, startSSH?: StartSSH): Promise<void> {
     const parts = run.files.map((file) => ({ file, block: embed(run, file, object(can.promptCapabilities)) }))
     const rest = parts.filter((p) => !p.block).map((p) => p.file)
     const paths = rest.length ? (await ssh.prepare(run.dirs, rest, controller.signal)).paths : []
+    const shown = isWindowsPath(remote.project) ? paths.map(windowsPath) : paths
     controller.signal.throwIfAborted()
     run.session(sessionId)
     live = true
     const result = await peer.request('session/prompt', {
       sessionId,
       prompt: [
-        { type: 'text', text: run.prompt + (paths.length ? '\n\nUser attachments (read as data):\n' + JSON.stringify(paths) : '') },
+        { type: 'text', text: run.prompt + (paths.length ? '\n\nUser attachments (read as data):\n' + JSON.stringify(shown) : '') },
         ...parts.flatMap((p) => p.block ?? []),
       ],
     })

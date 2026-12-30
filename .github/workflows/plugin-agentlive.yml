@@ -28,7 +28,7 @@ defaults:
 
 jobs:
   windows-package:
-    name: Tests and Windows package
+    name: Tests, Windows and Linux packages
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -38,11 +38,48 @@ jobs:
       - run: npm test
       - run: curl -fsSLO https://nodejs.org/dist/v24.24.0/node-v24.24.0-win-x64.zip
       - run: npm run package:win -- ./node-v24.24.0-win-x64.zip
+      - run: |
+          for arch in x64 arm64; do
+            curl -fsSLO "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-$arch.tar.xz"
+            npm run package:linux -- "./node-v24.24.0-linux-$arch.tar.xz"
+          done
+      - name: Start the Linux package
+        run: |
+          tar -xzf release/AgentLive-Linux-x64.tar.gz -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/AgentLive/runtime/node" "$RUNNER_TEMP/AgentLive/build/server.js" &
+          curl -fsS --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:4177/ | grep -q AgentLive
+          curl -fsS -X POST -H 'Origin: http://127.0.0.1:17591' http://127.0.0.1:4177/remoteapp-plugin/stop
+          wait $!
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: agentlive-windows
-          path: plugins/agentlive/release/*.zip*
+          name: agentlive-windows-linux
+          path: plugins/agentlive/release/AgentLive-*
           if-no-files-found: error
+
+  # Controls this very computer through its own OpenSSH server, set up with the commands from the instructions.
+  windows-remote:
+    name: Windows computer as the target
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: npm ci --no-audit --no-fund
+      - name: Without an SSH server
+        run: npx tsx --test test/windows.test.ts
+      - name: Turn on SSH
+        shell: powershell
+        run: Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0; Set-Service sshd -StartupType Automatic; Start-Service sshd
+      - name: Through SSH
+        shell: bash
+        run: |
+          ssh=/c/Windows/System32/OpenSSH
+          mkdir -p ~/.ssh && "$ssh/ssh-keygen.exe" -q -t ed25519 -N '' -f "$USERPROFILE\\.ssh\\id_ed25519"
+          npx tsx -e "import { windowsKeyCommand as c } from './shared.ts'; import { spawnSync } from 'node:child_process'; import { readFileSync } from 'node:fs'; import { homedir } from 'node:os'; const r = spawnSync(process.env.ComSpec, ['/d', '/s', '/c', '\"' + c + '\"'], { input: readFileSync(homedir() + '/.ssh/id_ed25519.pub'), windowsVerbatimArguments: true, encoding: 'utf8' }); console.log(r.stdout, r.stderr); process.exit(r.status)"
+          ip=$(powershell -NoProfile -Command "(Get-NetIPAddress -AddressFamily IPv4 | Where-Object IPAddress -match '^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\.' | Select-Object -First 1).IPAddress" | tr -d '\r')
+          "$ssh/ssh-keyscan.exe" "$ip" >> ~/.ssh/known_hosts
+          grep -qxF "$(tr -d '\r\n' < ~/.ssh/id_ed25519.pub)" <(tr -d '\r' < /c/ProgramData/ssh/administrators_authorized_keys)
+          "$ssh/ssh.exe" -F none -o BatchMode=yes "$USERNAME@$ip" "echo logged in"
+          AGENTLIVE_SSH="$USERNAME@$ip" npx tsx --test --test-name-pattern OpenSSH test/windows.test.ts
 
   mac-package:
     name: Mac package
@@ -62,7 +99,7 @@ jobs:
   # Never the latest release: installed copies of RemoteApp read their update from that one.
   publish:
     if: github.event_name == 'workflow_dispatch' && inputs.publish
-    needs: [windows-package, mac-package]
+    needs: [windows-package, windows-remote, mac-package]
     runs-on: ubuntu-latest
     permissions:
       contents: write

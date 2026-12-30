@@ -2,11 +2,12 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import dns from 'node:dns/promises'
 import { readFileSync } from 'node:fs'
 import { posix, win32 } from 'node:path'
-import { agents, MAX_BYTES, sshNotices, type AgentId, type Attachment, type ClaudePlanUsage, type LoginStatus, type Remote, type SSHHost, type UsageLogin } from '../shared.js'
-import { parseHostSessions, parseProjects, parseSessions, scanCommand, scanScript } from './discovery.js'
+import { gzipSync } from 'node:zlib'
+import { agents, isWindowsPath, MAX_BYTES, sshNotices, type AgentId, type Attachment, type ClaudePlanUsage, type LoginStatus, type Remote, type SSHHost, type UsageLogin } from '../shared.js'
+import { parseHostSessions, parseProjects, parseSessions, scanCommand, scanScript, windowsScanCommand, windowsScanScript } from './discovery.js'
 import { storedPath, type Folders } from './files.js'
 import { PublicError } from './provider.js'
-import { privateIP, tailIP, type Transfer } from './remote.js'
+import { privateIP, tailIP, unixPath, type Transfer } from './remote.js'
 import { queryPlanUsage } from './usage.js'
 
 export type StartSSH = (args: string[], signal: AbortSignal) => ChildProcessWithoutNullStreams
@@ -25,6 +26,15 @@ const startSSH: StartSSH = (args, signal) =>
 // OpenSSH sends one string to the login shell even with shell:false locally.
 // Variable values are quoted positional arguments to fixed scripts, never snippets of code.
 const quote = (s: string) => "'" + s.replaceAll("'", "'\\''") + "'"
+// OpenSSH on Windows starts cmd.exe or PowerShell, which read quotes and variables differently. Both pass this
+// line on unchanged: the script and its values travel as base64, and Git runs them with the Bash it comes with.
+// `bash <(…)` keeps stdin free for the data channel.
+const gitBash = (script: string, params: string[]) => {
+  const source = 'unset GIT_PREFIX GIT_DIR GIT_WORK_TREE GIT_CONFIG_PARAMETERS\nset -- ' + params.map(quote).join(' ') + '\n' + script
+  const cmd = `git -c "alias.agentlive=!bash -c 'bash <(echo ${gzipSync(source).toString('base64')}|base64 -d|gzip -dc)'" agentlive`
+  if (cmd.length > 8000) throw new PublicError('发给 Windows 电脑的命令过长。') // cmd.exe reads 8191 characters.
+  return cmd
+}
 const account = `
 set -eu
 unset CDPATH
@@ -52,7 +62,7 @@ exec "$SHELL" -lic 'exec /bin/sh -c "$@" <&3 >&4 3<&- 4>&-' agentlive "$@" 3<&0 
 `
 // Fixed commands only. Package managers often install where a non-interactive SSH shell does not look.
 const findAgent = `
-for dir in "$home/.local/bin" /opt/homebrew/bin /usr/local/bin "$home/.npm-global/bin" "$home/.opencode/bin" "$home/.bun/bin" "$home"/.nvm/versions/node/*/bin; do
+for dir in "$home/.local/bin" /opt/homebrew/bin /usr/local/bin "$home/.npm-global/bin" "$home/AppData/Roaming/npm" "$home/AppData/Local/Microsoft/WinGet/Links" "$home/.opencode/bin" "$home/.bun/bin" "$home"/.nvm/versions/node/*/bin; do
   [ ! -d "$dir" ] || PATH="$PATH:$dir"
 done
 export PATH
@@ -141,10 +151,13 @@ const failure = (code: number | null, verifying?: string) => {
   if (code === 255) return new PublicError(sshNotices.connection)
   return new PublicError('远端操作失败，请检查 SSH 环境和项目权限。')
 }
+const windowsFailure = () =>
+  new PublicError('那台 Windows 电脑上的操作没有完成。请确认已安装 Git for Windows（winget install Git.Git），安装后重启过那台电脑，并且目录可以访问。')
 const missingClient = () => new PublicError('控制端找不到系统 ssh 客户端。')
 
 async function openChannel(remote: SSHHost | Remote, start: StartSSH = startSSH) {
-  const project = 'project' in remote ? remote.project : undefined
+  const project = 'project' in remote ? unixPath(remote.project) : undefined
+  const windows = 'project' in remote ? isWindowsPath(remote.project) : !!remote.windows
   const host = remote.address.split('@')[1]
   const args = [
     '-F',
@@ -179,22 +192,17 @@ async function openChannel(remote: SSHHost | Remote, start: StartSSH = startSSH)
   const launch = (script: string, params: string[], signal: AbortSignal, agent = false) => {
     signal.throwIfAborted()
     const usage = script === usageCommand || script === savedUsageCommand
-    if (project === undefined && script !== scanCommand && !usage)
+    const scan = script === scanCommand || script === windowsScanCommand
+    if (project === undefined && !scan && !usage)
       throw new PublicError('请先选择远端项目。')
     const claude = script === startClaude || script === loginStatus || usage
-    const terminal = (claude || agent || script === scanCommand) && !!remote.terminal
+    const terminal = (claude || agent || scan) && !!remote.terminal && !windows
     const resolve = agent ? findAgent : claude || script === preflight ? findCli(terminal) : ''
-    const cmd = [
-      '/bin/sh',
-      '-c',
-      ...(terminal ? [terminalShell, 'agentlive'] : []),
-      (project !== undefined ? enter : usage ? account : 'set -eu\n') + resolve + script,
-      'agentlive',
-      ...(project !== undefined ? [project] : []),
-      ...params,
-    ]
-      .map(quote)
-      .join(' ')
+    const source = (project !== undefined ? enter : usage ? account : 'set -eu\n') + resolve + script
+    const values = [...(project !== undefined ? [project] : []), ...params]
+    const cmd = windows
+      ? gitBash(source, values)
+      : ['/bin/sh', '-c', ...(terminal ? [terminalShell, 'agentlive'] : []), source, 'agentlive', ...values].map(quote).join(' ')
     const child = start([...args, '--', remote.address, cmd], signal)
     child.stderr.resume()
     return child
@@ -229,24 +237,28 @@ async function openChannel(remote: SSHHost | Remote, start: StartSSH = startSSH)
       })
       child.on('close', (code) => {
         if (code !== 0)
-          reject(failure(code, script === preflight ? project : undefined))
+          reject(windows && !(code && (code === 255 || (code > 40 && code < 48))) ? windowsFailure() : failure(code, script === preflight ? project : undefined))
         else resolve(Buffer.concat(chunks))
       })
       child.stdin.end(input)
     })
   }
+  const scan = (kind: string, path = '', selected = '', limit = 2 * 1024 ** 2) =>
+    windows
+      ? run(windowsScanCommand, [kind, path, selected], undefined, Buffer.from(windowsScanScript, 'utf16le').toString('base64'), limit)
+      : run(scanCommand, [kind, path, selected], undefined, scanScript, limit)
 
-  return { run, launch }
+  return { run, launch, scan }
 }
 
 export async function scanProjects(host: SSHHost, start?: StartSSH) {
-  const { run } = await openChannel(host, start)
-  return parseProjects(await run(scanCommand, ['projects', '', ''], undefined, scanScript, 2 * 1024 ** 2))
+  const { scan } = await openChannel(host, start)
+  return parseProjects(await scan('projects'))
 }
 
 export async function scanHostSessions(host: SSHHost, start?: StartSSH) {
-  const { run } = await openChannel(host, start)
-  return parseHostSessions(await run(scanCommand, ['sessions', '', ''], undefined, scanScript, 2 * 1024 ** 2))
+  const { scan } = await openChannel(host, start)
+  return parseHostSessions(await scan('sessions'))
 }
 
 export async function readRemoteUsage(host: SSHHost, signal: AbortSignal, login: UsageLogin, start?: StartSSH): Promise<ClaudePlanUsage> {
@@ -281,8 +293,8 @@ export async function readRemoteUsage(host: SSHHost, signal: AbortSignal, login:
 }
 
 export async function scanSessions(remote: Remote, selected = '', start?: StartSSH) {
-  const { run } = await openChannel(remote, start)
-  return parseSessions(await run(scanCommand, ['sessions', remote.project, selected], undefined, scanScript, 384 * 1024))
+  const { scan } = await openChannel(remote, start)
+  return parseSessions(await scan('sessions', remote.project, selected, 384 * 1024))
 }
 
 export async function openRemote(remote: Remote, start?: StartSSH) {
@@ -299,10 +311,10 @@ export async function openRemote(remote: Remote, start?: StartSSH) {
     async verify(additional: string[] = []) {
       // Check all new directories for one host in one SSH connection. Paths cannot contain newlines.
       const result = (
-        await run(preflight, [], undefined, additional.map((path) => path + '\n').join(''))
+        await run(preflight, [], undefined, additional.map((path) => unixPath(path) + '\n').join(''))
       ).toString()
-      if (result.startsWith('invalid:') && additional.includes(result.slice(8)))
-        throw new PublicError('远端项目不可访问，请检查真实目录：' + result.slice(8))
+      const invalid = result.startsWith('invalid:') && additional.find((path) => unixPath(path) === result.slice(8))
+      if (invalid) throw new PublicError('远端项目不可访问，请检查真实目录：' + invalid)
       if (result !== 'agentlive') throw new PublicError('远端登录脚本输出了额外内容，无法使用 SSH 数据通道。')
     },
     async prepare(local: Folders, files: Attachment[], signal: AbortSignal) {

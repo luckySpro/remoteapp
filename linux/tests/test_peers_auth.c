@@ -1,4 +1,5 @@
 #include "host/tr_host_internal.h"
+#include "host/tr_plugins.h"
 #include "host/tr_tailscale_proxy_peer.h"
 #include "tr_json.h"
 #include "tr_settings.h"
@@ -79,6 +80,8 @@ void tailrtc_get_stats(tailrtc_t *rtc, tailrtc_stats_t *out) {
     if (out) memset(out, 0, sizeof(*out));
 }
 const char *tr_update_platform_key(void) { return NULL; }
+const char *tr_plugins_act(const char *action, const char *id) { (void)action; (void)id; return NULL; }
+char *tr_plugins_state(size_t *len) { *len = 2; return strdup("{}"); }
 void tr_host_handle_unlock(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req) {
     (void)host; (void)req;
     tailhttp_send_json(conn, 200, "{}", 2, NULL);

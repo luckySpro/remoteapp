@@ -4,6 +4,7 @@
 #include "HttpClient.h"
 #include "I18n.h"
 #include "Json.h"
+#include "Plugins.h"
 #include "SettingsStore.h"
 #include "Tailnet.h"
 #include "VirtualDisplay.h"
@@ -31,6 +32,7 @@ constexpr wchar_t kPortProp[] = L"RemoteApp.ApiPort";
 constexpr UINT msgCheckUpdates = WM_APP + 20;
 constexpr UINT msgServiceDone = WM_APP + 21;
 constexpr UINT msgDriverDone = WM_APP + 22;
+constexpr UINT msgPlugins = WM_APP + 23;
 constexpr UINT_PTR timerShow = 1, timerLoad = 2;
 constexpr int kWidth = 540, kHeight = 720;
 
@@ -60,7 +62,7 @@ std::wstring text(tv::i18n::Key key) { return tv::i18n::tr(tv::resolvedLanguage(
 
 std::wstring pageUrl(bool shell) {
     auto url = origin() + L"/host.html#k=" + tv::i18n::toWide(tv::settings::readLocalKey()) + L"&shell=win";
-    if (shell) url += L"&can=unlock,vdd&pid=" + std::to_wstring(GetCurrentProcessId());
+    if (shell) url += L"&can=unlock,vdd,plugins&pid=" + std::to_wstring(GetCurrentProcessId());
     if (checkOnLoad) url += L"&check=1";
     if (settingsOnLoad) url += L"&page=settings";
     return url;
@@ -183,6 +185,18 @@ void installDriver() {
     }).detach();
 }
 
+// Removing a plugin or starting it can take a moment, so the window does not wait for it.
+void askPlugins(std::string action, std::string id) {
+    std::thread([owner = window, action = std::move(action), id = std::move(id)] {
+        const auto error = action.empty() ? std::string() : tv::plugins::act(action, id);
+        auto reply = tv::MutJsonDoc::object();
+        if (!error.empty()) reply.root().set("error", error);
+        auto json = std::make_unique<std::wstring>(tv::i18n::toWide(
+            "{\"plugins\":" + tv::plugins::state() + ",\"reply\":" + reply.dump() + "}"));
+        if (PostMessageW(owner, msgPlugins, 0, reinterpret_cast<LPARAM>(json.get()))) json.release();
+    }).detach();
+}
+
 void receive(const std::wstring &raw) {
     const int size = WideCharToMultiByte(CP_UTF8, 0, raw.data(), int(raw.size()), nullptr, 0, nullptr, nullptr);
     std::string json(size_t((std::max)(size, 0)), '\0');
@@ -220,6 +234,8 @@ void receive(const std::wstring &raw) {
         changeService(message.boolean("value", false));
     } else if (action == "vdd") {
         installDriver();
+    } else if (action == "plugins") {
+        askPlugins(value.str("action"), value.str("id"));
     } else if (action == "reload") {
         // The host restarted and has a new key.
         const ULONGLONG since = GetTickCount64() - lastLoad;
@@ -379,6 +395,11 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
             MessageBoxW(w, text(a ? tv::i18n::Key::ErrEnableRemoteUnlock : tv::i18n::Key::ErrDisableRemoteUnlock).c_str(),
                         L"RemoteApp", MB_ICONWARNING);
         }
+        return 0;
+    }
+    case msgPlugins: {
+        std::unique_ptr<std::wstring> json(reinterpret_cast<std::wstring *>(b));
+        if (json && view) view->PostWebMessageAsJson(json->c_str());
         return 0;
     }
     case msgDriverDone: {

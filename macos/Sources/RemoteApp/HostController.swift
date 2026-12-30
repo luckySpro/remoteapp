@@ -325,6 +325,13 @@ final class HostController {
                 var payload: [String: Any] = ["ok": checkError == nil, "update": AppUpdater.shared.remoteStatusPayload()]
                 if let checkError { payload["error"] = checkError }
                 response = payload
+            case ("GET", "/api/plugins"), ("POST", "/api/plugins"):
+                guard req.local else { throw PlatformError("Local access required.", status: 403) }
+                if req.method == "POST" {
+                    let body = try JSONObject.decode(req.body)
+                    try await PluginManager.shared.act(body["action"] as? String ?? "", id: body["id"] as? String ?? "")
+                }
+                response = PluginManager.shared.state()
             case ("POST", "/api/settings"):
                 response = try await handleSettingsPost(req)
             case ("POST", "/api/direct"):

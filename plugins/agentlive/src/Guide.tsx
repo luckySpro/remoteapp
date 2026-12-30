@@ -1,4 +1,5 @@
 import { BookOpen } from 'lucide-react'
+import { windowsKeyCommand } from '../shared.js'
 import { CopyText, Modal } from './ui.js'
 
 export function Command({ text }: { text: string }) {
@@ -11,7 +12,7 @@ export function Command({ text }: { text: string }) {
 }
 
 // `login` is what the person typed so far in the form, such as "@10.144.144.2" or "dev@mini.example.ts.net".
-export function PrepareSteps({ login = '', port = 22 }: { login?: string; port?: number }) {
+export function PrepareSteps({ login = '', port = 22, windows }: { login?: string; port?: number; windows?: boolean }) {
   const [user, host] = login.trim().split('@')
   const target = (user || '用户名') + '@' + (host || '电脑地址')
   const on = port === 22 ? '' : `-p ${port} `
@@ -19,6 +20,7 @@ export function PrepareSteps({ login = '', port = 22 }: { login?: string; port?:
   const copyKey = navigator.platform.startsWith('Win')
     ? `Get-Content "$HOME\\.ssh\\id_*.pub" | ssh ${on}${target} "umask 077; mkdir -p .ssh; tr -d '\\r' >> .ssh/authorized_keys"`
     : `ssh-copy-id ${on}${target}`
+  if (windows) return <WindowsSteps ssh={`ssh ${on}${target}`} />
   return (
     <ol className="guideSteps">
       <li>
@@ -45,6 +47,37 @@ export function PrepareSteps({ login = '', port = 22 }: { login?: string; port?:
   )
 }
 
+function WindowsSteps({ ssh }: { ssh: string }) {
+  const key = navigator.platform.startsWith('Win') ? 'Get-Content "$HOME\\.ssh\\id_ed25519.pub"' : 'cat ~/.ssh/id_ed25519.pub'
+  return (
+    <ol className="guideSteps">
+      <li>
+        <strong>在那台 Windows 电脑上打开 SSH</strong>
+        右键开始菜单，打开「终端（管理员）」，运行：
+        <Command text="Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0; Set-Service sshd -StartupType Automatic; Start-Service sshd" />
+      </li>
+      <li>
+        <strong>在那台电脑上装 Git 和编程助手</strong>
+        需要用到 Git 自带的 Bash。装完后<b>重启那台电脑</b>，再运行一次 <code>claude</code> 完成登录。
+        <Command text="winget install --id Git.Git -e" />
+        <Command text="irm https://claude.ai/install.ps1 | iex" />
+      </li>
+      <li>
+        <strong>在这台电脑上配置免密登录</strong>
+        {navigator.platform.startsWith('Win') && '在 PowerShell 里运行。'}
+        还没有 SSH 密钥时先运行第一行，一路回车。第二行把这台电脑的公钥加到那台电脑，会让你核对指纹，并输入一次 Windows 密码（不是 PIN）。
+        <Command text="ssh-keygen -t ed25519" />
+        <Command text={`${key} | ${ssh} '${windowsKeyCommand}'`} />
+      </li>
+      <li>
+        <strong>试一下</strong>
+        不用输密码就显示版本号，说明已经准备好。
+        <Command text={`${ssh.replace('ssh ', 'ssh -F none ')} "claude --version"`} />
+      </li>
+    </ol>
+  )
+}
+
 export function Guide({ close }: { close: () => void }) {
   return (
     <Modal title="使用说明" icon={<BookOpen />} close={close} wide>
@@ -52,6 +85,10 @@ export function Guide({ close }: { close: () => void }) {
         <p>在这台电脑上给另一台电脑里的 Claude Code、GPT（Codex）、Gemini 等编程助手派任务。只传文字和文件，延时高也能用；需要看画面时，再用 RemoteApp 打开那台电脑的窗口。</p>
         <h3>第一次使用：每台被控电脑准备一次</h3>
         <PrepareSteps />
+        <details className="prepare">
+          <summary>被控电脑是 Windows</summary>
+          <PrepareSteps windows />
+        </details>
         <h3>使用 GPT、Gemini 等其他助手</h3>
         <ul className="guideSteps">
           <li>点输入框左下角的助手名称，可选 Claude、GPT（Codex）、Gemini、Copilot、OpenCode、通义千问。选中后会显示要在那台电脑上运行的安装和登录命令。</li>
@@ -76,7 +113,7 @@ export function Guide({ close }: { close: () => void }) {
           <li><strong>SSH 连接失败</strong>重新运行上面「试一下」的命令，按它的提示处理。</li>
           <li><strong>找不到 claude</strong>在被控电脑上重新安装 Claude Code，再试一次。</li>
           <li><strong>提示认证失败</strong>打开「主机与项目 → 连接检查」，点「检查 Claude 登录」，再试「用终端环境检查」。</li>
-          <li><strong>Windows 被控电脑</strong>暂不支持直接使用，可以在其中的 WSL 里开启 SSH 后手动添加。</li>
+          <li><strong>Windows 被控电脑</strong>提示操作没有完成时，先确认装了 Git for Windows，并在安装后重启过那台电脑。项目目录写成 <code>C:\Users\名字\项目</code> 的形式。</li>
         </ul>
         <div className="notice">命令以你填写的 SSH 账号运行，拥有该账号的全部权限，那台电脑锁屏时也能执行。翻译供应商是可选的，不配置时消息原样发给编程助手。</div>
       </div>

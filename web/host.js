@@ -2,7 +2,7 @@
 // The shell opens /host.html#k=<local key>&shell=<mac|win>&can=<comma list>, or #t=<ticket> on Linux.
 import { measure, nameFromAddress, parseDeviceAddress, readDevices } from './address.js';
 import { ICON } from './launcher-icons.js';
-import { findPlugins, pluginLink, worksOn } from './plugins.js';
+import { findPlugins, pluginLink, readOffer, stopPlugin, worksOn } from './plugins.js';
 import { qrSvg } from './qr.js';
 
 const SKINS = [['glass', '液态玻璃', 'Liquid glass'], ['obsidian', '暗夜微光', 'Night glow'], ['swiss', '瑞士极简', 'Swiss'], ['bento', '柔和便当盒', 'Soft bento'], ['terminal', '极客面板', 'Terminal']];
@@ -31,10 +31,12 @@ const CAN = new Set((session.get('can') || '').split(','));
 const MAC = SHELL === 'mac';
 document.body.classList.add(SHELL);
 
-const ui = { page: 'main', net: read('localStorage', 'remoteapp.net') || 'ts', pick: '', edit: false, copied: false, address: '', etAddress: '', chosen: false, message: '', gone: '', busy: new Set(), checking: false, add: false, bad: false };
+const ui = { page: 'main', net: read('localStorage', 'remoteapp.net') || 'ts', pick: '', edit: false, copied: false, address: '', etAddress: '', chosen: false, message: '', gone: '', busy: new Set(), checking: false, add: false, bad: false, plugin: '', confirm: null };
 let host = null;
 let peers = null;
 let plugins = [];
+/** What can be installed and what is, as the program around this page knows it. */
+let store = null;
 /**
  * The computers this one controls, exactly as saved: showing them asks nobody. The list stays here and travels
  * only in the links this window opens. `id`, `type`, `network`, `wake` and `ip` are kept from the search that found the computer.
@@ -134,8 +136,8 @@ function titleBar(page) {
     : '';
   const middle = page === 'main'
     ? seg('net', hasEasyTier() ? [['ts', 'Tailscale'], ['et', 'EasyTier'], ['lan', T('局域网 / VPN', 'LAN / VPN')]] : [['ts', 'Tailscale'], ['lan', T('局域网 / VPN', 'LAN / VPN')]], activeNet(), T('连接方式', 'Connection'), 'seg dots')
-    : `<b class="wt">${page === 'settings' ? T('设置', 'Settings') : 'RemoteApp'}</b>`;
-  const left = page === 'settings' ? button('back', ic('back', 16) + T('返回', 'Back'), 'ghost') : '';
+    : `<b class="wt">${page === 'settings' ? T('设置', 'Settings') : page === 'plugins' ? T('插件', 'Plugins') : 'RemoteApp'}</b>`;
+  const left = page === 'settings' || page === 'plugins' ? button('back', ic('back', 16) + T('返回', 'Back'), 'ghost') : '';
   return `<div class="tbar"><div class="tl">${left}</div>${middle}<div class="tr">${status}</div></div>`;
 }
 
@@ -315,12 +317,61 @@ function mainPage() {
   return out;
 }
 
-/** Every plugin says how to use it, before it is installed and while it runs. */
-function pluginRows() {
-  const guide = (url) => button('open', T('使用说明', 'How to use'), 'act', url);
-  const running = plugins.map((plugin) => row(esc(T(plugin.zh, plugin.en)), T('正在运行。在“我控制的电脑”里点“', 'Running. Click “') + esc(T(plugin.zh, plugin.en)) + T('”使用', '” next to a computer to use it'), guide(plugin.origin + plugin.help)));
-  if (!plugins.some((plugin) => plugin.id === 'agentlive')) running.push(row(T('开发', 'Develop'), T('给其他电脑上的 Claude Code、GPT（Codex）、Gemini 等编程助手派任务。需要单独下载，启动后电脑列表里会出现“开发”按钮', 'Give tasks to Claude Code, Codex, Gemini and other coding agents on your other computers. A separate download that adds a “Develop” button to each computer while it runs'), guide('https://github.com/luckySpro/remoteapp/tree/HEAD/plugins/agentlive')));
-  return running;
+const PLUGIN_ERRORS = {
+  'The download was interrupted.': '下载中断了。请检查网络后重试。',
+  'The download is damaged.': '下载的文件不完整，没有安装。请重试。',
+  'The package cannot be unpacked.': '安装包解压失败。请检查磁盘空间后重试。',
+  'The plugin folder cannot be written.': '插件文件夹写不进去。请检查磁盘空间，并确认插件已经停止。',
+  'The plugin folder cannot be removed.': '插件文件夹删不掉。请确认插件已经停止。',
+  'The plugin is still running.': '插件还在运行。请先停止它。',
+  'This version of the plugin has to be closed by hand.': '这个旧版本不能从这里停止。请先手动退出它，再安装新版。',
+  'The plugin did not start.': '插件没有启动。请更新或重新安装它。',
+  'This plugin is not available for this computer.': '这个插件不支持这台电脑的系统。',
+  'Another plugin is being installed.': '正在安装另一个插件，请稍等。',
+  'The plugin list is not signed by RemoteApp.': '插件列表的签名不对，没有使用它。',
+};
+const pluginError = (text) => T(PLUGIN_ERRORS[text] || text, text);
+const megabytes = (size) => `${size < 1e7 ? (size / 1e6).toFixed(1) : Math.round(size / 1e6)} MB`;
+
+/** Plugins are listed with their size before anything is downloaded. Every one says how to use it, installed or not. */
+function pluginList() {
+  const { catalog, platform = '', installed = {}, loading, error, job, failed } = store || {};
+  const offers = (catalog?.plugins || []).map((item) => readOffer(item, platform)).filter(Boolean);
+  // One that is running or installed is shown even when the list cannot be read.
+  for (const id of new Set([...Object.keys(installed), ...plugins.map((item) => item.id)])) {
+    const live = plugins.find((item) => item.id === id);
+    if (!offers.some((item) => item.id === id)) offers.push({ id, name: live || { zh: id, en: id }, about: { zh: '', en: '' }, help: '', version: '', size: 0 });
+  }
+  const working = Boolean(job || ui.plugin);
+  const cards = offers.map(({ id, name, about, help, version, size }) => {
+    const live = plugins.find((item) => item.id === id);
+    const own = installed[id];
+    const newer = own && version && version !== own;
+    const installing = job?.id === id;
+    const state = installing ? (job.state === 'downloading' ? T(`正在下载 ${Math.round(job.progress * 100)}%`, `Downloading ${Math.round(job.progress * 100)}%`) : T('正在安装', 'Installing'))
+      : ui.plugin === id ? T('请稍等', 'One moment')
+        : live ? T('正在运行', 'Running') : own ? T('已停止', 'Stopped') : version ? T('未安装', 'Not installed') : T('不支持这台电脑的系统', 'Not available for this computer');
+    const facts = [state, own && T('版本 ', 'Version ') + own, (!own || newer) && size && (installing ? T('共 ', 'of ') : T('下载 ', 'Download ')) + megabytes(size)].filter(Boolean).join(T('，', ', '));
+    const act = (name, label, cls = 'act sub') => button(name, label, cls, id, working ? 'disabled' : '');
+    const guide = live ? live.origin + live.help : help;
+    const problem = failed?.id === id ? failed.error : '';
+    return `<div class="row full plug"><div class="ph"><span class="hi">${ic(id === 'mount' ? 'folder' : 'code')}</span><div><b>${esc(T(name.zh, name.en))}</b><small>${esc(facts)}</small></div>${live ? '<i class="on"></i>' : ''}</div>
+     ${about.zh ? `<small>${esc(T(about.zh, about.en))}</small>` : ''}
+     ${installing ? `<div class="prog"><i style="width:${job.state === 'downloading' ? Math.round(job.progress * 100) : 100}%"></i></div>` : ''}
+     ${problem ? `<small class="err" role="alert">${esc(pluginError(problem))}</small>` : ''}
+     ${ui.confirm?.id === id ? `<div class="ask" role="alert"><small>${ui.confirm.what === 'remove' ? T('确定卸载？它的设置会保留。', 'Uninstall it? Its settings are kept.') : T('它正在工作。现在停止会中断正在做的事。', 'It is working on something. Stopping interrupts that.')}</small><div class="acts">${button('plugno', T('取消', 'Cancel'), 'act sub')}${button('plugyes', ui.confirm.what === 'remove' ? T('卸载', 'Uninstall') : T('仍然停止', 'Stop anyway'), 'act')}</div></div>`
+    : `<div class="acts">${guide ? button('open', T('使用说明', 'How to use'), 'act sub', guide) : ''}${!own ? '' : act('plugremove', T('卸载', 'Uninstall'))}${live ? act('plugstop', T('停止', 'Stop')) + button('open', T('打开', 'Open'), 'act sub', live.origin) : own ? act('plugstart', T('启动', 'Start'), newer ? 'act sub' : 'act') : ''}${newer && !installing ? act('pluginstall', T(`更新到 ${esc(version)}`, `Update to ${esc(version)}`), 'act') : !own && !live && version && !installing ? act('pluginstall', problem ? T('重试', 'Try again') : T('下载并安装', 'Download and install'), 'act') : ''}</div>`}</div>`;
+  });
+  if (cards.length) return cards;
+  if (!managed()) return [row(T('现在不能管理插件', 'Plugins cannot be managed here'), T('请在 RemoteApp 自己的窗口里打开这一页。', 'Open this page in the window of RemoteApp itself.'))];
+  if (!store || loading) return [row(T('正在读取插件列表', 'Reading the list of plugins'), '', '<i class="spin"></i>')];
+  return [row(T('没有读到插件列表', 'The list of plugins could not be read'), error && error !== 'offline' ? esc(pluginError(error)) : T('需要能打开 github.com。请检查网络后重试。', 'github.com has to be reachable. Check the network and try again.'), button('plugrefresh', T('重试', 'Try again'), 'act'))];
+}
+
+function pluginsPage() {
+  return `<p class="lead">${T('插件是单独下载的程序，装在你面前的这台电脑上。不装插件，RemoteApp 的大小和功能都不变。', 'Plugins are separate downloads for the computer you sit at. Without them RemoteApp stays as it is.')}</p>`
+    + `<div class="list rows">${pluginList().join('')}</div>`
+    + `<p class="lead">${T('插件运行时，“我控制的电脑”里每台电脑旁边会多出它的按钮。', 'While a plugin runs, its button appears next to each computer under “Computers I control”.')}</p>`;
 }
 
 function settingsPage() {
@@ -344,7 +395,7 @@ function settingsPage() {
     host.autoUpdate != null && row(T('自动更新', 'Automatic updates'), T('没有人连接时安装', 'Installed when nobody is connected'), sw('auto', host.autoUpdate, T('自动更新', 'Automatic updates'))),
     row(T('语言', 'Language'), '', seg('lang', [['', T('跟随系统', 'System')], ['zh-Hans', '中文'], ['en', 'English']], language, T('语言', 'Language'))),
   ) + section(T('插件', 'Plugins')) + rows(
-    ...pluginRows(),
+    row(T('插件管理', 'Manage plugins'), plugins.length ? T('正在运行：', 'Running: ') + esc(plugins.map((item) => T(item.zh, item.en)).join(T('、', ', '))) : T('远程开发、挂载其他电脑的文件夹，按需下载', 'Remote development, folders of other computers and more, as separate downloads'), button('plugins', T('打开', 'Open'), 'act')),
   ) + section(T('关于', 'About')) + rows(
     row('RemoteApp ' + esc(update.current), T('开源软件，AGPL-3.0 许可，基于 TailRemote 修改', 'Open source, AGPL-3.0, based on TailRemote'), update.available ? button('update', T(`更新到 ${esc(update.available)}`, `Update to ${esc(update.available)}`), 'act') : button('check', ui.checking ? T('正在检查', 'Checking') : T('检查更新', 'Check for updates'), 'act', '', ui.checking ? 'disabled' : '')),
     row(T('源代码', 'Source code'), 'github.com/luckySpro/remoteapp', button('open', T('打开', 'Open'), 'act', 'https://github.com/luckySpro/remoteapp')),
@@ -370,7 +421,7 @@ function render() {
     html = titleBar('wait') + '<div class="wbody"></div>';
   } else {
     page = firstRun() ? 'first' : ui.page;
-    const body = page === 'first' ? firstPage() : page === 'settings' ? settingsPage() : mainPage();
+    const body = page === 'first' ? firstPage() : page === 'settings' ? settingsPage() : page === 'plugins' ? pluginsPage() : mainPage();
     html = titleBar(page) + `<div class="wbody">${body}</div>` + (page === 'main' ? footer() + (ui.add ? addSheet() : '') : '');
   }
   if (html === drawn) return;
@@ -468,14 +519,84 @@ function checkDevices(now = false, which = devices) {
 }
 
 let pluginsKey = '[]';
-async function checkPlugins() {
-  if (document.hidden) return;
+async function checkPlugins(always = false) {
+  if (document.hidden && !always) return;
   const next = await findPlugins();
   if (JSON.stringify(next) === pluginsKey) return;
   pluginsKey = JSON.stringify(next);
   plugins = next;
   render();
 }
+
+/* On Windows the host can be a service, so there the window itself installs and starts plugins. */
+const inWindow = CAN.has('plugins') && Boolean(window.chrome?.webview);
+const managed = () => inWindow || SHELL !== 'win';
+let answers = [];
+if (inWindow) {
+  window.chrome.webview.addEventListener('message', ({ data }) => {
+    if (data?.plugins) answers.shift()?.(data);
+  });
+}
+/** Asks one thing after the other, so that an answer cannot be taken for another one. */
+let asking = Promise.resolve();
+function askPlugins(action = '', id = '') {
+  const next = asking.catch(() => {}).then(async () => {
+    if (!inWindow) { store = await api('/api/plugins', action ? { action, id } : undefined); return; }
+    const answer = await new Promise((resolve, reject) => {
+      answers = [resolve];
+      setTimeout(reject, 60000, new Error(T('没有回应，请重试。', 'No answer. Try again.')));
+      native('plugins', { action, id });
+    });
+    store = answer.plugins;
+    if (answer.reply?.error) throw new Error(answer.reply.error);
+  });
+  asking = next;
+  return next;
+}
+
+/** The list is read only while its page is open, and more often while something is being installed. */
+let pluginTimer = 0;
+async function watchPlugins() {
+  clearTimeout(pluginTimer);
+  if (ui.page !== 'plugins' || !managed()) return;
+  try { if (!document.hidden) await askPlugins(); } catch { /* the next one may work */ }
+  await checkPlugins();
+  render();
+  clearTimeout(pluginTimer);
+  pluginTimer = setTimeout(watchPlugins, store?.job || store?.loading ? 500 : 4000);
+}
+
+async function pluginWork(id, work) {
+  ui.plugin = id;
+  ui.confirm = null;
+  render();
+  try {
+    await work();
+  } catch (error) {
+    toast(pluginError(error.message));
+  } finally {
+    ui.plugin = '';
+    watchPlugins();
+  }
+}
+
+/** A plugin that is busy is stopped only after asking. Returns whether it has ended. */
+async function endPlugin(id, what, force = false) {
+  const live = plugins.find((item) => item.id === id);
+  if (!live) return true;
+  if (await stopPlugin(live, force)) { ui.confirm = { id, what }; return false; }
+  for (let i = 0; i < 40 && plugins.some((item) => item.id === id); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    await checkPlugins(true);
+  }
+  if (plugins.some((item) => item.id === id)) throw new Error('The plugin is still running.');
+  return true;
+}
+const PLUGIN_WORK = {
+  install: async (id, force) => { if (await endPlugin(id, 'install', force)) await askPlugins('install', id); },
+  stop: async (id, force) => { if (await endPlugin(id, 'stop', force)) await askPlugins('stopped', id); },
+  remove: async (id, force) => { if (await endPlugin(id, 'removenow', force)) await askPlugins('remove', id); },
+};
 
 async function during(name, work) {
   ui.busy.add(name);
@@ -514,7 +635,24 @@ let copyTimer = 0;
 const ACT = {
   net: (value) => { ui.net = value; write('localStorage', 'remoteapp.net', value); },
   settings: () => { ui.page = 'settings'; },
-  back: () => { ui.page = 'main'; ui.edit = false; ui.message = ''; },
+  plugins: () => { ui.page = 'plugins'; ui.confirm = null; watchPlugins(); },
+  plugrefresh: async () => { await askPlugins('refresh'); watchPlugins(); },
+  pluginstall: (id) => pluginWork(id, () => PLUGIN_WORK.install(id)),
+  plugstart: (id) => pluginWork(id, async () => {
+    await askPlugins('start', id);
+    for (let i = 0; i < 40 && !plugins.some((item) => item.id === id); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      await checkPlugins(true);
+    }
+  }),
+  plugstop: (id) => pluginWork(id, () => PLUGIN_WORK.stop(id)),
+  plugremove: (id) => { ui.confirm = { id, what: 'remove' }; },
+  plugno: () => { ui.confirm = null; },
+  plugyes: () => {
+    const { id, what } = ui.confirm;
+    return pluginWork(id, () => (what === 'remove' ? PLUGIN_WORK.remove(id) : PLUGIN_WORK[what === 'removenow' ? 'remove' : what](id, true)));
+  },
+  back: () => { ui.page = ui.page === 'plugins' ? 'settings' : 'main'; ui.edit = false; ui.message = ''; },
   pick: (value) => { ui.pick = value; ui.message = ''; render(); $('pw')?.focus(); },
   start: async () => {
     const free = ui.pick === 'free';
@@ -612,6 +750,7 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'Enter' && event.target.id === 'newurl') document.querySelector('[data-act=adddev]').click();
   if (event.key === 'Enter' && event.target.id === 'port') event.target.blur();
   if (event.key === 'Escape' && ui.add) { ACT.add(); render(); return; }
+  if (event.key === 'Escape' && ui.page === 'plugins') { ACT.back(); render(); return; }
   if (event.key === 'Escape' && ui.page === 'settings') { ACT[ui.edit ? 'cancelpw' : 'back'](); render(); }
 });
 document.addEventListener('mousedown', (event) => {
