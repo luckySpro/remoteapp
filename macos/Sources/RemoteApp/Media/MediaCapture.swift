@@ -196,6 +196,29 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
+    /// What can be captured. While the privacy screen is on, RemoteApp has to be part of it to be left out, and the
+    /// system lists its new windows only a moment after they were ordered in.
+    @MainActor
+    private static func shareableContent() async throws -> SCShareableContent {
+        let deadline = ProcessInfo.processInfo.systemUptime + 3
+        var tries = 1
+        while true {
+            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            guard PrivacyScreen.shared.isOn else { return content }
+            if content.applications.contains(where: { $0.processID == getpid() }) {
+                if tries > 1 { NSLog("RemoteApp: privacy screen listed after %d tries", tries) }
+                return content
+            }
+            if ProcessInfo.processInfo.systemUptime > deadline {
+                // It is enough that any window of RemoteApp is known, on the screen or not.
+                NSLog("RemoteApp: privacy screen not among the windows on the screen, asking for all windows")
+                return try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+            }
+            tries += 1
+            try await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
     /// Filter, pixel size and crop for the display, or for the window shown on it.
     @MainActor
     private func source(display: SCDisplay, content: SCShareableContent) throws -> (filter: SCContentFilter, size: (Int, Int), crop: CGRect?) {
@@ -216,7 +239,9 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         let panels = "com.apple.appkit.xpc.openAndSavePanelService"
         let apps = content.applications.filter { $0.processID == crop.pid || $0.bundleIdentifier == panels }
         guard apps.contains(where: { $0.processID == crop.pid }) else { throw WindowGone() }
-        return (SCContentFilter(display: display, including: apps, exceptingWindows: content.windows.filter { curtains.contains($0.windowID) }),
+        // An exception for a window of another application would add it to the picture.
+        let covers = crop.pid == getpid() ? content.windows.filter { curtains.contains($0.windowID) } : []
+        return (SCContentFilter(display: display, including: apps, exceptingWindows: covers),
                 Self.cropPixelSize(crop.rect, display: display, pixels: size), crop.rect)
     }
 
@@ -376,7 +401,7 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         self.maxSize = maxSize
         self.showCursor = showCursor
         self.displayID = displayID
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        let content = try await Self.shareableContent()
         try Task.checkCancellation()
         guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
             throw MediaError("The selected display is no longer available.")
@@ -482,7 +507,7 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     @MainActor
     func refreshGeometry() async throws {
         guard let stream, let config, displayID != 0 else { return }
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        let content = try await Self.shareableContent()
         try Task.checkCancellation()
         guard let display = content.displays.first(where: { $0.displayID == displayID }) else { return }
         let (filter, (pixelWidth, pixelHeight), sourceRect) = try source(display: display, content: content)
@@ -540,7 +565,7 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     @MainActor
     func switchDisplay(to newDisplayID: CGDirectDisplayID, fps: Int? = nil, showCursor: Bool? = nil) async throws {
         guard let stream, let config else { throw MediaError("Capture stream is not active.") }
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        let content = try await Self.shareableContent()
         guard let display = content.displays.first(where: { $0.displayID == newDisplayID }) else {
             throw MediaError("Display not found.")
         }
