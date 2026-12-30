@@ -111,6 +111,23 @@
 .ra .tab[aria-selected=true]{background:var(--seg-on);color:var(--seg-on-fg);box-shadow:var(--seg-shadow);font-weight:600}
 .ra #raStat{color:var(--text2);white-space:nowrap;font-variant-numeric:tabular-nums}
 .ra #raStat.bad{color:var(--bad)}
+.ra #raTools{display:none}
+/* The picture tools sit in the same bar as the tabs */
+.ra #toolbar{position:static;flex:none;gap:2px;max-width:none;padding:0;border:0;border-radius:0;background:none;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;transform:none;transition:none;color:var(--text2)}
+.ra #toolbar.collapsed{opacity:1;pointer-events:auto}
+.ra #toolbar.collapsed>*{opacity:1}
+.ra #toolbar button{height:36px;border-radius:min(var(--r-btn),17px);color:var(--text2);font-weight:600}
+.ra #toolbar button:is(:hover,:focus-visible,[aria-expanded=true]),.ra #toolbar .disp-item.active{background:var(--soft);color:var(--on-soft)}
+.ra #toolbar .divider{background:var(--rule)}
+.ra #toolbar :is(#full,.divider:has(+#full)){display:none}
+body:not(.ra-full) .ra #toolbar #pinBarButton{display:none}
+.ra #toolbar #pinBarButton[aria-pressed=true],.ra #toolbar #mouseButton[aria-pressed=true]{background:var(--soft);color:var(--on-soft)}
+.ra #toolbar #sound[aria-pressed=false]{background:none;color:var(--bad)}
+.ra #displayButton .btnLabel{max-width:150px;overflow:hidden;text-overflow:ellipsis;line-height:1.35}
+.ra #toolbar #updateButton{width:auto;padding:0 12px;border:0;background:var(--btn);color:var(--on-btn);box-shadow:none}
+.ra #toolbar #updateButton[data-state=error]{background:var(--bad);color:#fff}
+.ra #toolbar #updateButton .ring-fill{stroke:currentColor}
+.ra #toolbar #updateButton .btnLabel{display:inline;font-variant-numeric:tabular-nums}
 .ra #raLoad{position:fixed;left:50%;bottom:28px;translate:-50% 0;z-index:41;display:none;align-items:center;gap:10px;padding:10px 18px;border-radius:var(--r-btn);background:var(--solid);color:var(--text);box-shadow:0 0 0 1px var(--rule),0 8px 24px #0003;font-weight:600;white-space:nowrap}
 .ra #raLock{position:fixed;inset:52px 0 0;z-index:40;display:grid;place-items:center;padding:20px;background:var(--solid)}
 .ra #raLock[hidden]{display:none}
@@ -159,6 +176,7 @@ body.ra-wait:has(#connection.failed) .ra #raLoad{display:none}
 body.ra-open::before{content:"";position:fixed;inset:0;background:linear-gradient(var(--win),var(--win)),var(--stage)}
 body.ra-open #dockKeyboard{visibility:hidden}
 body.ra-open #viewer{inset:62px 10px 10px;border-radius:min(var(--r-card),12px);overflow:hidden}
+body.ra-open #panel{top:60px;max-height:calc(100dvh - 72px)}
 body.ra-open #stage,#raPoster{background:var(--inset)}
 body.ra-home #viewer{visibility:hidden}
 body.ra-wait #connection:not(.failed){display:none}
@@ -168,10 +186,8 @@ body.ra-full.ra-open::before{background:#000}
 body.ra-full.ra-open #viewer{inset:0;border-radius:0}
 body.ra-full.ra-open #stage,body.ra-full #raPoster{background:#000}
 body.ra-full.ra-open #revealBar{display:block}
-body.ra-full.ra-open #toolbar{top:max(70px,calc(env(safe-area-inset-top) + 66px))}
-body.ra-full #toolbar :is(#full,.divider:has(+#full)){display:none}
+body.ra-full.ra-open #panel{top:max(70px,calc(env(safe-area-inset-top) + 66px));max-height:calc(100dvh - 82px)}
 body.ra-full .ra #raLock{inset:0}
-body.ra-full .ra #raTools{display:none}
 body.ra-full .ra #raBar{top:max(10px,env(safe-area-inset-top));left:50%;right:auto;width:max-content;min-width:min(520px,calc(100vw - 20px));max-width:calc(100vw - 20px);translate:-50% 0;padding:0 8px;border:0;border-radius:min(var(--r-card),18px);background:var(--solid);box-shadow:0 0 0 1px var(--rule),0 10px 34px #0005;transition:translate .2s,opacity .2s}
 body.ra-full:has(#toolbar.collapsed) .ra #raBar{translate:-50% -80px;opacity:0;pointer-events:none}
 #raPoster{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;z-index:1}
@@ -182,7 +198,19 @@ body.ra-full:has(#toolbar.collapsed) .ra #raBar{translate:-50% -80px;opacity:0;p
 #connection .connectionCard button{min-height:40px;padding:0 18px;border:0;border-radius:var(--r-btn);background:var(--inset);color:var(--text);font-size:13px;font-weight:600;box-shadow:none}
 #connection .connectionCard :is(#reconnect,#dataSaverButton,#fallbackH264Button,#switchDirection){background:var(--btn);color:var(--on-btn)}
 
+@media(max-width:1180px){
+.ra #toolbar button:not(#updateButton,#qualityButton) .btnLabel,.ra #raFit span{display:none}
+.ra #raFit{width:36px;padding:0;justify-content:center}
+}
+@media(max-width:920px){
+.ra #raStat{display:none}
+}
 @media(max-width:760px){
+/* No room for everything on a phone: the tools drop down from the bar */
+.ra #raTools{display:grid}
+.ra #toolbar{position:absolute;top:calc(100% + 8px);left:50%;transform:translateX(-50%);max-width:calc(100vw - 16px);padding:4px;border-radius:min(var(--r-card),18px);background:var(--solid);box-shadow:0 0 0 1px var(--rule),0 10px 34px #0005;transition:opacity .18s}
+.ra #toolbar.collapsed{opacity:0;pointer-events:none}
+body.ra-open #panel,body.ra-full.ra-open #panel{top:max(124px,calc(env(safe-area-inset-top) + 120px));max-height:calc(100dvh - 136px)}
 .ra #raHome{display:flex;flex-direction:column}
 .ra #raSide{flex:none;flex-direction:row;align-items:center;gap:4px;padding:10px;border-right:0;border-bottom:1px solid var(--rule);overflow:visible}
 .ra .brand,.ra .nav span{display:none}

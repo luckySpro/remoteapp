@@ -148,6 +148,7 @@
   "update.buttonTitle": "ホストを v{version} に更新",
   "update.panelTitle": "新しいバージョン",
   "update.action": "ホストを更新",
+  "update.to": "v{version} に更新",
   "update.downloading": "v{version} をダウンロード中… {pct}%",
   "update.verifying": "更新を検証中…",
   "update.installing": "インストールして再起動中…",

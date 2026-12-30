@@ -268,11 +268,13 @@ function startViewer() {
   let hasPlayedFirstFrame = false;
   let initialHideUntil = 0;
   let toolbarPinned = readStorage('localStorage', 'remoteapp.pinBar') === '1';
+  // Only full screen has a pin. Elsewhere the bar always stays, and on a phone the tools must fold away again.
+  const staysOpen = () => toolbarPinned && document.body.classList.contains('ra-full');
   function refreshPin() {
     const btn = $('pinBarButton');
     btn.setAttribute('aria-pressed', String(toolbarPinned));
     btn.title = toolbarPinned ? t('toolbar.unpinTitle') : t('toolbar.pinTitle');
-    if (toolbarPinned) {
+    if (staysOpen()) {
       clearTimeout(hideTimer);
       toolbar.classList.remove('collapsed');
       $('revealBar').classList.remove('visible');
@@ -293,17 +295,17 @@ function startViewer() {
   }
   function collapse() {
     clearTimeout(hideTimer);
-    if (!hasPlayedFirstFrame || toolbarPinned || panel.open || !$('connection').hidden) return;
+    if (!hasPlayedFirstFrame || staysOpen() || panel.open || !$('connection').hidden) return;
     toolbar.classList.add('collapsed');
     $('revealBar').classList.add('visible');
   }
   function scheduleHide(delay = 2400) {
     clearTimeout(hideTimer);
-    if (!hasPlayedFirstFrame || toolbarPinned || panel.open || !$('connection').hidden) return;
+    if (!hasPlayedFirstFrame || staysOpen() || panel.open || !$('connection').hidden) return;
     const baseMs = typeof delay === 'number' ? delay : 2400;
     const waitMs = Math.max(baseMs, initialHideUntil - performance.now());
     hideTimer = setTimeout(() => {
-      if (toolbarPinned || toolbar.matches(':focus-within') || panel.open) return;
+      if (staysOpen() || toolbar.matches(':focus-within') || panel.open) return;
       collapse();
     }, waitMs);
   }
@@ -849,9 +851,7 @@ function startViewer() {
       button.disabled = false;
     }
   };
-  toolbar.onpointerenter = () => clearTimeout(hideTimer);
-  toolbar.onpointerleave = () => scheduleHide();
-  // In full screen the tab bar comes and goes together with the tools, from the handle at the top.
+  // In full screen the bar with the tabs and the tools comes and goes, from the handle at the top.
   let hoverTimer;
   $('revealBar').onpointerenter = (event) => {
     if (event.pointerType !== 'mouse' || event.buttons) return;
@@ -862,8 +862,10 @@ function startViewer() {
   $('raBar').onpointerenter = () => clearTimeout(hideTimer);
   $('raBar').onpointerleave = () => scheduleHide(900);
   toolbar.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !panel.open) {
-      e.preventDefault();
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    if (panel.open) panels.closePanel(); // the launcher keeps its keys, so the page does not see this one
+    else {
       stage.focus({ preventScroll: true });
       collapse();
     }
@@ -898,6 +900,7 @@ function startViewer() {
       // followRoom() does this for a Windows desktop.
       if (display?.isVirtual && (view || host?.platform !== 'windows')) setTimeout(() => softly(fitScreen).catch(() => {}), 500);
     },
+    onLeaveFullScreen: collapse,
     showKeyboard: () => $('dockKeyboard').click(),
     getStats: async () => {
       const pc = getCurrent()?.pc;
