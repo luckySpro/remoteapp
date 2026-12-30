@@ -1,5 +1,6 @@
 #include <winsock2.h>
 #include "HostInternal.h"
+#include "SettingsStore.h"
 #include "WinFs.h"
 #include <iphlpapi.h>
 #include <tlhelp32.h>
@@ -217,7 +218,8 @@ bool checkBodyLimit(const Req& r, Res& res) {
         replyError(res, "Chunked transfer encoding is not supported on this endpoint", 411);
         return false;
     }
-    const size_t limit = r.path == "/api/clipboard" ? (4 * 1024 * 1024) : (512 * 1024);
+    const size_t limit = r.path == "/api/clipboard" ? (4 * 1024 * 1024)
+        : r.path == "/api/privacy/picture" ? settings::kPrivacyPictureLimit : (512 * 1024);
     if (r.contentLength > limit) {
         replyError(res, "Request body too large", 413);
         return false;
@@ -341,7 +343,7 @@ static http::Server::HandlerResponse requirePassword(HostState& state, const Req
         return http::Server::HandlerResponse::Unhandled;
     }
 
-    if (r.path == "/api/direct" || r.path == "/api/settings" || (direct && r.path == "/api/peers")) {
+    if (r.path == "/api/direct" || r.path == "/api/settings" || r.path == "/api/privacy/picture" || (direct && r.path == "/api/peers")) {
         replyError(res, "Local access required.", 403);
         return http::Server::HandlerResponse::Handled;
     }

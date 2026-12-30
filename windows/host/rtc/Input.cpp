@@ -1,4 +1,5 @@
 #include "Input.h"
+#include "input/OwnInput.h"
 #include "media/DesktopSync.h"
 #include <algorithm>
 #include <chrono>
@@ -137,11 +138,11 @@ void Input::sendInputs(UINT count, INPUT* events) {
         sink_(sinkCtx_, count, events);
         return;
     }
-    if (SendInput(count, events, sizeof(INPUT)) == 0) {
+    if (sendOwnInput(count, events) == 0) {
         if (syncDesktop(true)) {
             stylus_.notifyDesktopChanged();
         }
-        SendInput(count, events, sizeof(INPUT));
+        sendOwnInput(count, events);
     }
 }
 void Input::mouse(DWORD flags, LONG x, LONG y, DWORD data) {

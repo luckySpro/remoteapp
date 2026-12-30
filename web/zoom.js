@@ -386,8 +386,7 @@ export function createZoom(stage, video) {
       let desiredShift = prevShiftNorm * newHeight;
       if (kbAnchorNormY !== null) {
         const baseAnchorY = next.top + clampedBaseY + kbAnchorNormY * newHeight;
-        const safeBottom = next.top + next.height - keyboardInset - keyboardMargin;
-        desiredShift = baseAnchorY > safeBottom ? safeBottom - baseAnchorY : 0;
+        desiredShift = keyboardShift(next.top + clampedBaseY, newHeight, baseAnchorY, keyboardInset, keyboardMargin);
       }
       const nextY = offsetY(clampedBaseY + desiredShift, next.height, newHeight, clampedScale);
       autoKbShiftY = nextY - clampedBaseY;
@@ -411,6 +410,13 @@ export function createZoom(stage, video) {
       target.y,
       elastic,
     );
+  }
+
+  /** Keeps the place of the pointer above the keyboard, and the whole picture where it fits. */
+  function keyboardShift(top, height, anchorY, inset, margin) {
+    const bottom = viewport.top + viewport.height - inset;
+    const room = Math.min(0, bottom - margin - anchorY);
+    return height <= bottom - viewport.top ? Math.min(room, bottom - top - height) : room;
   }
 
   function setKeyboardInset(px, anchorClientY, marginPx) {
@@ -445,9 +451,7 @@ export function createZoom(stage, video) {
         const baseTop = frame.top - autoKbShiftY;
         const baseAnchorY = anchorClientY - autoKbShiftY;
         kbAnchorNormY = frame.height > 0 ? (baseAnchorY - baseTop) / frame.height : null;
-        const safeBottom = viewport.top + viewport.height - next - margin;
-        const neededShift = baseAnchorY > safeBottom ? safeBottom - baseAnchorY : 0;
-        targetTop = baseTop + neededShift;
+        targetTop = baseTop + keyboardShift(baseTop, frame.height, baseAnchorY, next, margin);
       }
     }
     const nextY = offsetY(targetTop - viewport.top, viewport.height, frame.height, scale);

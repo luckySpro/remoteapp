@@ -73,6 +73,7 @@ extension HostController {
             "remoteUnlock": system.lockScreenAccess,
             "remoteUnlockHelper": system.lockScreenHelper,
             "screenLocked": PlatformPower.isScreenLocked,
+            "privacyScreen": PrivacyScreen.shared.isOn ? "on" : "off",
             "autoUpdate": HostPreferences.autoUpdate,
             "connections": media.sessionCount, "sessions": sessions,
             "displays": displays.list(),
@@ -269,7 +270,7 @@ extension HostController {
         guard parts.count == 4 else { throw PlatformError("Unknown endpoint.", status: 404) }
         let sessionID = String(parts[2])
         let action = parts[3]
-        guard action == "audio" || action == "stream" || action == "display" else {
+        guard action == "audio" || action == "stream" || action == "display" || action == "privacy" else {
             throw PlatformError("Unknown endpoint.", status: 404)
         }
         try authorizeSessionAccess(req, sessionID: sessionID)
@@ -282,6 +283,12 @@ extension HostController {
                 throw PlatformError("Session closed.", status: 404)
             }
             return ["sdp": answer]
+        } else if action == "privacy" {
+            guard let on = try JSONObject.optBool(body, "on") else { throw PlatformError("Expected on.", status: 400) }
+            guard try await media.setPrivacy(on, sessionID: sessionID, computer: deviceName) else {
+                throw PlatformError("Session closed.", status: 404)
+            }
+            return ["on": on]
         } else if action == "stream" || action == "display" {
             let targetDisplay: CGDirectDisplayID?
             var crop: WindowCrop?

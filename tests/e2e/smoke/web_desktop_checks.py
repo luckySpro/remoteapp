@@ -302,7 +302,8 @@ DIRECT_TOUCH_INIT_SCRIPT = """(() => {
                 : null;
           if (u8 && u8.length >= 1 && u8[0] >= 1 && u8[0] <= 7) {
             window.__directInputEvents.push({ op: u8[0], button: u8.length >= 3 ? u8[2] : 0 });
-          }
+            (window.__inputFrames ||= []).push([...u8]);
+          } else if (typeof data === 'string') (window.__inputFrames ||= []).push(data);
         },
       });
     }
@@ -448,7 +449,7 @@ def run_direct_touch_thumb_zoom_and_bounce_check(
             else delete navigator.clipboard;
         };
         window.__clickPasteCombo = () => {
-            const btn = [...document.querySelectorAll('#keyBar button')].find((b) => b.textContent === '^V' || b.textContent === '⌘V');
+            const btn = [...document.querySelectorAll('#keyBar button')].find((b) => b.dataset.hotkey === 'paste');
             if (!btn) throw new Error('Missing paste button in keyBar');
             btn.click();
         };

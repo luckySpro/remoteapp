@@ -398,7 +398,11 @@ function settingsPage() {
     row(T('登录时启动', 'Start at login'), '', sw('login', host.launchAtLogin, T('登录时启动', 'Start at login'), ui.busy.has('launchAtLogin') ? 'disabled' : '')),
     host.autoUpdate != null && row(T('自动更新', 'Automatic updates'), host.autoUpdateAsks ? T('安装前 Windows 会请你确认，打开远程解锁后不用确认', 'Windows asks you first, unless remote unlock is on') : T('没有人连接、电脑空闲几分钟后自动安装', 'Installed when nobody is connected and the computer has been idle for a few minutes'), sw('auto', host.autoUpdate, T('自动更新', 'Automatic updates'))),
     row(T('语言', 'Language'), '', seg('lang', [['', T('跟随系统', 'System')], ['zh-Hans', '中文'], ['en', 'English']], language, T('语言', 'Language'))),
-  ) + section(T('插件', 'Plugins')) + rows(
+  ) + (['on', 'off'].includes(host.privacyScreen) ? section(T('隐私屏', 'Privacy screen')) + rows(
+    `<div class="row full"><div class="privacy"><div><b>${T('这台电脑屏幕上显示的画面', 'What the screens of this computer show')}</b><small>${ui.picture ? T('你选的图片。打开隐私屏时会铺满屏幕，并写明正在远程使用', 'Your picture. It fills the screens while the privacy screen is on, with a note that the computer is in use')
+    : T('随机生成的几何图形，每分钟换一张。也可以换成自己的图片', 'Shapes drawn at random, new ones every minute. You can also use a picture of your own')}</small></div>${ui.picture ? `<img src="${ui.picture}" alt="">` : ''}</div>
+     <div class="acts">${ui.picture ? button('nopicture', T('恢复默认', 'Use the default'), 'act sub', '', ui.busy.has('picture') ? 'disabled' : '') : ''}${button('picture', ui.picture ? T('换一张', 'Change') : T('选择图片', 'Choose a picture'), 'act', '', ui.busy.has('picture') ? 'disabled' : '')}</div></div>`,
+  ) : '') + section(T('插件', 'Plugins')) + rows(
     row(T('插件管理', 'Manage plugins'), plugins.length ? T('正在运行：', 'Running: ') + esc(plugins.map((item) => T(item.zh, item.en)).join(T('、', ', '))) : T('远程开发、挂载其他电脑的文件夹，按需下载', 'Remote development, folders of other computers and more, as separate downloads'), button('plugins', T('打开', 'Open'), 'act')),
   ) + section(T('关于', 'About')) + rows(
     row('RemoteApp ' + esc(update.current), T('开源软件，AGPL-3.0 许可，基于 TailRemote 修改', 'Open source, AGPL-3.0, based on TailRemote'), update.available ? button('update', T(`更新到 ${esc(update.available)}`, `Update to ${esc(update.available)}`), 'act') : button('check', ui.checking ? T('正在检查', 'Checking') : T('检查更新', 'Check for updates'), 'act', '', ui.checking ? 'disabled' : '')),
@@ -643,6 +647,48 @@ const setDirect = (change) => during('direct', () => api('/api/direct', change))
 const unlockOn = () => host.remoteUnlockHelper ?? host.remoteUnlock;
 const setOption = (name, value) => during(name, () => api('/api/settings', { [name]: value }));
 
+/** The picture that covers the screens of this computer while someone uses the privacy screen. */
+const PICTURE = '/api/privacy/picture';
+const PICTURE_SIDE = 3840;
+async function pictureCall(method, body) {
+  const response = await fetch(PICTURE, { method, body, headers: { 'X-RemoteApp-Local': KEY, ...(body ? { 'Content-Type': 'image/jpeg' } : {}) }, cache: 'no-store' });
+  if (!response.ok && response.status !== 404) throw new Error((await response.json().catch(() => ({}))).error || 'HTTP ' + response.status);
+  return response;
+}
+async function loadPicture() {
+  const response = await pictureCall('GET');
+  if (ui.picture) URL.revokeObjectURL(ui.picture);
+  ui.picture = response.ok ? URL.createObjectURL(await response.blob()) : '';
+}
+/** Any picture the browser can read becomes a JPEG no larger than a 4K screen. */
+async function toJpeg(file) {
+  const image = new Image();
+  image.src = URL.createObjectURL(file);
+  try {
+    await image.decode();
+  } catch {
+    throw new Error(T('读不了这张图片，请换一张。', 'This picture cannot be read. Choose another one.'));
+  } finally {
+    URL.revokeObjectURL(image.src);
+  }
+  const scale = Math.min(1, PICTURE_SIDE / Math.max(image.naturalWidth, image.naturalHeight));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+  const paint = canvas.getContext('2d');
+  paint.fillStyle = '#12183a';
+  paint.fillRect(0, 0, canvas.width, canvas.height);
+  paint.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.88));
+}
+const pictureField = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', hidden: true });
+pictureField.onchange = () => {
+  const [file] = pictureField.files;
+  pictureField.value = '';
+  if (file) during('picture', async () => { await pictureCall('POST', await toJpeg(file)); await loadPicture(); });
+};
+document.body.append(pictureField);
+
 async function savePassword() {
   const password = $('pw').value;
   const size = new TextEncoder().encode(password).length;
@@ -660,7 +706,9 @@ const open = (url) => { if (!native('open', url)) window.open(url, '_blank', 'no
 let copyTimer = 0;
 const ACT = {
   net: (value) => { ui.net = value; write('localStorage', 'remoteapp.net', value); },
-  settings: () => { ui.page = 'settings'; },
+  settings: () => { ui.page = 'settings'; loadPicture().then(render, () => {}); },
+  picture: () => pictureField.click(),
+  nopicture: () => during('picture', async () => { await pictureCall('DELETE'); await loadPicture(); }),
   plugins: () => { ui.page = 'plugins'; ui.confirm = null; watchPlugins(); },
   plugrefresh: async () => { await askPlugins('refresh'); watchPlugins(); },
   pluginstall: (id) => {
@@ -798,7 +846,7 @@ applySkin();
 native('language', language);
 render();
 refresh().then(() => { if (boot.has('check')) { ACT.check(); render(); } });
-if (boot.get('page') === 'settings') { ui.page = 'settings'; render(); }
+if (boot.get('page') === 'settings') { ACT.settings(); render(); }
 shareDevices();
 checkDevices();
 checkPlugins();

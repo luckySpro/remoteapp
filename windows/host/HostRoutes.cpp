@@ -1,4 +1,5 @@
 #include "HostInternal.h"
+#include "privacy/Curtain.h"
 #include "DisplayModes.h"
 #include "PrimaryDisplay.h"
 #include "EasyTier.h"
@@ -317,6 +318,7 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
                .set("launchAtLogin", loginLaunch)
                .set("remoteUnlock", hasService)
                .set("screenLocked", sessionLocked)
+               .set("privacyScreen", !privacy::supported() ? "unsupported" : privacy::active() ? "on" : "off")
                .set("displayModes", physicalModes)
                .set("virtualDisplays", physicalModes)
                .set("virtualDisplayDriverInstalled", vddState != vdd::DriverState::NotInstalled)

@@ -197,6 +197,8 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   const metaChordKeys = new Set();
   const pendingModReleases = new Map();
   const { latched } = state;
+  const lockedMods = new Set(); // stay down until tapped again
+  let keysTapped = 0;
   const swapEnabled = () => Boolean(getSwapCtrlCmd?.() && canSwapCtrlCmd(getHost?.()?.platform, touchViewer));
   const mapWireCode = (code) => (swapEnabled() ? (swapCodes[code] || code) : code);
   const hasPhysicalMeta = () => held.has('MetaLeft') || held.has('MetaRight');
@@ -268,8 +270,9 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   }
   function consumeLatched() {
     if (!latched.size) return [];
-    const codes = [...latched];
-    latched.clear();
+    const codes = [...latched].filter((code) => !lockedMods.has(code));
+    if (!codes.length) return codes;
+    for (const c of codes) latched.delete(c);
     for (const c of codes) pendingModReleases.set(c, (pendingModReleases.get(c) || 0) + 1);
     onModifiersChange?.();
     return codes;
@@ -293,6 +296,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     releaseLatchedCodes(codes, (action, code, flags) => key(action, code, flags));
   }
   function keyTap(code, shift = false) {
+    keysTapped += 1;
     const consumed = latched.size && !modifierBits[code] ? consumeLatched() : [];
     flushPendingTapRef?.();
     queuedMove = null;
@@ -309,11 +313,20 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     if (!modifierBits[code]) return;
     if (latched.has(code)) {
       latched.delete(code);
+      lockedMods.delete(code);
       if (!held.has(code)) key('up', code, 0);
     } else {
       latched.add(code);
       key('down', code, 0);
     }
+    onModifiersChange?.();
+  }
+  const modifierState = (code) => (lockedMods.has(code) ? 2 : latched.has(code) ? 1 : 0);
+  /** 0 is up, 1 counts for the next key, 2 stays down. */
+  function setModifier(code, next) {
+    if (Boolean(next) !== latched.has(code)) toggleModifier(code);
+    if (next === 2) lockedMods.add(code);
+    else lockedMods.delete(code);
     onModifiersChange?.();
   }
   function pointAt(clientX, clientY, crop = false) {
@@ -559,6 +572,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
           metaChordKeys.delete(code);
         }
       }
+      lockedMods.delete(code);
       if (latched.delete(code)) onModifiersChange?.();
     }
     key(down ? 'down' : 'up', wireCode, mods, event.repeat);
@@ -659,6 +673,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     physicalToWire.clear();
     metaChordKeys.clear();
     latched.clear();
+    lockedMods.clear();
     pendingModReleases.clear();
     if (hadLatched) onModifiersChange?.();
     if (emitWire) {
@@ -703,15 +718,17 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       return frame.top + anchorY * frame.height;
     },
     keyTap,
-    keyCombo(modCode, keyCode) {
-      const bit = modifierBits[modCode] || 0;
+    /** Presses a key together with one modifier or a list of them. */
+    keyCombo(modCodes, keyCode) {
+      const mods = [].concat(modCodes);
+      const bit = mods.reduce((bits, code) => bits | (modifierBits[code] || 0), 0);
       const consumed = consumeLatched();
       const combo = () => {
-        const pressed = !wireHeld.has(modCode);
-        if (pressed) emitKey('down', modCode, 0);
+        const pressed = mods.filter((code) => !wireHeld.has(code));
+        for (const code of pressed) emitKey('down', code, 0);
         emitKey('down', keyCode, 0);
         emitKey('up', keyCode, 0);
-        if (pressed) emitKey('up', modCode, 0);
+        for (const code of pressed.reverse()) emitKey('up', code, 0);
         if (consumed.length) releaseLatchedCodes(consumed, emitKey);
       };
       if (onBeforePaste && keyCode === 'KeyV' && (bit === 2 || bit === 8)) {
@@ -728,6 +745,18 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     },
     toggleModifier,
     clearLatched,
+    setModifier,
+    modifierState,
+    keyCount: () => keysTapped,
+    /** A key of the computer keyboard on the phone. Copy and paste also take the clipboard along. */
+    typeKey(code) {
+      if (!isClipboardShortcut(code, modifiers())) return keyTap(code);
+      keysTapped += 1;
+      this.keyCombo([...latched], code);
+    },
+    clearModifiers() {
+      for (const code of [...latched]) setModifier(code, 0);
+    },
     hasModifier: (code) => latched.has(code),
     set onModifiersChange(fn) {
       onModifiersChange = fn;

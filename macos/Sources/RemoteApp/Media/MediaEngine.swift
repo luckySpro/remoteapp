@@ -68,6 +68,8 @@ final class MediaEngine {
             ) { [weak self] _ in
                 Task { @MainActor [weak self] in
                     guard let self else { return }
+                    // Locking the screen is also the way out for whoever sits at this Mac.
+                    if message == "screen-locked" { self.endPrivacy() }
                     for session in self.sessions.values { session.sendMessage(message) }
                 }
             })
@@ -372,6 +374,67 @@ final class MediaEngine {
         }
     }
 
+    // MARK: Privacy screen
+
+    /// The viewer that turned it on. It keeps its id when it connects again.
+    private var privacyViewer: String?
+
+    private func viewerName(_ id: String, _ session: ActiveSession) -> String {
+        session.clientID.flatMap { $0.isEmpty ? nil : $0 } ?? id
+    }
+
+    func setPrivacy(_ on: Bool, sessionID: String, computer: String) async throws -> Bool {
+        guard let session = sessions[sessionID] else { return false }
+        guard on else {
+            privacyViewer = nil
+            endPrivacy()
+            return true
+        }
+        guard !PlatformPower.isScreenLocked else { throw PrivacyScreenError("screen-locked", "The screen is locked.") }
+        let viewer = viewerName(sessionID, session)
+        privacyViewer = viewer
+        let screen = PrivacyScreen.shared
+        do {
+            try screen.prepare(computer: computer) { [weak self] in self?.isPrivacyWanted == true }
+            // Nothing covers the desktop before every capture leaves the cover out.
+            try await refreshCaptures()
+            try await Task.sleep(for: .milliseconds(100))
+        } catch {
+            privacyViewer = nil
+            endPrivacy()
+            throw error
+        }
+        guard screen.isOn, isPrivacyWanted else { return false }
+        screen.reveal()
+        return true
+    }
+
+    private var isPrivacyWanted: Bool {
+        guard let privacyViewer else { return false }
+        return sessions.contains { viewerName($0.key, $0.value) == privacyViewer }
+    }
+
+    /// Tells the viewer, unless it asked for the end itself.
+    private func endPrivacy() {
+        let viewer = privacyViewer
+        privacyViewer = nil
+        guard PrivacyScreen.shared.isOn else { return }
+        PrivacyScreen.shared.turnOff()
+        for (id, session) in sessions where viewerName(id, session) == viewer { session.sendMessage("privacy-off") }
+        Task { try? await refreshCaptures() }
+    }
+
+    private func refreshCaptures() async throws {
+        for (id, session) in Array(sessions) {
+            try await session.serializedSwitch { [weak self] in
+                guard let self, self.sessions[id] === session else { return }
+                try await session.waitUntilPrepared()
+                guard self.sessions[id] === session else { return }
+                try await session.capture.refreshGeometry()
+            }
+        }
+    }
+
     func broadcast(_ text: String) {
         for session in sessions.values {
             session.sendMessage(text)
@@ -427,6 +490,7 @@ final class MediaEngine {
     func close(sessionID: String) {
         let removed = sessions.removeValue(forKey: sessionID)
         removed?.shutdown()
+        if privacyViewer != nil, !isPrivacyWanted { endPrivacy() }
         updateActivity()
         if removed != nil && sessions.isEmpty {
             onAllSessionsClosed?()
