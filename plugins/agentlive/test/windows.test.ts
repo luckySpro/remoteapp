@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import { spawn, execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { linkSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { text } from 'node:stream/consumers'
@@ -69,8 +69,8 @@ for (const [name, start] of shells)
     const safe = join(project, 'a b.txt')
     writeFileSync(safe, 'x')
     writeFileSync(join(other, 'secret.txt'), 'x')
-    execFileSync('cmd', ['/c', 'mklink', '/J', join(project, 'junction'), other])
-    execFileSync('cmd', ['/c', 'mklink', '/H', join(project, 'hard.txt'), join(other, 'secret.txt')])
+    symlinkSync(other, join(project, 'junction'), 'junction')
+    linkSync(join(other, 'secret.txt'), join(project, 'hard.txt'))
     assert.equal(await ssh.allowed(unixPath(safe), 'Read', signal), true)
     assert.equal(await ssh.allowed(unixPath(join(project, 'new.txt')), 'Write', signal), true)
     assert.equal(await ssh.allowed(unixPath(join(project, 'junction', 'secret.txt')), 'Read', signal), false)
