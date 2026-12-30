@@ -420,7 +420,7 @@ test('tabs and picture tools share one bar, and a new host version can be instal
   });
   const profile = await mkdtemp(path.join(tmpdir(), 'remoteapp-bar-'));
   const proc = spawn(findChrome(), ['--headless=new', '--disable-gpu', '--no-first-run',
-    '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--lang=en',
+    '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--lang=en', '--window-size=1280,800',
     '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   let cdp;
   try {
@@ -450,6 +450,32 @@ test('tabs and picture tools share one bar, and a new host version can be instal
     await cdp.evaluate("document.querySelector('.updatePrimary').click()");
     await cdp.wait("document.querySelector('#updateButton .btnLabel').textContent === '42%'");
     assert.equal(installs, 1);
+
+    // One Esc is for the remote computer, two quick ones leave full screen.
+    await cdp.evaluate("document.getElementById('panel').close()");
+    await cdp.send('Emulation.clearDeviceMetricsOverride');
+    const spot = await cdp.evaluate(`(() => {
+      const box = document.getElementById('raFull').getBoundingClientRect();
+      return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    })()`);
+    for (const type of ['mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type, ...spot, button: 'left', clickCount: 1 });
+    await cdp.wait("Boolean(document.fullscreenElement) && document.getElementById('raToast').classList.contains('show')");
+    await cdp.evaluate(`document.getElementById('stage').focus(); window.escapes = 0;
+      document.getElementById('stage').addEventListener('keydown', (event) => { if (event.code === 'Escape') window.escapes += 1; })`);
+    const escape = async () => {
+      for (const type of ['rawKeyDown', 'keyUp']) {
+        await cdp.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+      }
+    };
+    await escape();
+    await delay(700);
+    await escape();
+    await delay(700);
+    assert.deepEqual(await cdp.evaluate('[Boolean(document.fullscreenElement), window.escapes]'), [true, 2], 'single presses stay with the remote computer');
+    await escape();
+    await escape();
+    await cdp.wait('!document.fullscreenElement');
+    assert.equal(await cdp.evaluate('window.escapes'), 3, 'the second press of the pair is not sent');
   } finally {
     cdp?.ws.close();
     proc.kill();

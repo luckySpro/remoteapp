@@ -90,6 +90,7 @@ const TEXT = {
   unfitting: ['正在去掉虚拟屏幕', 'Removing the virtual display'],
   fitting: ['正在调整虚拟屏幕', 'Setting up the virtual display'],
   fitFail: ['没能调整虚拟屏幕', 'Could not set up the virtual display'],
+  escHint: ['连按两次 Esc 退出全屏，按一次会发给远程电脑', 'Press Esc twice to leave full screen. One press goes to the remote computer'],
   unfull: ['退出全屏', 'Exit full screen'],
   tools: ['文件、剪贴板和画面设置', 'Files, clipboard and picture settings'],
   full: ['全屏', 'Full screen'],
