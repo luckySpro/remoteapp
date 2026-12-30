@@ -1,5 +1,6 @@
 import { measure, nameFromAddress, parseDeviceAddress, readDevices } from './address.js';
 import { api, readStorage, writeStorage } from './api.js';
+import { around } from './hotkeys.js';
 import { onLanguageChange, setLocale } from './i18n.js';
 import { fetchIcon, iconsReady, knownIcon } from './icon-store.js';
 import { ICON } from './launcher-icons.js';
@@ -30,6 +31,11 @@ const ico = (name) => {
 };
 const osKey = (os) => String(os || '').toLowerCase();
 const osIcon = (os) => ico(OS_ICONS[osKey(os)] || 'server');
+
+const ACTION_ICONS = {
+  showDesktop: 'screen', allWindows: 'windows', missionControl: 'windows', switchApp: 'swap', spotlight: 'search', screenshot: 'fit',
+  taskManager: 'gauge', forceQuit: 'power', security: 'lock',
+};
 
 const KNOWN_KEY = 'remoteapp.known';
 /** Skin and night skin. Every computer serves its own page, so links between them carry the choice along. */
@@ -129,7 +135,7 @@ function appIcon(appId, name, later) {
   return img;
 }
 
-export function installLauncher({ setPrivacy, isPrivate, fitScreen, unfitScreen, isFitted, onFullScreen, onLeaveFullScreen, openView, goHome, reload, getStats, setDataSaver, getDataSaver, revealTools, showKeyboard }) {
+export function installLauncher({ setPrivacy, isPrivate, fitScreen, unfitScreen, isFitted, onFullScreen, onLeaveFullScreen, openView, goHome, reload, getStats, setDataSaver, getDataSaver, revealTools, showKeyboard, sendHotkey, getTouch, setTouch }) {
   const root = $('ra');
   const video = $('screen');
   const poster = $('raPoster');
@@ -783,6 +789,69 @@ export function installLauncher({ setPrivacy, isPrivate, fitScreen, unfitScreen,
     dialog.showModal();
   }
 
+  /** On a phone one button leads to everything the bar has no room for. */
+  function showActions() {
+    const tile = (icon, text, onclick, pressed) => {
+      const node = el('button', 'act');
+      node.type = 'button';
+      if (pressed != null) node.setAttribute('aria-pressed', String(pressed));
+      node.append(ico(icon), el('span', '', text));
+      node.onclick = () => {
+        dialog.close();
+        onclick();
+        if (!$('panel').open) $('stage').focus({ preventScroll: true });
+      };
+      return node;
+    };
+    /** The buttons of the bar keep their own state, so the tiles only press them. */
+    const press = (id, icon, text, pressed) => !$(id).hidden && tile(icon, text, () => $(id).click(), pressed);
+    const group = (...tiles) => {
+      const node = el('div', 'actions');
+      node.append(...tiles.filter(Boolean));
+      return node;
+    };
+    const nodes = [el('h2', '', tr('act'))];
+    // Such keys act on the whole computer, which the picture of one window does not show.
+    const keys = active?.windowId ? [tile('screen', tr('desktop'), () => open(desktopItem()))]
+      : around(status?.platform).map((item) => tile(ACTION_ICONS[item.id], tr('hot_' + item.id), () => sendHotkey(item)));
+    if (keys.length) nodes.push(group(...keys));
+    const touch = el('div', 'card touchway');
+    const how = el('p');
+    const ways = segment([['mouse', tr('actMouse')], ['direct', tr('actDirect')]], getTouch(), (key) => {
+      setTouch(key);
+      how.textContent = tr(key === 'direct' ? 'actDirectHow' : 'actMouseHow');
+    });
+    how.textContent = tr(getTouch() === 'direct' ? 'actDirectHow' : 'actMouseHow');
+    touch.append(el('b', '', tr('actTouch')), ways, how);
+    nodes.push(touch, group(
+      press('qualityButton', 'gauge', tr('actPicture')),
+      press('displayButton', 'pc', tr('actDisplay')),
+      press('sound', 'sound', tr('actSound'), $('sound').getAttribute('aria-pressed') === 'true'),
+      press('raPrivacy', 'hidden', tr('privacy'), isPrivate()),
+      press('raFull', full() ? 'unfull' : 'full', tr(full() ? 'unfull' : 'full')),
+      press('updateButton', 'down', tr('actUpdate')),
+    ));
+    dialog.replaceChildren(...nodes);
+    dialog.classList.add('actSheet');
+    dialog.addEventListener('close', () => dialog.classList.remove('actSheet'), { once: true });
+    dialog.showModal();
+  }
+
+  function segment(options, value, change) {
+    const node = el('div', 'seg');
+    for (const [key, name] of options) {
+      const button = el('button', '', name);
+      button.type = 'button';
+      button.setAttribute('aria-pressed', String(key === value));
+      button.onclick = () => {
+        for (const other of node.children) other.setAttribute('aria-pressed', String(other === button));
+        change(key);
+      };
+      node.append(button);
+    }
+    return node;
+  }
+
   function settings() {
     const row = (title, sub, control) => {
       const node = el('div', 'row');
@@ -790,20 +859,6 @@ export function installLauncher({ setPrivacy, isPrivate, fitScreen, unfitScreen,
       node.append(el('span', '', title));
       if (sub) node.append(el('small', '', sub));
       node.append(control);
-      return node;
-    };
-    const segment = (options, value, change) => {
-      const node = el('div', 'seg');
-      for (const [key, name] of options) {
-        const button = el('button', '', name);
-        button.type = 'button';
-        button.setAttribute('aria-pressed', String(key === value));
-        button.onclick = () => {
-          for (const other of node.children) other.setAttribute('aria-pressed', String(other === button));
-          change(key);
-        };
-        node.append(button);
-      }
       return node;
     };
     const saveLook = () => {
@@ -891,12 +946,12 @@ export function installLauncher({ setPrivacy, isPrivate, fitScreen, unfitScreen,
     $('raPrivacy').setAttribute('aria-label', tr('privacy'));
     $('raFit').replaceChildren(ico('fit'), el('span', '', tr('fit')));
     $('raFit').title = tr('fitSub');
-    for (const [id, key] of [['raBack', 'back'], ['raKeys', 'keys'], ['raTools', 'tools'], ['raFull', full() ? 'unfull' : 'full']]) {
+    for (const [id, key] of [['raBack', 'back'], ['raKeys', 'keys'], ['raTools', matchMedia('(pointer: coarse)').matches ? 'act' : 'tools'], ['raFull', full() ? 'unfull' : 'full']]) {
       $(id).title = tr(key);
       $(id).setAttribute('aria-label', tr(key));
     }
   }
-  for (const [id, name] of [['raBack', 'back'], ['raKeys', 'keyboard'], ['raTools', 'tools'], ['raFull', 'full'], ['raQuit', 'power']]) $(id).append(ico(name));
+  for (const [id, name] of [['raBack', 'back'], ['raKeys', 'keyboard'], ['raTools', 'more'], ['raFull', 'full'], ['raQuit', 'power']]) $(id).append(ico(name));
   $('raSearch').prepend(ico('search'));
   $('raKeys').hidden = !matchMedia('(pointer: coarse)').matches;
   $('raKeys').onclick = showKeyboard;
@@ -908,7 +963,7 @@ export function installLauncher({ setPrivacy, isPrivate, fitScreen, unfitScreen,
   $('raAdd').onclick = addDevice;
   $('raSet').onclick = settings;
   $('raBack').onclick = leave;
-  $('raTools').onclick = revealTools;
+  $('raTools').onclick = () => (matchMedia('(pointer: coarse)').matches ? showActions() : revealTools());
   $('raQuit').onclick = () => active && askQuit(active);
   $('raPrivacy').onclick = async () => {
     $('raPrivacy').disabled = true;
