@@ -70,13 +70,16 @@ void registerPeersRoute(http::Server& server, HostState& state, std::function<vo
         // The list belongs to the person at this computer. Viewers, who come through Tailscale, bring their own.
         if (!online || r.has_header("X-Forwarded-For")) return writePeers({}, true);
 
-        // How Tailscale reaches each one, without asking any of them.
+        // What Tailscale knows of each one, without asking any of them.
         if (r.has_param("paths") && r.get_param_value("paths") == "1") {
             auto outDoc = MutJsonDoc::array();
             for (const auto& p : peers) {
-                const auto path = p.activeNetworkPath();
-                if (path.empty() || p.dns.empty()) continue;
-                outDoc.root().pushObj().set("id", p.id).set("url", "https://" + p.dns + ":7543").set("networkPath", path);
+                if (p.dns.empty()) continue;
+                auto row = outDoc.root().pushObj();
+                row.set("id", p.id).set("url", "https://" + p.dns + ":7543").set("os", p.os).set("online", p.online);
+                if (!p.ips.empty()) row.set("ip", p.ips.front());
+                if (const auto path = p.activeNetworkPath(); !path.empty()) row.set("networkPath", path);
+                if (!p.lastSeen.empty()) row.set("lastSeen", p.lastSeen);
             }
             return reply(res, outDoc);
         }

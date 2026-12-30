@@ -275,11 +275,15 @@ final class HostController {
                 }
                 let forceRefresh = req.query["refresh"] == "1"
                 let nodes = await currentPeers(access, fresh: forceRefresh)
-                // How Tailscale reaches each one, without asking any of them.
+                // What Tailscale knows of each one, without asking any of them.
                 if req.query["paths"] == "1" {
                     response = nodes.compactMap { node -> [String: Any]? in
-                        guard let path = node.activeNetworkPath, let url = node.url else { return nil }
-                        return ["id": node.ID, "url": url.absoluteString, "networkPath": path]
+                        guard let url = node.url else { return nil }
+                        var row: [String: Any] = ["id": node.ID, "url": url.absoluteString, "os": node.OS, "online": node.Online]
+                        row["ip"] = node.TailscaleIPs?.first
+                        row["networkPath"] = node.activeNetworkPath
+                        row["lastSeen"] = node.LastSeen
+                        return row
                     }
                     break
                 }

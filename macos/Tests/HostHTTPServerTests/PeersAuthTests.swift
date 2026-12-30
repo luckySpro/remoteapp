@@ -463,7 +463,7 @@ final class PeersAuthTests: XCTestCase {
             dict.merge(extra) { $1 }
             return try XCTUnwrap(TSAccess.Node(dictionary: dict))
         }
-        let nodes = [try node("near", ["CurAddr": "192.168.1.9:41641"]), try node("far", ["Relay": "tok", "Active": true]), try node("idle", ["Relay": "tok"])]
+        let nodes = [try node("near", ["CurAddr": "192.168.1.9:41641", "TailscaleIPs": ["100.64.0.9"]]), try node("far", ["Relay": "tok", "Active": true]), try node("idle", ["Relay": "tok"])]
         let host = await MainActor.run { () -> HostController in
             let controller = HostController()
             controller.access = TSAccess(url: URL(string: "https://mac.ts.net:7543")!, addresses: ["100.64.0.10"], peers: nodes)
@@ -478,5 +478,9 @@ final class PeersAuthTests: XCTestCase {
         let rows = try XCTUnwrap(try JSONSerialization.jsonObject(with: response.body) as? [[String: Any]])
         XCTAssertEqual(rows.compactMap { $0["networkPath"] as? String }, ["direct", "relay:tok"])
         XCTAssertEqual(rows.first?["url"] as? String, "https://near.ts.net:7543")
+        XCTAssertEqual(rows.first?["ip"] as? String, "100.64.0.9")
+        XCTAssertEqual(rows.first?["os"] as? String, "macOS")
+        XCTAssertEqual(rows.first?["online"] as? Bool, true)
+        XCTAssertEqual(rows.count, nodes.count)
     }
 }

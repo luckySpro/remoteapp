@@ -35,14 +35,14 @@ let host = null;
 let peers = null;
 /**
  * The computers this one controls, exactly as saved: showing them asks nobody. The list stays here and travels
- * only in the links this window opens. `id`, `type` and `wake` are kept from the search that found the computer.
+ * only in the links this window opens. `id`, `type`, `wake` and `ip` are kept from what Tailscale said.
  */
 let devices = [];
 try {
   const extra = JSON.parse(read('localStorage', 'remoteapp.controls') || '[]');
   devices = readDevices(JSON.stringify(extra)).map((item) => {
-    const { id = '', type = '', wake = false } = extra.find((saved) => saved.url === item.url) || {};
-    return { ...item, id, type, wake };
+    const { id = '', type = '', wake = false, ip = '' } = extra.find((saved) => saved.url === item.url) || {};
+    return { ...item, id, type, wake, ip };
   });
 } catch { /* start empty */ }
 /** Round trip to each one, or false when it does not answer, and how Tailscale reaches it. */
@@ -53,7 +53,7 @@ const linkTo = (saved) => saved.url + '/#' + new URLSearchParams({ skin: skin + 
 const shareDevices = () => MAC && native('devices', devices.map((saved) => ({ id: saved.id, name: saved.name, url: linkTo(saved) })));
 const saveDevices = () => { write('localStorage', 'remoteapp.controls', JSON.stringify(devices)); shareDevices(); };
 const found = (url) => peers?.find((item) => parseDeviceAddress(item.url) === url);
-const fromPeer = (peer) => ({ name: peer.name, os: peer.os || '', url: parseDeviceAddress(peer.url), id: peer.id, type: peer.deviceType || '', wake: Boolean(peer.canWake) });
+const fromPeer = (peer) => ({ name: peer.name, os: peer.os || '', url: parseDeviceAddress(peer.url), id: peer.id, type: peer.deviceType || '', wake: Boolean(peer.canWake), ip: '' });
 const suggestions = () => (peers || []).filter((item) => item.available);
 const isAdded = (peer) => devices.some((saved) => saved.url === parseDeviceAddress(peer.url));
 let [skin, night] = (read('localStorage', 'remoteapp.skin') || 'glass,same').split(',');
@@ -183,25 +183,52 @@ function shareCard() {
 const osName = (os) => ({ macos: 'macOS', darwin: 'macOS', windows: 'Windows', linux: 'Linux' }[String(os || '').toLowerCase()] || os || '');
 const deviceIcon = (type, os) => (/server|linux/i.test(type || os) ? 'server' : type === 'laptop' ? 'laptop' : 'pc');
 
-/** "直接连接", "中继 tok" or "局域网". Empty while Tailscale has not said. */
+/** What Tailscale on this computer knows of a saved one. */
+const known = (saved) => paths.find((item) => (saved.id && item.id === saved.id) || parseDeviceAddress(item.url) === saved.url);
+
+/** "直接连接", "经 Tailscale 中继 tok" or "局域网或 VPN". Empty while Tailscale has not said. */
 function route(saved) {
   if (!/\.ts\.net$/i.test(new URL(saved.url).hostname)) return T('局域网或 VPN', 'LAN or VPN');
-  const path = paths.find((item) => item.id === saved.id || parseDeviceAddress(item.url) === saved.url)?.networkPath || '';
+  const path = known(saved)?.networkPath || '';
   if (path === 'direct') return T('直接连接', 'Direct');
   if (path === 'peer-relay') return T('经自己的中继', 'Through your own relay');
   return path.startsWith('relay:') ? T('经 Tailscale 中继 ', 'Through Tailscale relay ') + path.slice(6) : '';
 }
 
+/** The Tailscale address, or the one typed for a computer on a local network. */
+const ipOf = (saved) => { const { hostname } = new URL(saved.url); return /\.ts\.net$/i.test(hostname) ? saved.ip : /^[\d.]+$|^\[/.test(hostname) ? hostname : ''; };
+
+/** "3 天前在线". Empty when it is online or Tailscale has never seen it. */
+function lastSeen(saved) {
+  const node = known(saved);
+  const minutes = (Date.now() - Date.parse(node?.lastSeen)) / 60000;
+  if (!node || node.online || !(minutes >= 0 && minutes < 5e6)) return '';
+  const [count, unit] = minutes < 60 ? [minutes, 'minute'] : minutes < 1440 ? [minutes / 60, 'hour'] : [minutes / 1440, 'day'];
+  const ago = new Intl.RelativeTimeFormat(zh() ? 'zh-CN' : 'en').format(-Math.max(1, Math.floor(count)), unit);
+  return T(ago.replace(/\d+/, '$& ') + '在线', 'online ' + ago);
+}
+
+/** Keeps the system and address with the list, so that they are there at once next time. */
+function learn() {
+  let changed = false;
+  for (const saved of devices) {
+    const { os = '', ip = '' } = known(saved) || {};
+    if ((os && os !== saved.os) || (ip && ip !== saved.ip)) { saved.os = os || saved.os; saved.ip = ip || saved.ip; changed = true; }
+  }
+  if (changed) saveDevices();
+}
+
 function deviceRow(saved) {
   const ms = reachable.get(saved.url);
   const off = ms === false;
-  const sub = off ? T('现在连不上', 'Not reachable now')
-    : ms === undefined ? T('正在测量延迟', 'Measuring the delay')
-      : [ms && T(`${ms} 毫秒`, `${ms} ms`), route(saved)].filter(Boolean).join(T('，', ', '));
+  const state = off ? [T('现在连不上', 'Not reachable now'), lastSeen(saved)]
+    : ms === undefined ? [T('正在测量延迟', 'Measuring the delay')]
+      : [ms && T(`${ms} 毫秒`, `${ms} ms`), route(saved)];
+  const sub = [osName(saved.os), ...state, ipOf(saved)].filter(Boolean).join(T('，', ', '));
   const action = off && saved.wake
     ? button('wake', ui.busy.has(saved.id) ? T('正在唤醒', 'Waking') : T('唤醒', 'Wake'), 'act sub', saved.id, ui.busy.has(saved.id) ? 'disabled' : '')
     : button('peer', T('连接', 'Connect'), 'act', saved.url);
-  return `<div class="dev"><span class="hi">${ic(deviceIcon(saved.type, saved.os))}</span><div title="${esc([osName(saved.os), new URL(saved.url).host].filter(Boolean).join(T('，', ', ')))}"><b>${esc(saved.name)}</b><small>${esc(sub)}</small></div>${action}${button('remove', ic('close', 15), 'ib rm', saved.url, `aria-label="${esc(T('移除 ', 'Remove ') + saved.name)}" title="${T('从列表移除', 'Remove from the list')}"`)}</div>`;
+  return `<div class="dev"><span class="hi">${ic(deviceIcon(saved.type, saved.os))}</span><div title="${esc(sub + '\n' + new URL(saved.url).host)}"><b>${esc(saved.name)}</b><small>${esc(sub)}</small></div>${action}${button('remove', ic('close', 15), 'ib rm', saved.url, `aria-label="${esc(T('移除 ', 'Remove ') + saved.name)}" title="${T('从列表移除', 'Remove from the list')}"`)}</div>`;
 }
 
 /** Opened by the plus, and stays open so that several can be added. Computers are searched for only while it is open. */
@@ -368,7 +395,7 @@ function checkDevices(now = false, which = devices) {
   if (document.hidden || !devices.length || (!now && Date.now() - checkedAt < 25000)) return;
   if (which === devices) checkedAt = Date.now();
   Promise.all(which.map(({ url }) => measure(url).then((answer) => { reachable.set(url, answer); render(); })))
-    .then(() => api('/api/peers?paths=1')).then((list) => { paths = list; render(); }).catch(() => {});
+    .then(() => api('/api/peers?paths=1')).then((list) => { paths = list; learn(); render(); }).catch(() => {});
 }
 
 async function during(name, work) {
@@ -440,7 +467,7 @@ const ACT = {
     ui.bad = !item;
     if (!item) { render(); $('newurl').focus(); return; }
     $('newurl').value = '';
-    addDevice(found(url) ? fromPeer(found(url)) : { ...item, id: '', type: '', wake: false });
+    addDevice(found(url) ? fromPeer(found(url)) : { ...item, id: '', type: '', wake: false, ip: '' });
   },
   addfound: (id) => addDevice(fromPeer(peers.find((item) => item.id === id))),
   remove: (url) => { devices = devices.filter((item) => item.url !== url); saveDevices(); toast(T('已从列表移除', 'Removed from the list')); },

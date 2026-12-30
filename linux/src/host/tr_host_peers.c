@@ -275,19 +275,24 @@ void tr_host_handle_peers(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
     char paths[8] = {0};
     if (req) tailhttp_query_param(req, "paths", paths, sizeof(paths));
     if (strcmp(paths, "1") == 0) {
-        /* How Tailscale reaches each one, without asking any of them. */
+        /* What Tailscale knows of each one, without asking any of them. */
         pthread_mutex_unlock(&host->mu);
         tr_jb_t jb;
         tr_jb_init(&jb, 512);
         tr_jb_arr_begin(&jb);
         for (size_t i = 0; i < ts.peer_count; ++i) {
             char path[96], url[320];
-            if (!ts.peers[i].online || ts.peers[i].mullvad_exit_node || !tr_tailscale_format_peer_path(&ts.peers[i], path, sizeof(path))) continue;
-            format_peer_url(&ts.peers[i], url, sizeof(url));
+            const tr_ts_peer_t *tp = &ts.peers[i];
+            if (tp->mullvad_exit_node) continue;
+            format_peer_url(tp, url, sizeof(url));
             tr_jb_obj_begin(&jb);
-            tr_jb_kv_str(&jb, "id", ts.peers[i].id);
+            tr_jb_kv_str(&jb, "id", tp->id);
             tr_jb_kv_str(&jb, "url", url);
-            tr_jb_kv_str(&jb, "networkPath", path);
+            tr_jb_kv_str(&jb, "os", tp->os);
+            tr_jb_kv_bool(&jb, "online", tp->online);
+            if (tp->ipv4[0] || tp->ipv6[0]) tr_jb_kv_str(&jb, "ip", tp->ipv4[0] ? tp->ipv4 : tp->ipv6);
+            if (tr_tailscale_format_peer_path(tp, path, sizeof(path))) tr_jb_kv_str(&jb, "networkPath", path);
+            if (tp->last_seen[0]) tr_jb_kv_str(&jb, "lastSeen", tp->last_seen);
             tr_jb_obj_end(&jb);
         }
         tr_jb_arr_end(&jb);
