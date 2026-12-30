@@ -1,4 +1,4 @@
-import { answers, nameFromAddress, parseDeviceAddress, readDevices } from './address.js';
+import { measure, nameFromAddress, parseDeviceAddress, readDevices } from './address.js';
 import { api, readStorage, writeStorage } from './api.js';
 import { onLanguageChange, setLocale } from './i18n.js';
 import { ICON } from './launcher-icons.js';
@@ -171,7 +171,7 @@ export function installLauncher({ fitScreen, unfitScreen, isFitted, onFullScreen
     const added = savedDevices().map((url) => ({ name: nameFromAddress(url), os: '', url }));
     for (const item of [...readDevices(readStorage('localStorage', KNOWN_KEY)), ...added]) {
       if (item.url === location.origin || byOrigin.has(item.url)) continue;
-      byOrigin.set(item.url, { ...item, available: reachable.get(item.url) !== false, latencyMs: null });
+      byOrigin.set(item.url, { ...item, available: reachable.get(item.url) !== false, latencyMs: reachable.get(item.url) || null });
     }
     return [...byOrigin.values()];
   }
@@ -182,7 +182,7 @@ export function installLauncher({ fitScreen, unfitScreen, isFitted, onFullScreen
     if (document.hidden || (!now && Date.now() - checkedAt < 60000)) return;
     checkedAt = Date.now();
     for (const { url } of otherDevices()) {
-      answers(url).then((answer) => {
+      measure(url).then((answer) => {
         if (reachable.get(url) === answer) return;
         reachable.set(url, answer);
         renderDevices();

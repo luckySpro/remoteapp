@@ -1,6 +1,6 @@
 // The RemoteApp window on the computer itself, shown by a thin native shell on every system.
 // The shell opens /host.html#k=<local key>&shell=<mac|win>&can=<comma list>, or #t=<ticket> on Linux.
-import { answers, nameFromAddress, parseDeviceAddress, readDevices } from './address.js';
+import { measure, nameFromAddress, parseDeviceAddress, readDevices } from './address.js';
 import { ICON } from './launcher-icons.js';
 import { qrSvg } from './qr.js';
 
@@ -45,14 +45,17 @@ try {
     return { ...item, id, type, wake };
   });
 } catch { /* start empty */ }
+/** Round trip to each one, or false when it does not answer, and how Tailscale reaches it. */
 const reachable = new Map();
+let paths = [];
 const linkTo = (saved) => saved.url + '/#' + new URLSearchParams({ skin: skin + ',' + night, devices: JSON.stringify(devices.map(({ name, os, url }) => ({ name, os, url }))) });
 /** The menu of the Mac shows the same list. */
 const shareDevices = () => MAC && native('devices', devices.map((saved) => ({ id: saved.id, name: saved.name, url: linkTo(saved) })));
 const saveDevices = () => { write('localStorage', 'remoteapp.controls', JSON.stringify(devices)); shareDevices(); };
 const found = (url) => peers?.find((item) => parseDeviceAddress(item.url) === url);
 const fromPeer = (peer) => ({ name: peer.name, os: peer.os || '', url: parseDeviceAddress(peer.url), id: peer.id, type: peer.deviceType || '', wake: Boolean(peer.canWake) });
-const suggestions = () => (peers || []).filter((item) => item.available && !devices.some((saved) => saved.url === parseDeviceAddress(item.url)));
+const suggestions = () => (peers || []).filter((item) => item.available);
+const isAdded = (peer) => devices.some((saved) => saved.url === parseDeviceAddress(peer.url));
 let [skin, night] = (read('localStorage', 'remoteapp.skin') || 'glass,same').split(',');
 let language = read('localStorage', 'remoteapp.language');
 
@@ -180,20 +183,32 @@ function shareCard() {
 const osName = (os) => ({ macos: 'macOS', darwin: 'macOS', windows: 'Windows', linux: 'Linux' }[String(os || '').toLowerCase()] || os || '');
 const deviceIcon = (type, os) => (/server|linux/i.test(type || os) ? 'server' : type === 'laptop' ? 'laptop' : 'pc');
 
+/** "直接连接", "中继 tok" or "局域网". Empty while Tailscale has not said. */
+function route(saved) {
+  if (!/\.ts\.net$/i.test(new URL(saved.url).hostname)) return T('局域网或 VPN', 'LAN or VPN');
+  const path = paths.find((item) => item.id === saved.id || parseDeviceAddress(item.url) === saved.url)?.networkPath || '';
+  if (path === 'direct') return T('直接连接', 'Direct');
+  if (path === 'peer-relay') return T('经自己的中继', 'Through your own relay');
+  return path.startsWith('relay:') ? T('经 Tailscale 中继 ', 'Through Tailscale relay ') + path.slice(6) : '';
+}
+
 function deviceRow(saved) {
-  const off = reachable.get(saved.url) === false;
-  const sub = [off ? T('现在连不上', 'Not reachable now') : osName(saved.os), new URL(saved.url).host].filter(Boolean).join(T('，', ', '));
+  const ms = reachable.get(saved.url);
+  const off = ms === false;
+  const sub = off ? T('现在连不上', 'Not reachable now')
+    : ms === undefined ? T('正在测量延迟', 'Measuring the delay')
+      : [ms && T(`${ms} 毫秒`, `${ms} ms`), route(saved)].filter(Boolean).join(T('，', ', '));
   const action = off && saved.wake
     ? button('wake', ui.busy.has(saved.id) ? T('正在唤醒', 'Waking') : T('唤醒', 'Wake'), 'act sub', saved.id, ui.busy.has(saved.id) ? 'disabled' : '')
     : button('peer', T('连接', 'Connect'), 'act', saved.url);
-  return `<div class="dev"><span class="hi">${ic(deviceIcon(saved.type, saved.os))}</span><div><b>${esc(saved.name)}</b><small>${esc(sub)}</small></div>${action}${button('remove', ic('close', 15), 'ib rm', saved.url, `aria-label="${esc(T('移除 ', 'Remove ') + saved.name)}" title="${T('从列表移除', 'Remove from the list')}"`)}</div>`;
+  return `<div class="dev"><span class="hi">${ic(deviceIcon(saved.type, saved.os))}</span><div title="${esc([osName(saved.os), new URL(saved.url).host].filter(Boolean).join(T('，', ', ')))}"><b>${esc(saved.name)}</b><small>${esc(sub)}</small></div>${action}${button('remove', ic('close', 15), 'ib rm', saved.url, `aria-label="${esc(T('移除 ', 'Remove ') + saved.name)}" title="${T('从列表移除', 'Remove from the list')}"`)}</div>`;
 }
 
-/** Opened by the plus. Computers are searched for only while it is open. */
+/** Opened by the plus, and stays open so that several can be added. Computers are searched for only while it is open. */
 function addSheet() {
   const near = suggestions();
-  const plus = (peer) => button('addfound', ic('plus', 16), 'plus', peer.id, `aria-label="${esc(T('添加 ', 'Add ') + peer.name)}" title="${T('添加', 'Add')}"`);
-  return `<div class="veil" data-act="add"></div><div class="card sheet" role="dialog" aria-modal="true" aria-labelledby="addtitle"><div class="sheethead"><h2 id="addtitle">${T('添加电脑', 'Add a computer')}</h2>${button('add', ic('close', 16), 'ib', '', `aria-label="${T('关闭', 'Close')}"`)}</div>
+  const plus = (peer) => isAdded(peer) ? `<span class="done">${ic('check', 16)}${T('已添加', 'Added')}</span>` : button('addfound', ic('plus', 16), 'plus', peer.id, `aria-label="${esc(T('添加 ', 'Add ') + peer.name)}" title="${T('添加', 'Add')}"`);
+  return `<div class="veil" data-act="add"></div><div class="card sheet" role="dialog" aria-modal="true" aria-labelledby="addtitle"><div class="sheethead"><h2 id="addtitle">${T('添加电脑', 'Add a computer')}</h2>${button('add', T('完成', 'Done'), 'act')}</div>
    ${near.length || !peers ? `<h3>${peers ? T('在你的 Tailscale 里找到', 'Found in your Tailscale network') : T('正在你的 Tailscale 里查找', 'Looking in your Tailscale network') + '<i class="spin"></i>'}</h3>${near.map((peer) => `<div class="dev"><span class="hi">${ic(deviceIcon(peer.deviceType, peer.os))}</span><div><b>${esc(peer.name)}</b><small>${esc(osName(peer.os))}</small></div>${plus(peer)}</div>`).join('')}` : ''}
    <label for="newurl">${near.length ? T('或者输入网址', 'Or enter its address') : T('输入网址', 'Enter its address')}</label>
    <div class="inp"><input id="newurl" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="office.tail1234.ts.net">${button('adddev', ic('plus', 16), 'plus', '', `aria-label="${T('添加', 'Add')}" title="${T('添加', 'Add')}"`)}</div>
@@ -343,17 +358,17 @@ async function findPeers(force) {
 function addDevice(item) {
   if (!devices.some((saved) => saved.url === item.url)) devices.push(item);
   saveDevices();
-  ui.add = false;
   toast(T('已添加 ', 'Added ') + item.name);
-  checkDevices(true);
+  checkDevices(true, [item]);
 }
 
-/** Only whether the saved ones answer, when the window is opened or comes back, and at most once a minute. */
+/** Asks only the saved ones, twice a minute while the window is in view. What is shown stays until the answer is in. */
 let checkedAt = 0;
-function checkDevices(now = false) {
-  if (document.hidden || (!now && Date.now() - checkedAt < 60000)) return;
-  checkedAt = Date.now();
-  for (const { url } of devices) answers(url).then((answer) => { reachable.set(url, answer); render(); });
+function checkDevices(now = false, which = devices) {
+  if (document.hidden || !devices.length || (!now && Date.now() - checkedAt < 25000)) return;
+  if (which === devices) checkedAt = Date.now();
+  Promise.all(which.map(({ url }) => measure(url).then((answer) => { reachable.set(url, answer); render(); })))
+    .then(() => api('/api/peers?paths=1')).then((list) => { paths = list; render(); }).catch(() => {});
 }
 
 async function during(name, work) {
@@ -506,3 +521,4 @@ checkDevices();
 findPeers(true);
 setInterval(() => { if (!document.hidden) refresh(); }, 1500);
 setInterval(() => findPeers(false), 8000);
+setInterval(checkDevices, 30000);

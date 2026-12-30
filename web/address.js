@@ -47,8 +47,23 @@ export function nameFromAddress(origin) {
   return /\.(ts\.net|local|lan)$/i.test(hostname) ? hostname.split('.')[0] : hostname;
 }
 
-/** Any answer will do. A secure page may not ask a plain-http address, so that one counts as unknown: null. */
-export function answers(origin) {
-  if (location.protocol === 'https:' && origin.startsWith('http:')) return Promise.resolve(null);
-  return fetch(origin + '/icon.svg', { mode: 'no-cors', cache: 'no-store', signal: AbortSignal.timeout(6000) }).then(() => true, () => false);
+/**
+ * Round trip in milliseconds, or false without an answer. Any answer will do. The first request sets the connection up,
+ * so only the next two are timed. A secure page may not ask a plain-http address, so that one counts as unknown: null.
+ */
+export async function measure(origin) {
+  if (location.protocol === 'https:' && origin.startsWith('http:')) return null;
+  const ask = () => fetch(origin + '/icon.svg', { mode: 'no-cors', cache: 'no-store', signal: AbortSignal.timeout(6000) });
+  try {
+    await ask();
+    const times = [];
+    for (let i = 0; i < 2; i += 1) {
+      const start = performance.now();
+      await ask();
+      times.push(performance.now() - start);
+    }
+    return Math.max(1, Math.round(Math.min(...times)));
+  } catch {
+    return false;
+  }
 }

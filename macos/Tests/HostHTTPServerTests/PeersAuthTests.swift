@@ -456,4 +456,27 @@ final class PeersAuthTests: XCTestCase {
         let kept = await MainActor.run { host.access?.peers.first?.Online }
         XCTAssertEqual(kept, true)
     }
+
+    func testPathsAreReadWithoutSearching() async throws {
+        func node(_ id: String, _ extra: [String: Any]) throws -> TSAccess.Node {
+            var dict: [String: Any] = ["ID": id, "DNSName": id + ".ts.net.", "OS": "macOS", "Online": true]
+            dict.merge(extra) { $1 }
+            return try XCTUnwrap(TSAccess.Node(dictionary: dict))
+        }
+        let nodes = [try node("near", ["CurAddr": "192.168.1.9:41641"]), try node("far", ["Relay": "tok", "Active": true]), try node("idle", ["Relay": "tok"])]
+        let host = await MainActor.run { () -> HostController in
+            let controller = HostController()
+            controller.access = TSAccess(url: URL(string: "https://mac.ts.net:7543")!, addresses: ["100.64.0.10"], peers: nodes)
+            controller.peersDiscoverer = { _, _ in throw PlatformError("searched", status: 500) }
+            return controller
+        }
+        let response = await host.handle(HostRequest(
+            method: "GET", path: "/api/peers", body: Data(), local: true, direct: false,
+            directToken: nil, clientIP: nil, hostHeader: nil, query: ["paths": "1"]
+        ))
+        XCTAssertEqual(response.status, 200)
+        let rows = try XCTUnwrap(try JSONSerialization.jsonObject(with: response.body) as? [[String: Any]])
+        XCTAssertEqual(rows.compactMap { $0["networkPath"] as? String }, ["direct", "relay:tok"])
+        XCTAssertEqual(rows.first?["url"] as? String, "https://near.ts.net:7543")
+    }
 }

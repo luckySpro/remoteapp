@@ -380,6 +380,7 @@ int main(void) {
         snprintf(host->ts.peers[i].os, sizeof(host->ts.peers[i].os), "linux");
         snprintf(host->ts.peers[i].dns, sizeof(host->ts.peers[i].dns), "exit%zu.mullvad.ts.net", i);
     }
+    snprintf(host->ts.peers[255].cur_addr, sizeof(host->ts.peers[255].cur_addr), "192.0.2.9:41641");
     host->ts.peers[253].mullvad_exit_node = false;
     snprintf(host->ts.peers[253].id, sizeof(host->ts.peers[253].id), "peer-legacy");
     snprintf(host->ts.peers[253].hostname, sizeof(host->ts.peers[253].hostname), "Legacy");
@@ -459,6 +460,13 @@ int main(void) {
     assert(warm_ms < 10);
     assert(atomic_load(&probe_count) == 1);
     char manual[1024];
+    snprintf(manual, sizeof(manual), "GET /api/peers?paths=1 HTTP/1.1\r\n"
+        "Host: 127.0.0.1:%u\r\nX-RemoteApp-Local: %s\r\nConnection: close\r\n\r\n",
+        (unsigned)main_port, host->local_key);
+    r = send_http(main_port, manual);
+    assert(r.status == 200);
+    assert(strstr(r.body, "\"networkPath\":") != NULL);
+    assert(atomic_load(&probe_count) == 1);
     snprintf(manual, sizeof(manual), "GET /api/peers?refresh=1 HTTP/1.1\r\n"
         "Host: 127.0.0.1:%u\r\nX-RemoteApp-Local: %s\r\nConnection: close\r\n\r\n",
         (unsigned)main_port, host->local_key);

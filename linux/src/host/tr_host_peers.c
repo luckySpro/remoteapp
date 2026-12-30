@@ -272,6 +272,33 @@ void tr_host_handle_peers(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
         tailhttp_send_json(conn, 200, "[]", 2, "X-Discovery-Complete: 1\r\n");
         return;
     }
+    char paths[8] = {0};
+    if (req) tailhttp_query_param(req, "paths", paths, sizeof(paths));
+    if (strcmp(paths, "1") == 0) {
+        /* How Tailscale reaches each one, without asking any of them. */
+        pthread_mutex_unlock(&host->mu);
+        tr_jb_t jb;
+        tr_jb_init(&jb, 512);
+        tr_jb_arr_begin(&jb);
+        for (size_t i = 0; i < ts.peer_count; ++i) {
+            char path[96], url[320];
+            if (!ts.peers[i].online || ts.peers[i].mullvad_exit_node || !tr_tailscale_format_peer_path(&ts.peers[i], path, sizeof(path))) continue;
+            format_peer_url(&ts.peers[i], url, sizeof(url));
+            tr_jb_obj_begin(&jb);
+            tr_jb_kv_str(&jb, "id", ts.peers[i].id);
+            tr_jb_kv_str(&jb, "url", url);
+            tr_jb_kv_str(&jb, "networkPath", path);
+            tr_jb_obj_end(&jb);
+        }
+        tr_jb_arr_end(&jb);
+        tr_ts_status_free(&ts);
+        size_t len = 0;
+        char *json = tr_jb_take(&jb, &len);
+        if (json) tailhttp_send_json(conn, 200, json, len, NULL);
+        else tailhttp_send_error(conn, 500, "Failed to encode peers.", NULL, false);
+        free(json);
+        return;
+    }
     peer_cache_t *cache = host->peer_cache;
     if (!cache) {
         cache = calloc(1, sizeof(*cache));
