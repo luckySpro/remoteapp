@@ -148,6 +148,7 @@
   "update.buttonTitle": "將主機更新至 v{version}",
   "update.panelTitle": "發現新版本",
   "update.action": "更新主機",
+  "update.to": "更新至 v{version}",
   "update.downloading": "正在下載 v{version}… {pct}%",
   "update.verifying": "正在驗證更新…",
   "update.installing": "正在安裝並重新啟動…",

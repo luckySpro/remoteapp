@@ -148,6 +148,7 @@
   "update.buttonTitle": "将主机更新至 v{version}",
   "update.panelTitle": "发现新版本",
   "update.action": "更新主机",
+  "update.to": "更新到 v{version}",
   "update.downloading": "正在下载 v{version}… {pct}%",
   "update.verifying": "正在校验更新…",
   "update.installing": "正在安装并重启…",

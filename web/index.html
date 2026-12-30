@@ -74,6 +74,79 @@
         <button id="raBack" class="ib" type="button"></button>
         <div id="raTabs" role="tablist"></div>
         <div id="raStat"></div>
+        <nav id="toolbar" aria-label="Desktop controls" data-i18n-aria="toolbar.aria">
+          <button id="pinBarButton" class="iconOnly" aria-pressed="false" aria-label="Pin toolbar" data-i18n-aria="toolbar.pin" title="Pin toolbar (keep visible)" data-i18n-title="toolbar.pinTitle">
+            <svg class="icon pinIcon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M5.5 2.75h5l-.75 4 1.75 2H4.5l1.75-2-.75-4Z" />
+              <path d="M8 8.75v4.5" />
+            </svg>
+          </button>
+          <button id="displayButton" aria-haspopup="dialog" aria-expanded="false">
+            <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="1.75" y="2.5" width="12.5" height="8.5" rx="1.5" />
+              <path d="M5.5 13.75h5M8 11v2.75" />
+            </svg>
+            <span class="btnLabel" data-i18n="toolbar.display">Display</span>
+            <span class="badgeDot" id="displayMismatchDot" hidden aria-hidden="true"></span>
+          </button>
+          <div id="displaySwitcher" hidden>
+            <span class="divider" aria-hidden="true"></span>
+            <div id="displaySwitcherItems" role="group" aria-label="Displays" data-i18n-aria="panel.displays"></div>
+            <button type="button" id="displayMoreButton" class="disp-more" aria-haspopup="dialog" aria-expanded="false" aria-label="Display &amp; resolution" data-i18n-aria="toolbar.displayTitle" title="Display &amp; resolution" data-i18n-title="toolbar.displayTitle">
+              <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4.25 6.25 8 10l3.75-3.75" />
+              </svg>
+            </button>
+            <span class="divider" aria-hidden="true"></span>
+          </div>
+          <button id="qualityButton" aria-haspopup="dialog" aria-expanded="false">
+            <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2.5 4.5h7m2.5 0h1.5M2.5 11.5h1.5m2.5 0h7" />
+              <circle cx="10.75" cy="4.5" r="1.5" />
+              <circle cx="5.25" cy="11.5" r="1.5" />
+            </svg>
+            <span class="btnLabel" data-i18n="toolbar.stream">Stream</span>
+          </button>
+          <button id="sound" aria-pressed="true">
+            <svg class="icon icon-off" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M8 3.25 4.75 6H2.5v4h2.25L8 12.75V3.25Z" />
+              <path d="m11 6 3 4m0-4-3 4" />
+            </svg>
+            <svg class="icon icon-on" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M8 3.25 4.75 6H2.5v4h2.25L8 12.75V3.25Z" />
+              <path d="M10.75 5.75a3.2 3.2 0 0 1 0 4.5M12.75 4a5.7 5.7 0 0 1 0 8" />
+            </svg>
+            <span class="btnLabel" data-i18n="toolbar.sound">Sound</span>
+          </button>
+          <button id="mouseButton" class="touch-only" aria-pressed="false" aria-label="Toggle mouse buttons" data-i18n-aria="toolbar.mouseAria">
+            <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="4" y="2" width="8" height="12" rx="4" />
+              <path d="M8 2v4.25" />
+            </svg>
+            <span class="btnLabel" data-i18n="toolbar.mouse">Mouse</span>
+          </button>
+          <button id="updateButton" hidden aria-haspopup="dialog" aria-expanded="false" aria-label="Update host" data-i18n-aria="update.buttonAria" title="Update host" data-i18n-title="update.buttonAria">
+            <svg class="icon update-idle" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="8" cy="8" r="6" />
+              <path d="M8 10.5V5.5M5.75 7.75 8 5.5l2.25 2.25" />
+            </svg>
+            <svg class="icon update-progress" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <circle class="ring-track" cx="8" cy="8" r="6" stroke="currentColor" stroke-opacity="0.22" stroke-width="1.6" />
+              <circle class="ring-fill" cx="8" cy="8" r="6" stroke="#60a5fa" stroke-width="1.8" stroke-linecap="round" pathLength="100" />
+            </svg>
+            <span class="btnLabel"></span>
+          </button>
+          <span class="divider" aria-hidden="true"></span>
+          <button id="full" aria-label="Toggle full screen" data-i18n-aria="toolbar.fullscreenAria">
+            <svg class="icon icon-enter" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2.5 5.75V2.5h3.25M10.25 2.5h3.25v3.25M13.5 10.25v3.25h-3.25M5.75 13.5H2.5v-3.25" />
+            </svg>
+            <svg class="icon icon-exit" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M5.75 2.5v3.25H2.5M10.25 2.5v3.25h3.25M13.5 10.25h-3.25v3.25M2.5 10.25h3.25v3.25" />
+            </svg>
+            <span class="btnLabel" data-i18n="toolbar.fullscreen">Full screen</span>
+          </button>
+        </nav>
         <div class="group">
           <button id="raKeys" class="ib" type="button" hidden></button>
           <button id="raFit" class="ib wide" type="button" hidden></button>
@@ -207,78 +280,6 @@
           </div>
         </div>
       </div>
-      <nav id="toolbar" aria-label="Desktop controls" data-i18n-aria="toolbar.aria">
-        <button id="pinBarButton" class="iconOnly" aria-pressed="false" aria-label="Pin toolbar" data-i18n-aria="toolbar.pin" title="Pin toolbar (keep visible)" data-i18n-title="toolbar.pinTitle">
-          <svg class="icon pinIcon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M5.5 2.75h5l-.75 4 1.75 2H4.5l1.75-2-.75-4Z" />
-            <path d="M8 8.75v4.5" />
-          </svg>
-        </button>
-        <button id="displayButton" aria-haspopup="dialog" aria-expanded="false">
-          <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="1.75" y="2.5" width="12.5" height="8.5" rx="1.5" />
-            <path d="M5.5 13.75h5M8 11v2.75" />
-          </svg>
-          <span class="btnLabel" data-i18n="toolbar.display">Display</span>
-          <span class="badgeDot" id="displayMismatchDot" hidden aria-hidden="true"></span>
-        </button>
-        <div id="displaySwitcher" hidden>
-          <span class="divider" aria-hidden="true"></span>
-          <div id="displaySwitcherItems" role="group" aria-label="Displays" data-i18n-aria="panel.displays"></div>
-          <button type="button" id="displayMoreButton" class="disp-more" aria-haspopup="dialog" aria-expanded="false" aria-label="Display &amp; resolution" data-i18n-aria="toolbar.displayTitle" title="Display &amp; resolution" data-i18n-title="toolbar.displayTitle">
-            <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M4.25 6.25 8 10l3.75-3.75" />
-            </svg>
-          </button>
-          <span class="divider" aria-hidden="true"></span>
-        </div>
-        <button id="qualityButton" aria-haspopup="dialog" aria-expanded="false">
-          <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M2.5 4.5h7m2.5 0h1.5M2.5 11.5h1.5m2.5 0h7" />
-            <circle cx="10.75" cy="4.5" r="1.5" />
-            <circle cx="5.25" cy="11.5" r="1.5" />
-          </svg>
-          <span class="btnLabel" data-i18n="toolbar.stream">Stream</span>
-        </button>
-        <button id="sound" aria-pressed="true">
-          <svg class="icon icon-off" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M8 3.25 4.75 6H2.5v4h2.25L8 12.75V3.25Z" />
-            <path d="m11 6 3 4m0-4-3 4" />
-          </svg>
-          <svg class="icon icon-on" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M8 3.25 4.75 6H2.5v4h2.25L8 12.75V3.25Z" />
-            <path d="M10.75 5.75a3.2 3.2 0 0 1 0 4.5M12.75 4a5.7 5.7 0 0 1 0 8" />
-          </svg>
-          <span class="btnLabel" data-i18n="toolbar.sound">Sound</span>
-        </button>
-        <button id="mouseButton" class="touch-only" aria-pressed="false" aria-label="Toggle mouse buttons" data-i18n-aria="toolbar.mouseAria">
-          <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="4" y="2" width="8" height="12" rx="4" />
-            <path d="M8 2v4.25" />
-          </svg>
-          <span class="btnLabel" data-i18n="toolbar.mouse">Mouse</span>
-        </button>
-        <button id="updateButton" class="iconOnly" hidden aria-haspopup="dialog" aria-expanded="false" aria-label="Update host" data-i18n-aria="update.buttonAria" title="Update host" data-i18n-title="update.buttonAria">
-          <svg class="icon update-idle" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="8" cy="8" r="6" />
-            <path d="M8 10.5V5.5M5.75 7.75 8 5.5l2.25 2.25" />
-          </svg>
-          <svg class="icon update-progress" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <circle class="ring-track" cx="8" cy="8" r="6" stroke="currentColor" stroke-opacity="0.22" stroke-width="1.6" />
-            <circle class="ring-fill" cx="8" cy="8" r="6" stroke="#60a5fa" stroke-width="1.8" stroke-linecap="round" pathLength="100" />
-          </svg>
-        </button>
-        <span class="divider" aria-hidden="true"></span>
-        <button id="full" aria-label="Toggle full screen" data-i18n-aria="toolbar.fullscreenAria">
-          <svg class="icon icon-enter" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M2.5 5.75V2.5h3.25M10.25 2.5h3.25v3.25M13.5 10.25v3.25h-3.25M5.75 13.5H2.5v-3.25" />
-          </svg>
-          <svg class="icon icon-exit" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M5.75 2.5v3.25H2.5M10.25 2.5v3.25h3.25M13.5 10.25h-3.25v3.25M2.5 10.25h3.25v3.25" />
-          </svg>
-          <span class="btnLabel" data-i18n="toolbar.fullscreen">Full screen</span>
-        </button>
-      </nav>
       <button id="revealBar" aria-label="Show controls" title="Show controls" data-i18n-aria="toolbar.showControls" data-i18n-title="toolbar.showControls"></button>
       <textarea
         id="softKeyboard"
