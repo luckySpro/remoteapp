@@ -11,22 +11,29 @@ export const modeHints = {
   plan: '只读项目并给出计划，不运行命令、访问网页或修改文件。',
 }
 
+export const agentModeHints = {
+  default: '该助手要改文件或运行命令时，逐次请你确认。它认为只读的操作不会询问。',
+  plan: '只分析并给出计划，需要确认的操作一律拒绝。',
+}
+
 export function ModePicker({
+  claude,
   mode,
   disabled,
   change,
 }: {
+  claude: boolean
   mode: PermissionMode
   disabled: boolean
   change: (mode: PermissionMode) => void
 }) {
   return (
     <div className="modePicker" role="group" aria-label="权限模式">
-      {PERMISSION_MODES.map((value) => (
+      {PERMISSION_MODES.filter((value) => claude || value !== 'auto').map((value) => (
         <button
           key={value}
           aria-pressed={mode === value}
-          title={modeHints[value]}
+          title={claude || value === 'auto' ? modeHints[value] : agentModeHints[value]}
           disabled={disabled}
           onClick={() => change(value)}
         >
@@ -70,7 +77,7 @@ export function ApprovalCard({
       </div>
       {request.autoUnchecked && <p>本次 Auto 安全检查不可用，请人工核对后决定。</p>}
       <pre dir="ltr">{detail}</pre>
-      {tool === 'Bash' && <p>{commandWarning}</p>}
+      {(tool === 'Bash' || tool === 'Other') && <p>{commandWarning}</p>}
       {web && <p>{webWarning}</p>}
       <div className="actions">
         <small>5 分钟未处理将拒绝</small>

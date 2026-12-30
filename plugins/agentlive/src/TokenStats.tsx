@@ -1,10 +1,10 @@
 import { ChartNoAxesColumn, ChevronRight } from 'lucide-react'
-import { modeLabels, type ModelCall, type TokenUsage } from '../shared.js'
+import { agents, modeLabels, type ModelCall, type TokenUsage } from '../shared.js'
 import { Modal } from './ui.js'
 import { count, effortInfo, sumUsage, usageDetail, type UsageTurn } from './usage.js'
 
 const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
-const labels = { claude: 'Claude Code', toEnglish: '指令翻译 · 英文', toChinese: '回复翻译 · 中文' }
+const labels = { toEnglish: '指令翻译 · 英文', toChinese: '回复翻译 · 中文' }
 
 function Breakdown({ label, usage, call }: { label: string; usage?: TokenUsage; call?: ModelCall }) {
   return (
@@ -62,7 +62,7 @@ export function TokenStats({
             <div>
               已报告合计 <strong>{count(total)}</strong>
             </div>
-            {!!claude.length && <Breakdown label="Claude Code" usage={sumUsage(claude)} />}
+            {!!claude.length && <Breakdown label={agents[claude[0].agent ?? 'claude'].name} usage={sumUsage(claude)} />}
             {!!translations.length && <Breakdown label="对话翻译" usage={sumUsage(translations)} />}
           </div>
           <small className="usageNote">
@@ -85,7 +85,7 @@ export function TokenStats({
                   {turn.legacy && <small>该轮开始时尚未记录用量。</small>}
                   {!turn.legacy && !turn.calls.length && <small>尚无用量报告。</small>}
                   {turn.calls.map((call, index) => (
-                    <Breakdown key={index} label={labels[call.service]} call={call} usage={call.usage} />
+                    <Breakdown key={index} label={call.service === 'claude' ? agents[call.agent ?? 'claude'].name : labels[call.service]} call={call} usage={call.usage} />
                   ))}
                 </details>
               )

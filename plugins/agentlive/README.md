@@ -1,6 +1,6 @@
 # 开发插件（AgentLive）
 
-[RemoteApp](../../README.md) 的插件：在主控机上给其他电脑里的 Claude Code 派任务。插件单独下载，不装它，RemoteApp 的大小和功能都不变。
+[RemoteApp](../../README.md) 的插件：在主控机上给其他电脑里的 Claude Code、GPT（Codex）、Gemini 等编程助手派任务。插件单独下载，不装它，RemoteApp 的大小和功能都不变。
 
 ## 使用方法
 
@@ -28,6 +28,27 @@ Get-Content "$HOME\.ssh\id_*.pub" | ssh 用户名@电脑地址 "umask 077; mkdir
 **4. 点“开发”**，在 @ 前填写那台电脑的用户名，选择项目目录，点“验证并保存”。以后再点会直接进入项目。
 
 **5. 发任务。** 默认是“手动”：运行命令、改文件和上网前都先问你。“Auto”会自动执行很多操作，只用于信任的项目。
+
+**使用其他编程助手**
+
+点输入框左下角的助手名称切换。先在被控电脑的终端里安装并登录：
+
+| 助手 | 安装 | 登录 |
+| --- | --- | --- |
+| Claude Code | 见官方说明 | `claude` |
+| GPT（Codex） | `npm install -g @openai/codex @agentclientprotocol/codex-acp` | `codex login` |
+| Gemini（个人账号） | 安装 Antigravity CLI（`agy`） | `agy` |
+| Gemini（付费 API Key、企业账号） | `npm install -g @google/gemini-cli` | `gemini` |
+| GitHub Copilot | `npm install -g @github/copilot` | `copilot login` |
+| OpenCode | `npm install -g opencode-ai` | `opencode auth login` |
+| 通义千问 | `npm install -g @qwen-code/qwen-code` | `qwen` |
+
+除 Claude Code 外，其他助手都通过 [Agent Client Protocol](https://agentclientprotocol.com) 接入，差别如下：
+
+- 只有“手动”和“计划”，没有“Auto”。模型和思考级别跟随那台电脑上的设置。
+- 是否需要确认由助手自己判断。它认为只读的操作不会问你，也可能读取项目以外的文件；下文对 Claude Code 的项目边界检查不适用于它们。
+- 暂不支持下载生成的文件和扫描已有会话。会话开始后不能换助手。
+- `agy` 按官方文档接入，还没有实测。
 
 插件界面左下角的“使用说明”有同样的步骤和常见问题。原生 Windows 被控电脑暂不支持，可以使用其中的 WSL。
 

@@ -8,6 +8,7 @@ import { lstatSync, mkdirSync, realpathSync, createReadStream } from 'node:fs'
 import { mkdir, writeFile, unlink, rmdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import {
+  AGENTS,
   CLAUDE_MODELS,
   EFFORT_LEVELS,
   MAX_BYTES,
@@ -33,6 +34,7 @@ const turnFields = z.strictObject({
   model: z.enum(CLAUDE_MODELS).optional(),
   effort: z.enum(EFFORT_LEVELS).optional(),
   mode: z.enum(PERMISSION_MODES),
+  agent: z.enum(AGENTS).optional(),
 })
 // `open` receives ?name=…&host=… of the computer picked in RemoteApp. `os` lists the systems it can work on.
 const plugin = {

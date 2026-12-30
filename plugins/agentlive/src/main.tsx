@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client'
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import {
   ArrowUp,
+  Bot,
   ChevronDown,
   Code2,
   FileText,
@@ -28,11 +29,14 @@ import {
   BookOpen,
 } from 'lucide-react'
 import {
+  AGENTS,
+  agents,
   DEFAULT_MODE,
   formatSize,
   MAX_BYTES,
   MAX_FILES,
   MAX_TEXT,
+  type AgentId,
   type ClaudeOptions,
   type Summary,
   type Info,
@@ -47,7 +51,7 @@ import { Guide } from './Guide'
 import { Landscape } from './Landscape'
 import { TokenStats } from './TokenStats'
 import { ClaudePicker, claudeLabel } from './ClaudePicker'
-import { ApprovalCard, ModePicker, modeHints } from './ToolControls'
+import { agentModeHints, ApprovalCard, ModePicker, modeHints } from './ToolControls'
 import { conversationUsage, threadMessages } from './usage'
 import './style.css'
 
@@ -75,7 +79,7 @@ const suggestions = [
 const statuses = {
   idle: '',
   translating: '正在翻译',
-  running: 'Claude 正在工作',
+  running: '正在工作',
   approval: '等待审批',
   stopping: '正在停止',
 }
@@ -144,7 +148,8 @@ function ClaudeMark() {
   )
 }
 
-type Draft = { text: string; files: File[]; claude?: ClaudeOptions; mode?: PermissionMode }
+type Draft = { text: string; files: File[]; agent?: AgentId; claude?: ClaudeOptions; mode?: PermissionMode }
+const savedAgent = () => AGENTS.find((id) => id === localStorage.getItem('agent')) ?? 'claude'
 const blank: Draft = { text: '', files: [] }
 const invalidLink = '项目或会话链接无效，请重新选择。'
 const initial = readTarget(
@@ -195,6 +200,9 @@ function App() {
     effort: lastCall?.configuredEffort,
   }
   const lastMessage = session?.messages.at(-1)
+  // An agent keeps its own history, so the choice is fixed once the session has started.
+  const locked = !!session && (!!session.messages.length || !!session.remoteOnly)
+  const agent = locked ? session.agent : drafts[draftKey]?.agent ?? savedAgent()
   const host = info?.hosts.find((h) => h.projects.some((p) => p.id === pid))
   const project = host?.projects.find((p) => p.id === pid)
   const label = project
@@ -211,7 +219,8 @@ function App() {
   const sending = progress !== undefined,
     active = status !== 'idle',
     empty = !session?.messages.length
-  const mode = (active ? undefined : draftMode) ?? turns.at(-1)?.mode ?? DEFAULT_MODE
+  const chosen = (active ? undefined : draftMode) ?? turns.at(-1)?.mode ?? DEFAULT_MODE
+  const mode = agent !== 'claude' && chosen === 'auto' ? 'default' : chosen
   const loginCheck = useClaudeLoginCheck(local && project && !active ? pid : '', host)
   const close = () => {
     setDialog(null)
@@ -458,8 +467,9 @@ function App() {
     }
     const data = new FormData()
     data.set('text', text)
-    if (claude.model) data.set('model', claude.model)
-    if (claude.effort) data.set('effort', claude.effort)
+    data.set('agent', agent)
+    if (agent === 'claude' && claude.model) data.set('model', claude.model)
+    if (agent === 'claude' && claude.effort) data.set('effort', claude.effort)
     data.set('mode', mode)
     files.forEach((file) => data.append('file', file))
     setProgress(0)
@@ -704,7 +714,7 @@ function App() {
               </div>
               {firstRun ? (
                 <>
-                  <h1>连接你的 Claude Code</h1>
+                  <h1>连接远端的编程助手</h1>
                   <small>通过 SSH 连接远端项目，支持 Tailscale 和 EasyTier</small>
                 </>
               ) : session?.remoteOnly ? (
@@ -713,7 +723,7 @@ function App() {
                   <p className="remoteTitle">{session.title}</p>
                   <small>旧消息仅保留在远端。发送后，Claude 将沿用原会话上下文。</small>
                 </>
-              ) : <h1>想让 Claude 做什么？</h1>}
+              ) : <h1>想让 {agents[agent].name} 做什么？</h1>}
             </div>
           ) : (
             <div
@@ -729,6 +739,7 @@ function App() {
                   <Message
                     key={msg.id}
                     msg={msg}
+                    agent={agent}
                     claude={replies.get(msg.id)}
                     idle={!active && !sending}
                     insertPrompt={insertPrompt}
@@ -778,7 +789,7 @@ function App() {
               <div className="runState" role="status">
                 <LoaderCircle className="spin" />
                 {sending ? (files.length ? `上传中 ${progress}%` : '提交中') :
-                  status === 'translating' && lastMessage?.role === 'user' ? '正在英译，尚未发送给 Claude' : statuses[status]}
+                  status === 'translating' && lastMessage?.role === 'user' ? '正在英译，尚未发送' : statuses[status]}
               </div>
             )}
             {firstRun ? (
@@ -817,7 +828,7 @@ function App() {
                     : info?.hosts.length
                       ? '请选择一个远端项目…'
                       : info?.local
-                        ? '请先添加运行 Claude Code 的 SSH 主机…'
+                        ? '请先添加运行编程助手的 SSH 主机…'
                         : '请先在控制端配置 SSH 远端项目…'
                 }
                 onChange={(e) => edit({ text: e.target.value })}
@@ -863,16 +874,17 @@ function App() {
                 <button
                   className="model"
                   aria-haspopup="dialog"
-                  title={project ? '切换 Claude 模型与思考级别' : label}
+                  title={project ? '切换编程助手和模型' : label}
                   disabled={sending || !info || active || (!!sid && !session)}
                   onClick={() => setDialog(project ? 'claude' : 'projects')}
                 >
-                  <ClaudeMark />
-                  <span>{project ? claudeLabel(claude) : label}</span>
+                  {agent === 'claude' ? <ClaudeMark /> : <Bot size={18} />}
+                  <span>{!project ? label : agent === 'claude' ? 'Claude · ' + claudeLabel(claude) : agents[agent].label}</span>
                   <ChevronDown size={14} />
                 </button>
                 {project && (
                   <ModePicker
+                    claude={agent === 'claude'}
                     mode={mode}
                     disabled={active || sending || (!!sid && !session)}
                     change={(mode) => edit({ mode })}
@@ -908,7 +920,7 @@ function App() {
               {project && !active && (
                 <div className="toolHint" role="status">
                   <ShieldCheck />
-                  {modeHints[mode]}
+                  {agent === 'claude' || mode === 'auto' ? modeHints[mode] : agentModeHints[mode]}
                 </div>
               )}
             </div>}
@@ -942,11 +954,14 @@ function App() {
       )}
       {dialog === 'claude' && project && (
         <ClaudePicker
+          agent={agent}
+          locked={locked}
           initial={claude}
           lastUsage={lastCall?.usage}
           close={close}
-          apply={(claude) => {
-            edit({ claude })
+          apply={(claude, agent) => {
+            edit({ claude, agent })
+            localStorage.setItem('agent', agent)
             close()
           }}
         />
@@ -969,7 +984,7 @@ function App() {
           </p>
           <p>SSH 远端项目：{label}</p>
           <div className="notice">
-            已连接指浏览器连接到控制端。发送任务时，控制端会通过 SSH 在远端项目里启动或续聊 Claude Code。
+            已连接指浏览器连接到控制端。发送任务时，控制端会通过 SSH 在远端项目里启动或续聊你选的编程助手。
           </div>
         </Modal>
       )}

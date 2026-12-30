@@ -3,6 +3,17 @@ export const MAX_BYTES = 25 * 1024 ** 2
 export const MAX_TEXT = 16000
 export const CLAUDE_MODELS = ['opus', 'sonnet', 'haiku', 'fable'] as const
 export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+// Coding agents that can run on the remote computer. All but Claude Code speak the Agent Client Protocol.
+export const AGENTS = ['claude', 'codex', 'gemini', 'copilot', 'opencode', 'qwen'] as const
+export type AgentId = (typeof AGENTS)[number]
+export const agents: Record<AgentId, { name: string; label: string; install: string; login: string }> = {
+  claude: { name: 'Claude Code', label: 'Claude', install: 'curl -fsSL https://claude.ai/install.sh | bash', login: 'claude' },
+  codex: { name: 'Codex', label: 'GPT（Codex）', install: 'npm install -g @openai/codex @agentclientprotocol/codex-acp', login: 'codex login' },
+  gemini: { name: 'Gemini', label: 'Gemini', install: 'npm install -g @google/gemini-cli', login: 'agy（或 gemini）' },
+  copilot: { name: 'GitHub Copilot', label: 'Copilot', install: 'npm install -g @github/copilot', login: 'copilot login' },
+  opencode: { name: 'OpenCode', label: 'OpenCode', install: 'npm install -g opencode-ai', login: 'opencode auth login' },
+  qwen: { name: 'Qwen Code', label: '通义千问', install: 'npm install -g @qwen-code/qwen-code', login: 'qwen' },
+}
 export type ClaudeOptions = {
   model?: (typeof CLAUDE_MODELS)[number]
   effort?: (typeof EFFORT_LEVELS)[number]
@@ -69,6 +80,7 @@ export type TokenUsage = {
 }
 export type ClaudeCall = {
   service: 'claude'
+  agent?: AgentId
   completed?: true
   configuredModel?: ClaudeOptions['model']
   configuredEffort?: ClaudeOptions['effort']
@@ -93,6 +105,7 @@ export const approvalLabels = {
   Bash: '运行命令',
   WebSearch: '搜索网页',
   WebFetch: '读取网页',
+  Other: '执行操作',
 }
 export type Approval = {
   id: string
@@ -108,7 +121,7 @@ export type Summary = {
   updated: number
   status: 'idle' | 'running' | 'translating' | 'approval' | 'stopping'
 }
-export type Session = Summary & { messages: ChatMessage[]; approvals: Approval[]; remoteOnly?: boolean }
+export type Session = Summary & { agent: AgentId; messages: ChatMessage[]; approvals: Approval[]; remoteOnly?: boolean }
 export const formatSize = (size: number) =>
   size < 1024
     ? `${size} B`

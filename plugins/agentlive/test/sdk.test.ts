@@ -222,6 +222,7 @@ test(
     const usage: TokenUsage[] = []
     const suggestions: string[] = []
     const run: Run = {
+      agent: 'claude',
       mode: 'default',
       translated: false,
       remote: { address: 'dev@100.80.10.20', port: 22, project },

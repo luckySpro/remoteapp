@@ -579,6 +579,10 @@ button.language {
 .effortChoices button:first-child {
   padding-inline: 6px;
 }
+.agentChoices {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(3, 1fr);
+}
 .claudeChoices button:hover {
   background: var(--hover);
 }

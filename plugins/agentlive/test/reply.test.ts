@@ -12,6 +12,7 @@ function render(text: string, claude?: ClaudeCall, idle = true) {
   return renderToStaticMarkup(createElement(Message, {
     msg: { id: 'reply', role: 'assistant', text },
     sid: 'test',
+    agent: 'claude',
     idle,
     claude,
     translate: () => assert.fail(),
@@ -147,7 +148,7 @@ test('a reported effort is shown in English, independently of the requested leve
   }))
   assert.match(stats, /请求级别：xhigh（超高） · 生效级别：medium（中）/)
   const picker = renderToStaticMarkup(createElement(ClaudePicker, {
-    initial: {}, lastUsage: usage, close: () => assert.fail(), apply: () => assert.fail(),
+    agent: 'claude', locked: false, initial: {}, lastUsage: usage, close: () => assert.fail(), apply: () => assert.fail(),
   }))
   assert.match(picker, /aria-pressed="true">跟随远端<\/button>/)
   assert.match(picker, /aria-pressed="false">中<\/button>/)

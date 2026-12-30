@@ -2,7 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import dns from 'node:dns/promises'
 import { readFileSync } from 'node:fs'
 import { posix, win32 } from 'node:path'
-import { MAX_BYTES, sshNotices, type Attachment, type ClaudePlanUsage, type LoginStatus, type Remote, type SSHHost, type UsageLogin } from '../shared.js'
+import { agents, MAX_BYTES, sshNotices, type AgentId, type Attachment, type ClaudePlanUsage, type LoginStatus, type Remote, type SSHHost, type UsageLogin } from '../shared.js'
 import { parseHostSessions, parseProjects, parseSessions, scanCommand, scanScript } from './discovery.js'
 import { storedPath, type Folders } from './files.js'
 import { PublicError } from './provider.js'
@@ -50,6 +50,23 @@ case "$SHELL" in /bin/zsh|/usr/bin/zsh|/bin/bash|/usr/bin/bash) ;; *) exit 45 ;;
 cd -P "$HOME" || exit 43
 exec "$SHELL" -lic 'exec /bin/sh -c "$@" <&3 >&4 3<&- 4>&-' agentlive "$@" 3<&0 4>&1 </dev/null >/dev/null 2>&1
 `
+// Fixed commands only. Package managers often install where a non-interactive SSH shell does not look.
+const findAgent = `
+for dir in "$home/.local/bin" /opt/homebrew/bin /usr/local/bin "$home/.npm-global/bin" "$home/.opencode/bin" "$home/.bun/bin" "$home"/.nvm/versions/node/*/bin; do
+  [ ! -d "$dir" ] || PATH="$PATH:$dir"
+done
+export PATH
+has() { command -v "$1" >/dev/null 2>&1; }
+`
+const startAgent: Record<Exclude<AgentId, 'claude'>, string> = {
+  codex: 'has codex-acp || exit 50\nNO_BROWSER=1 INITIAL_AGENT_MODE=read-only exec codex-acp',
+  // Google moved personal accounts from Gemini CLI to Antigravity CLI. Gemini CLI still serves paid API keys.
+  gemini: 'if has agy; then exec agy acp; fi\nhas gemini || exit 50\nexec gemini --acp',
+  copilot: 'has copilot || exit 50\nexec copilot --acp --stdio',
+  // OpenCode allows everything unless told to ask.
+  opencode: `has opencode || exit 50\nOPENCODE_PERMISSION='{"edit":"ask","bash":"ask","webfetch":"ask","websearch":"ask","task":"ask","external_directory":"ask"}' exec opencode acp`,
+  qwen: 'has qwen || exit 50\nexec qwen --acp',
+}
 const startClaude = 'exec "$cli" "$@"'
 // Keep account output and the SDK's stdin out of the status check.
 const authStatus = `
@@ -159,14 +176,14 @@ async function openChannel(remote: SSHHost | Remote, start: StartSSH = startSSH)
       '-oHostKeyAlias=' + (remote.port === 22 ? host : '[' + host + ']:' + remote.port),
     )
   }
-  const launch = (script: string, params: string[], signal: AbortSignal) => {
+  const launch = (script: string, params: string[], signal: AbortSignal, agent = false) => {
     signal.throwIfAborted()
     const usage = script === usageCommand || script === savedUsageCommand
     if (project === undefined && script !== scanCommand && !usage)
       throw new PublicError('请先选择远端项目。')
     const claude = script === startClaude || script === loginStatus || usage
-    const terminal = (claude || script === scanCommand) && !!remote.terminal
-    const resolve = claude || script === preflight ? findCli(terminal) : ''
+    const terminal = (claude || agent || script === scanCommand) && !!remote.terminal
+    const resolve = agent ? findAgent : claude || script === preflight ? findCli(terminal) : ''
     const cmd = [
       '/bin/sh',
       '-c',
@@ -351,6 +368,14 @@ export async function openRemote(remote: Remote, start?: StartSSH) {
         undefined,
         MAX_BYTES,
       )
+    },
+    agent(id: Exclude<AgentId, 'claude'>, signal: AbortSignal) {
+      return launch(startAgent[id], [], signal, true)
+    },
+    agentFailure(id: AgentId, code: number | null) {
+      const { name, install } = agents[id]
+      if (code === 50) return new PublicError(`那台电脑上没有找到 ${name}。请在它的终端运行：${install}`)
+      return code === 41 || code === 43 || code === 45 || code === 255 ? failure(code) : undefined
     },
     claude(argv: string[], signal: AbortSignal) {
       return launch(startClaude, argv, signal)

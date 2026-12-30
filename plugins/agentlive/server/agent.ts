@@ -7,6 +7,7 @@ import {
   EFFORT_LEVELS,
   MAX_TEXT,
   modeLabels,
+  type AgentId,
   type Approval,
   type Attachment,
   type ClaudeOptions,
@@ -22,6 +23,7 @@ import { externalTools, reviewTool } from './tools.js'
 import { conversationLimits, type ConversationLimits } from './usage.js'
 
 export type Run = ClaudeOptions & {
+  agent: AgentId
   mode: PermissionMode
   translated: boolean
   remote: Remote

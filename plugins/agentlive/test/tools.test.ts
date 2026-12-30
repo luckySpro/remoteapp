@@ -15,6 +15,7 @@ test('Asking first is the initial mode and no bypass option is presented', () =>
   assert.equal(DEFAULT_MODE, 'default')
   assert.deepEqual(PERMISSION_MODES, ['auto', 'default', 'plan'])
   const html = renderToStaticMarkup(createElement(ModePicker, {
+    claude: true,
     mode: DEFAULT_MODE, disabled: false, change: () => assert.fail(),
   }))
   assert.match(html, /aria-pressed="true"[^>]*>手动<\/button>/)
@@ -70,6 +71,7 @@ test('web approvals display exact queries, filters, URLs and fetch prompts; refu
 
 test('picker locks while running and approval cards display inert text, target and risk', () => {
   const picker = renderToStaticMarkup(createElement(ModePicker, {
+    claude: true,
     mode: 'plan', disabled: true, change: () => assert.fail(),
   }))
   assert.match(picker, /aria-pressed="true"[^>]*>计划<\/button>/)

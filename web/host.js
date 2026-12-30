@@ -319,7 +319,7 @@ function mainPage() {
 function pluginRows() {
   const guide = (url) => button('open', T('使用说明', 'How to use'), 'act', url);
   const running = plugins.map((plugin) => row(esc(T(plugin.zh, plugin.en)), T('正在运行。在“我控制的电脑”里点“', 'Running. Click “') + esc(T(plugin.zh, plugin.en)) + T('”使用', '” next to a computer to use it'), guide(plugin.origin + plugin.help)));
-  if (!plugins.some((plugin) => plugin.id === 'agentlive')) running.push(row(T('开发', 'Develop'), T('给其他电脑上的 Claude Code 派任务。需要单独下载，启动后电脑列表里会出现“开发”按钮', 'Give tasks to Claude Code on your other computers. A separate download that adds a “Develop” button to each computer while it runs'), guide('https://github.com/luckySpro/remoteapp/tree/HEAD/plugins/agentlive')));
+  if (!plugins.some((plugin) => plugin.id === 'agentlive')) running.push(row(T('开发', 'Develop'), T('给其他电脑上的 Claude Code、GPT（Codex）、Gemini 等编程助手派任务。需要单独下载，启动后电脑列表里会出现“开发”按钮', 'Give tasks to Claude Code, Codex, Gemini and other coding agents on your other computers. A separate download that adds a “Develop” button to each computer while it runs'), guide('https://github.com/luckySpro/remoteapp/tree/HEAD/plugins/agentlive')));
   return running;
 }
 

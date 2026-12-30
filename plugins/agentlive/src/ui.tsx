@@ -18,7 +18,7 @@ import remarkCjkFriendly from 'remark-cjk-friendly/parseOnly'
 import remarkGfm from 'remark-gfm'
 import type { Plugin } from 'unified'
 import { visit } from 'unist-util-visit'
-import { formatSize, type Attachment, type ChatMessage, type ClaudeCall } from '../shared.js'
+import { agents, formatSize, type AgentId, type Attachment, type ChatMessage, type ClaudeCall } from '../shared.js'
 import { count, effortInfo, usageDetail } from './usage.js'
 import { targetHash } from './routes.js'
 
@@ -258,6 +258,7 @@ const Reply = memo(function Reply({ text }: { text: string }) {
 
 export function Message({
   msg,
+  agent,
   claude,
   sid,
   idle,
@@ -265,6 +266,7 @@ export function Message({
   insertPrompt,
 }: {
   msg: ChatMessage
+  agent: AgentId
   claude?: ClaudeCall
   sid: string
   idle: boolean
@@ -303,7 +305,7 @@ export function Message({
     <div className={`message ${msg.role}`}>
       {!user && (
         <div className="speaker">
-          <img src="/agent.svg" alt="" /> Claude Code
+          <img src="/agent.svg" alt="" /> {agents[claude?.agent ?? agent].name}
         </div>
       )}
       {!!msg.files?.length && <FileList files={msg.files} sid={sid} />}

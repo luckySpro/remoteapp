@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { Hosts } from './hosts.js'
 import type { verifyRemote } from './ssh.js'
 import { join } from 'node:path'
+import { agents, type AgentId } from '../shared.js'
 import type {
   Approval,
   Attachment,
@@ -14,6 +15,7 @@ import type {
   Summary,
   PermissionMode,
 } from '../shared.js'
+import { runAcp } from './acp.js'
 import { runClaude, type Run } from './agent.js'
 import { folders, safePath } from './files.js'
 import { PublicError, translate } from './provider.js'
@@ -61,7 +63,7 @@ export class Tasks {
   constructor(
     public data: string,
     private notify: () => void,
-    private agent = runClaude,
+    private agent: typeof runClaude = (run) => (run.agent === 'claude' ? runClaude(run) : runAcp(run)),
   ) {
     const history = join(data, 'history.sqlite')
     if (!safePath(data, history)) throw new PublicError('会话数据库路径不安全。')
@@ -71,6 +73,8 @@ export class Tasks {
       id TEXT PRIMARY KEY, project TEXT NOT NULL, title TEXT NOT NULL, updated INTEGER NOT NULL,
       messages TEXT NOT NULL, resume TEXT, unfinished INTEGER NOT NULL DEFAULT 0
     )`)
+    if (!this.db.prepare('PRAGMA table_info(sessions)').all().some((c) => c.name === 'agent'))
+      this.db.exec("ALTER TABLE sessions ADD COLUMN agent TEXT NOT NULL DEFAULT 'claude'")
   }
   list(project: string) {
     if (!project) return []
@@ -95,6 +99,7 @@ export class Tasks {
       project: String(row.project),
       title: String(row.title),
       updated: Number(row.updated),
+      agent: row.agent as AgentId,
       messages,
       ...(row.resume && !messages.length ? { remoteOnly: true } : {}),
       status: 'idle',
@@ -103,7 +108,7 @@ export class Tasks {
   }
   linkedSessions(project: string) {
     const rows = this.db
-      .prepare('SELECT id, resume FROM sessions WHERE project=? AND resume IS NOT NULL')
+      .prepare("SELECT id, resume FROM sessions WHERE project=? AND resume IS NOT NULL AND agent='claude'")
       .all(project)
     return new Map(rows.map((row) => [String(row.resume), String(row.id)]))
   }
@@ -208,7 +213,7 @@ export class Tasks {
             ? e.message
             : '任务执行失败，请检查主机的运行环境及服务配置。'
         const beforeClaude = state.status === 'translating' && state.messages.at(-1)?.role === 'user'
-        state.messages.push(message('error', beforeClaude ? '未发送给 Claude。' + reason : reason))
+        state.messages.push(message('error', beforeClaude ? `未发送给 ${agents[state.agent].name}。` + reason : reason))
       })
       .finally(() => {
         clearTimeout(timer)
@@ -224,11 +229,19 @@ export class Tasks {
     provider: Provider | undefined,
     text: string,
     files: Attachment[],
-    claude: ClaudeOptions & { mode: PermissionMode },
+    { agent = 'claude', ...claude }: ClaudeOptions & { mode: PermissionMode; agent?: AgentId },
   ) {
+    const { agent: current, messages, remoteOnly } = this.get(id)
+    // Each agent keeps its own history on the remote computer, so a session cannot change hands.
+    if (agent !== current && (messages.length || remoteOnly))
+      throw new PublicError(`此会话由 ${agents[current].name} 进行。要换助手，请新建会话。`, 409)
+    if (agent !== 'claude' && (claude.mode === 'auto' || claude.model || claude.effort))
+      throw new PublicError(`${agents[agent].name} 只支持「手动」和「计划」，模型跟随那台电脑上的设置。`)
     this.start(id, async (job) => {
       const { state, controller } = job
       const dirs = folders(this.data, id)
+      state.agent = agent
+      this.db.prepare('UPDATE sessions SET agent=? WHERE id=?').run(agent, id)
       if (state.remoteOnly) {
         state.messages.push(message('activity', '已关联 Claude Code，之前的对话仅保留在远端。'))
         delete state.remoteOnly
@@ -250,6 +263,7 @@ export class Tasks {
       const row = this.db.prepare('SELECT resume FROM sessions WHERE id=?').get(id)!
       const call: ClaudeCall = {
         service: 'claude',
+        agent,
         configuredModel: claude.model,
         configuredEffort: claude.effort,
       }
@@ -258,6 +272,7 @@ export class Tasks {
       const target = this.hosts.turnTarget(state.project)
       const run: Run = {
         ...claude,
+        agent,
         translated: !!provider,
         remote: target.remote,
         dirs,
@@ -291,7 +306,7 @@ export class Tasks {
       }
       const limits = await this.agent(run)
       controller.signal.throwIfAborted()
-      target.remember(limits)
+      if (agent === 'claude') target.remember(limits)
       call.completed = true
     })
   }
