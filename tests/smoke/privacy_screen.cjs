@@ -39,7 +39,7 @@ if CommandLine.arguments.contains("move") {
   CFRunLoopRunInMode(.defaultMode, 0.6, false)
 }
 let now = CGEvent(source: nil)!.location
-let level = Int(CGWindowLevelForKey(.maximumWindow))
+let level = Int(CGShieldingWindowLevel())
 let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as! [[String: Any]]
 let covers = list.filter { $0["kCGWindowLayer"] as? Int == level && $0["kCGWindowOwnerName"] as? String == "RemoteApp" && ($0["kCGWindowAlpha"] as? Double ?? 0) == 1 }
 let high = list.filter { ($0["kCGWindowLayer"] as? Int ?? 0) > 100 }.map { "\\($0["kCGWindowOwnerName"] ?? "") \\($0["kCGWindowLayer"] ?? "")" }
