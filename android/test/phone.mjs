@@ -10,13 +10,15 @@ const APP = 'com.mjgroup.remoteapp.debug';
 const PORT = 9333;
 const { origin } = new URL(link);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const adb = (...args) => execFileSync('adb', args, { maxBuffer: 1 << 26 });
+const adb = (...args) => execFileSync('adb', args, { maxBuffer: 1 << 26, timeout: 30000 });
 const text = (...args) => adb(...args).toString().trim();
+const step = (name) => console.log(new Date().toISOString().slice(11, 19), name);
 let count = 0;
 const picture = (name) => writeFileSync(join(out, `${++count}-${name}.png`), adb('exec-out', 'screencap', '-p'));
 const back = () => adb('shell', 'input', 'keyevent', 'KEYCODE_BACK');
 
 async function until(what, check, seconds = 30) {
+  step(what);
   const end = Date.now() + seconds * 1000;
   let last;
   while (Date.now() < end) {
@@ -55,6 +57,16 @@ async function run(start, code) {
     socket.close();
   }
 }
+/** Presses the button of a question that the system asks. */
+async function answer(button) {
+  const found = await until('the question of the system', () => {
+    adb('shell', 'uiautomator', 'dump', '/sdcard/window.xml');
+    const node = text('shell', 'cat', '/sdcard/window.xml').match(new RegExp(`resource-id="[^"]*${button}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`));
+    return node?.slice(1).map(Number);
+  });
+  picture('question');
+  adb('shell', 'input', 'tap', String((found[0] + found[2]) / 2), String((found[1] + found[3]) / 2));
+}
 const HOME = 'http://app.localhost';
 const home = (code) => run(HOME, code);
 const remote = (code) => run(origin, code);
@@ -68,7 +80,9 @@ async function start() {
 const shown = (id) => `getComputedStyle(document.getElementById('${id}')).display !== 'none' && !document.hidden`;
 const landscape = () => /mCurrentRotation=ROTATION_(90|270)|mRotation=(1|3|ROTATION_90|ROTATION_270)\b/.test(text('shell', 'dumpsys', 'window', 'displays'));
 
+const asksForNetwork = Number(text('shell', 'getprop', 'ro.build.version.sdk')) >= 37;
 adb('shell', 'pm', 'grant', APP, 'android.permission.CAMERA');
+if (asksForNetwork) adb('shell', 'pm', 'revoke', APP, 'android.permission.ACCESS_LOCAL_NETWORK');
 await start();
 console.log('WebView:', await home('navigator.userAgent'));
 await until('the camera to be allowed on this page', () => home('isSecureContext && Boolean(navigator.mediaDevices)'));
@@ -81,6 +95,7 @@ back();
 await until('back to close the camera', () => home("document.getElementById('camera').hidden"));
 
 await home(`document.getElementById('type').click(); document.querySelector('#sheet input').value = ${JSON.stringify(link)}; document.querySelector('#sheet .btn:not(.quiet)').click()`);
+if (asksForNetwork) await answer('permission_allow_button');
 await until('the windows of the computer', () => remote("document.querySelectorAll('.win').length > 1 && " + shown('raHome')));
 await until('the button of the app', () => remote("Boolean(document.getElementById('raShellHome'))"));
 await sleep(1500);
@@ -131,3 +146,4 @@ await home("document.getElementById('type').click(); document.querySelector('#sh
 await until('a word about a computer that is off', () => home("document.getElementById('sheet').open && document.querySelectorAll('#sheet li').length > 1"), 40);
 picture('unreachable');
 console.log('ok');
+process.exit(0);
