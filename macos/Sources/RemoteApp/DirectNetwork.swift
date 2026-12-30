@@ -175,6 +175,7 @@ struct DirectNetworkInterface: Equatable, Sendable {
     let name: String
     let address: String
     let label: String
+    var isEasyTier = false
 }
 
 enum DirectNetwork {
@@ -255,6 +256,7 @@ enum DirectNetwork {
         guard getifaddrs(&pointer) == 0, let first = pointer else { return ([], []) }
         defer { freeifaddrs(first) }
 
+        let easyTier = EasyTier.networks().map(\.address)
         var seen: [String] = []
         var activeResults: [DirectNetworkInterface] = []
         var linkLocalResults: [DirectNetworkInterface] = []
@@ -280,8 +282,9 @@ enum DirectNetwork {
             seen.append(ip)
 
             let name = String(cString: current.pointee.ifa_name)
-            let kind = classify(ip: ip, interfaceName: name)
-            let item = DirectNetworkInterface(name: name, address: ip, label: "\(kind) · \(ip)")
+            let isEasyTier = name.hasPrefix("utun") && easyTier.contains(ip)
+            let kind = isEasyTier ? "EasyTier" : classify(ip: ip, interfaceName: name)
+            let item = DirectNetworkInterface(name: name, address: ip, label: "\(kind) · \(ip)", isEasyTier: isEasyTier)
             if isLinkLocal {
                 linkLocalResults.append(item)
             } else {
@@ -370,7 +373,7 @@ enum DirectNetwork {
     private static func sortRank(_ item: DirectNetworkInterface) -> Int {
         if item.label.hasPrefix("LAN") && item.name.hasPrefix("en") { return 0 }
         if item.label.hasPrefix("LAN") { return 1 }
-        if item.label.hasPrefix("VPN") { return 2 }
+        if item.isEasyTier || item.label.hasPrefix("VPN") { return 2 }
         if item.label.hasPrefix("Private") { return 3 }
         return 4
     }

@@ -1,4 +1,5 @@
 #include "tr_host_internal.h"
+#include "tr_easytier.h"
 #include "capture/drm/tr_capture_hdr_display.h"
 #include "capture/tr_portal_session.h"
 #include "tr_settings.h"
@@ -32,23 +33,75 @@ static void write_update_json(tr_jb_t *jb, const tr_update_info_t *upd, const ch
     tr_jb_obj_end(jb);
 }
 
-static void write_direct_addresses(tr_jb_t *jb, uint16_t port, const char *token) {
-    char ips[8][64];
-    size_t n = tr_tailscale_local_ipv4s(ips, 8);
+static void write_direct_iface_row(tr_jb_t *jb, const tr_direct_iface_t *iface, uint16_t port, const char *token) {
+    char url[256];
+    tr_jb_obj_begin(jb);
+    tr_jb_kv_str(jb, "interface", iface->name);
+    tr_jb_kv_str(jb, "address", iface->address);
+    tr_jb_kv_str(jb, "label", iface->label);
+    tr_jb_kv_str(jb, "kind", iface->kind);
+    snprintf(url, sizeof(url), "http://%s:%u", iface->address, (unsigned)port);
+    tr_jb_kv_str(jb, "url", url);
+    if (token && token[0]) {
+        tr_host_format_direct_share_url(iface->address, port, token, url, sizeof(url));
+        tr_jb_kv_str(jb, "shareUrl", url);
+    }
+    tr_jb_obj_end(jb);
+}
+
+static void write_direct_addresses(tr_jb_t *jb, const tr_direct_iface_t *ifaces, size_t count,
+                                   uint16_t port, const char *token) {
     tr_jb_kv_arr_begin(jb, "addresses");
-    for (size_t i = 0; i < n; ++i) {
-        char url[256];
-        tr_jb_obj_begin(jb);
-        tr_jb_kv_str(jb, "label", ips[i]);
-        snprintf(url, sizeof(url), "http://%s:%u", ips[i], (unsigned)port);
-        tr_jb_kv_str(jb, "url", url);
-        if (token[0]) {
-            tr_host_format_direct_share_url(ips[i], port, token, url, sizeof(url));
-            tr_jb_kv_str(jb, "shareUrl", url);
-        }
-        tr_jb_obj_end(jb);
+    for (size_t i = 0; i < count; ++i) {
+        write_direct_iface_row(jb, &ifaces[i], port, token);
     }
     tr_jb_arr_end(jb);
+}
+
+static void write_easytier_status(tr_jb_t *jb, const tr_et_status_t *et,
+                                  const tr_direct_iface_t *ifaces, size_t iface_count,
+                                  uint16_t port, const char *token) {
+    tr_direct_iface_t et_list[TR_DIRECT_MAX_INTERFACES];
+    size_t et_count = 0;
+    for (size_t i = 0; i < iface_count && et_count < TR_DIRECT_MAX_INTERFACES; ++i) {
+        if (ifaces[i].is_easytier) et_list[et_count++] = ifaces[i];
+    }
+    if (et && et->ipv4[0]) {
+        bool found = false;
+        for (size_t i = 0; i < et_count; ++i) {
+            if (strcmp(et_list[i].address, et->ipv4) == 0) { found = true; break; }
+        }
+        if (!found && et_count < TR_DIRECT_MAX_INTERFACES) {
+            memset(&et_list[et_count], 0, sizeof(et_list[et_count]));
+            snprintf(et_list[et_count].name, sizeof(et_list[et_count].name), "easytier");
+            snprintf(et_list[et_count].address, sizeof(et_list[et_count].address), "%s", et->ipv4);
+            snprintf(et_list[et_count].kind, sizeof(et_list[et_count].kind), "easytier");
+            snprintf(et_list[et_count].label, sizeof(et_list[et_count].label), "EasyTier \xC2\xB7 %s", et->ipv4);
+            et_list[et_count].is_easytier = true;
+            et_count++;
+        }
+    }
+
+    bool running = (et && et->running) || et_count > 0;
+    const char *primary_ip = (et && et->ipv4[0]) ? et->ipv4 : (et_count > 0 ? et_list[0].address : "");
+
+    tr_jb_kv_obj_begin(jb, "easytier");
+    tr_jb_kv_bool(jb, "installed", (et && et->installed) || running);
+    tr_jb_kv_bool(jb, "running", running);
+    if (primary_ip[0]) tr_jb_kv_str(jb, "ipv4", primary_ip);
+    if (et && et->hostname[0]) tr_jb_kv_str(jb, "hostname", et->hostname);
+    if (primary_ip[0]) {
+        char url[256];
+        snprintf(url, sizeof(url), "http://%s:%u", primary_ip, (unsigned)port);
+        tr_jb_kv_str(jb, "url", url);
+        if (token && token[0]) {
+            tr_host_format_direct_share_url(primary_ip, port, token, url, sizeof(url));
+            tr_jb_kv_str(jb, "shareUrl", url);
+        }
+    }
+    tr_jb_kv_uint(jb, "peerCount", et ? (uint64_t)et->peer_count : 0);
+    write_direct_addresses(jb, et_list, et_count, port, token);
+    tr_jb_obj_end(jb);
 }
 
 static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool is_direct_req, size_t *out_len) {
@@ -79,6 +132,15 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
     tr_jb_t jb;
     tr_jb_init(&jb, 2048);
     tr_jb_obj_begin(&jb);
+
+    tr_et_status_t et_snap = {0};
+    tr_direct_iface_t direct_ifaces[TR_DIRECT_MAX_INTERFACES];
+    size_t direct_iface_n = 0;
+    if (local) {
+        (void)tr_easytier_query_cached(&et_snap, false);
+        direct_iface_n = tr_direct_list_interfaces(direct_ifaces, TR_DIRECT_MAX_INTERFACES,
+                                                   et_snap.ipv4[0] ? et_snap.ipv4 : NULL);
+    }
 
     pthread_mutex_lock(&host->mu);
     if (has_device_id) tr_jb_kv_str(&jb, "deviceId", device_id);
@@ -182,18 +244,23 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
         tr_jb_kv_bool(&jb, "passwordSet", host->password[0] != '\0');
         tr_jb_kv_bool(&jb, "chosen", host->access_chosen);
         if (host->direct_error[0]) tr_jb_kv_str(&jb, "error", host->direct_error);
-        write_direct_addresses(&jb, dn_port, host->direct_token);
+        write_direct_addresses(&jb, direct_ifaces, direct_iface_n, dn_port, host->direct_token);
         tr_jb_obj_end(&jb);
+        write_easytier_status(&jb, &et_snap, direct_ifaces, direct_iface_n, dn_port, host->direct_token);
     } else if (local && host->cfg.direct_mode) {
+        uint16_t dn_port = host->http ? tailhttp_port(host->http) : host->cfg.port;
         tr_jb_kv_obj_begin(&jb, "direct");
         tr_jb_kv_bool(&jb, "enabled", true);
-        tr_jb_kv_uint(&jb, "port", host->http ? tailhttp_port(host->http) : host->cfg.port);
+        tr_jb_kv_uint(&jb, "port", dn_port);
         tr_jb_kv_str(&jb, "token", host->direct_token);
         tr_jb_kv_bool(&jb, "tailnetOpen", host->tailnet_open);
         tr_jb_kv_bool(&jb, "passwordSet", host->password[0] != '\0');
         tr_jb_kv_bool(&jb, "chosen", host->access_chosen);
+        write_direct_addresses(&jb, direct_ifaces, direct_iface_n, dn_port, host->direct_token);
         tr_jb_obj_end(&jb);
+        write_easytier_status(&jb, &et_snap, direct_ifaces, direct_iface_n, dn_port, host->direct_token);
     }
+    tr_et_status_free(&et_snap);
 
     if (host->omarchy.detected) {
         tr_jb_kv_obj_begin(&jb, "omarchy");

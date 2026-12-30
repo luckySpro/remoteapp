@@ -28,6 +28,8 @@ final class HostController {
     var access: TSAccess?
     var peersDiscoverer: (@Sendable ([TSAccess.Node], Bool) async throws -> [[String: Any]])?
     /// Asks Tailscale which computers are there now. `access` keeps the answer from the last sync, which can be days old.
+    /// Set only by tests, in place of the search on the EasyTier network.
+    var easyTierDiscoverer: (@Sendable (Bool) async -> [[String: Any]])?
     var peersReader: (@Sendable () async throws -> [TSAccess.Node])?
     private var peersReadAt: ContinuousClock.Instant?
     var networkError: String?
@@ -220,6 +222,7 @@ final class HostController {
                 "label": iface.label,
                 "url": DirectNetwork.baseURL(ip: iface.address, port: directConfig.port)
             ]
+            if iface.isEasyTier { row["kind"] = "easytier" }
             if includeToken && !directConfig.token.isEmpty {
                 row["shareUrl"] = DirectNetwork.shareURL(ip: iface.address, port: directConfig.port, token: directConfig.token)
                 row["qrUrl"] = DirectNetwork.qrURL(ip: iface.address, port: directConfig.port, token: directConfig.token)
@@ -242,6 +245,14 @@ final class HostController {
             payload["token"] = directConfig.token
             payload["urls"] = ifaces.map { DirectNetwork.shareURL(ip: $0.address, port: directConfig.port, token: directConfig.token) }
         }
+        return payload
+    }
+
+    /// What the window shows of EasyTier. The addresses are in the direct status, marked with their kind.
+    func easyTierStatusPayload() -> [String: Any] {
+        let own = EasyTier.networks().first
+        var payload: [String: Any] = ["running": own != nil]
+        payload["ipv4"] = own?.address
         return payload
     }
 
@@ -269,12 +280,13 @@ final class HostController {
             case ("GET", "/api/peers"):
                 guard !req.direct else { throw PlatformError("Tailnet access required.", status: 403) }
                 // The list belongs to the person at this computer. Viewers bring their own.
-                guard req.local, let access, access.online else {
+                guard req.local else {
                     response = [[String: Any]]()
                     break
                 }
                 let forceRefresh = req.query["refresh"] == "1"
-                let nodes = await currentPeers(access, fresh: forceRefresh)
+                var nodes: [TSAccess.Node] = []
+                if let access, access.online { nodes = await currentPeers(access, fresh: forceRefresh) }
                 // What Tailscale knows of each one, without asking any of them.
                 if req.query["paths"] == "1" {
                     response = nodes.compactMap { node -> [String: Any]? in
@@ -287,14 +299,22 @@ final class HostController {
                     }
                     break
                 }
-                if let peersDiscoverer {
-                    response = try await peersDiscoverer(nodes, forceRefresh)
+                // Both networks are searched at the same time.
+                let ports = Array(Set([DirectNetworkConfig.defaultPort, directConfig.port]))
+                let search = easyTierDiscoverer ?? { fresh in await EasyTier.peers(ports: ports, fresh: fresh) }
+                let easyTier = Task { PeerRows(rows: await search(forceRefresh)) }
+                var rows: [[String: Any]] = []
+                if nodes.isEmpty {
+                    // Tailscale is off or has no other computer.
+                } else if let peersDiscoverer {
+                    rows = try await peersDiscoverer(nodes, forceRefresh)
                 } else {
-                    response = try await PeerDiscovery.discoverJSONPayload(
+                    rows = try await PeerDiscovery.discoverJSONPayload(
                         nodes: nodes,
                         forceRefresh: forceRefresh
                     )
                 }
+                response = rows + (await easyTier.value.rows)
             case ("POST", "/api/wake"):
                 response = try await handleWake(req)
             case ("POST", "/api/update/check"):
@@ -407,4 +427,9 @@ final class HostController {
                 return lhs.localizedStandardCompare(rhs) == .orderedAscending
             }
     }
+}
+
+/// Finished JSON rows, handed from one task to another and never changed.
+private struct PeerRows: @unchecked Sendable {
+    let rows: [[String: Any]]
 }

@@ -21,6 +21,7 @@ struct DirectInterface {
     std::string name;
     std::string address;
     std::string label;
+    std::string kind = {};
 };
 
 bool isValidDirectPort(int port);
@@ -52,7 +53,9 @@ std::string resolveDirectHostIP(const std::string& hostHeader,
 std::string directBaseURL(const std::string& ip, uint16_t port);
 std::string directShareURL(const std::string& ip, uint16_t port, const std::string& token);
 std::string directQRURL(const std::string& ip, uint16_t port, const std::string& token);
+struct EasyTierStatus;
 void writeDirectStatus(MutJsonVal out, const DirectConfig& cfg, const std::string& error, bool includeToken);
+void writeEasyTierStatus(MutJsonVal out, const EasyTierStatus& et, const DirectConfig& cfg, bool includeToken);
 MutJsonDoc directStatusDoc(const DirectConfig& cfg, const std::string& error, bool includeToken);
 
 } // namespace tv

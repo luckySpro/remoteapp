@@ -130,6 +130,7 @@ set(TR_LINUX_SOURCES
   src/tr_settings.c
   src/tr_password.c
   src/tr_tailscale.c
+  src/tr_easytier.c
   src/transfer/tr_transfer.c
   src/transfer/tr_transfer_clipboard.c
   src/transfer/tr_transfer_export.c
@@ -486,6 +487,7 @@ if(BUILD_TESTING)
   add_executable(test_tailscale
     tests/test_tailscale.c
     src/tr_tailscale.c
+    src/tr_easytier.c
     src/tr_json.c
     src/tr_proc.c
     src/util/tr_proc_spawn.c
@@ -499,7 +501,27 @@ if(BUILD_TESTING)
     -Wall -Wextra -Werror
     $<$<C_COMPILER_ID:GNU>:-Wno-format-truncation>
   )
+  target_link_libraries(test_tailscale PRIVATE pthread m)
   add_test(NAME test_tailscale COMMAND test_tailscale)
+
+  add_executable(test_easytier
+    tests/test_easytier.c
+    src/tr_easytier.c
+    src/tr_json.c
+    src/tr_proc.c
+    src/util/tr_proc_spawn.c
+  )
+  target_include_directories(test_easytier PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+  )
+  target_compile_definitions(test_easytier PRIVATE _GNU_SOURCE)
+  target_compile_options(test_easytier PRIVATE
+    -Wall -Wextra -Werror
+    $<$<C_COMPILER_ID:GNU>:-Wno-format-truncation>
+  )
+  target_link_libraries(test_easytier PRIVATE pthread m)
+  add_test(NAME test_easytier COMMAND test_easytier)
 
   add_executable(test_serve_error_log
     tests/test_serve_error_log.c
@@ -638,6 +660,7 @@ if(BUILD_TESTING)
     ${TR_WOL_SOURCES}
     src/util/tr_curl.c
     src/tr_tailscale.c
+    src/tr_easytier.c
     src/tr_settings.c
     src/tr_password.c
     src/tr_json.c
@@ -658,7 +681,7 @@ if(BUILD_TESTING)
     -Wall -Wextra -Werror
     $<$<C_COMPILER_ID:GNU>:-Wno-format-truncation>
   )
-  target_link_libraries(test_peers_auth PRIVATE tailhttp dl pthread OpenSSL::Crypto)
+  target_link_libraries(test_peers_auth PRIVATE tailhttp dl pthread m OpenSSL::Crypto)
   add_test(NAME test_peers_auth COMMAND test_peers_auth)
 
   add_executable(test_mdns
