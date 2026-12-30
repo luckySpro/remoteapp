@@ -210,7 +210,8 @@ void receive(const std::wstring &raw) {
         copyText(tv::i18n::toWide(message.str("value")));
     } else if (action == "open") {
         const auto url = tv::i18n::toWide(message.str("value"));
-        if (url.rfind(L"https://", 0) == 0) panel_ui::openUrl(url, false);
+        // Plugins are pages of this computer. See web/plugins.js.
+        if (url.rfind(L"https://", 0) == 0 || url.rfind(L"http://127.0.0.1:", 0) == 0) panel_ui::openUrl(url, false);
     } else if (action == "peer" && value.isObject()) {
         if (!panel_ui::focusExistingPeerWindow(window, tv::i18n::toWide(value.str("name"))) &&
             !panel_ui::openUrl(tv::i18n::toWide(value.str("url")), true))

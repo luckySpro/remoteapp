@@ -2,6 +2,7 @@
 // The shell opens /host.html#k=<local key>&shell=<mac|win>&can=<comma list>, or #t=<ticket> on Linux.
 import { measure, nameFromAddress, parseDeviceAddress, readDevices } from './address.js';
 import { ICON } from './launcher-icons.js';
+import { findPlugins, pluginLink, worksOn } from './plugins.js';
 import { qrSvg } from './qr.js';
 
 const SKINS = [['glass', '液态玻璃', 'Liquid glass'], ['obsidian', '暗夜微光', 'Night glow'], ['swiss', '瑞士极简', 'Swiss'], ['bento', '柔和便当盒', 'Soft bento'], ['terminal', '极客面板', 'Terminal']];
@@ -33,6 +34,7 @@ document.body.classList.add(SHELL);
 const ui = { page: 'main', net: read('localStorage', 'remoteapp.net') || 'ts', pick: '', edit: false, copied: false, address: '', etAddress: '', chosen: false, message: '', gone: '', busy: new Set(), checking: false, add: false, bad: false };
 let host = null;
 let peers = null;
+let plugins = [];
 /**
  * The computers this one controls, exactly as saved: showing them asks nobody. The list stays here and travels
  * only in the links this window opens. `id`, `type`, `network`, `wake` and `ip` are kept from the search that found the computer.
@@ -270,7 +272,8 @@ function deviceRow(saved) {
   const action = off && saved.wake
     ? button('wake', ui.busy.has(saved.id) ? T('正在唤醒', 'Waking') : T('唤醒', 'Wake'), 'act sub', saved.id, ui.busy.has(saved.id) ? 'disabled' : '')
     : button('peer', T('连接', 'Connect'), 'act', saved.url);
-  return `<div class="dev"><span class="hi">${ic(deviceIcon(saved.type, saved.os))}</span><div title="${esc(sub + '\n' + new URL(saved.url).host)}"><b>${esc(saved.name)}</b><small>${esc(sub)}</small></div>${action}${button('remove', ic('close', 15), 'ib rm', saved.url, `aria-label="${esc(T('移除 ', 'Remove ') + saved.name)}" title="${T('从列表移除', 'Remove from the list')}"`)}</div>`;
+  const extra = plugins.filter((plugin) => worksOn(plugin, saved.os)).map((plugin) => button('plugin', esc(T(plugin.zh, plugin.en)), 'act sub', plugin.id + ' ' + saved.url)).join('');
+  return `<div class="dev"><span class="hi">${ic(deviceIcon(saved.type, saved.os))}</span><div title="${esc(sub + '\n' + new URL(saved.url).host)}"><b>${esc(saved.name)}</b><small>${esc(sub)}</small></div>${extra}${action}${button('remove', ic('close', 15), 'ib rm', saved.url, `aria-label="${esc(T('移除 ', 'Remove ') + saved.name)}" title="${T('从列表移除', 'Remove from the list')}"`)}</div>`;
 }
 
 /** Opened by the plus, and stays open so that several can be added. Computers are searched for only while it is open. */
@@ -312,6 +315,14 @@ function mainPage() {
   return out;
 }
 
+/** Every plugin says how to use it, before it is installed and while it runs. */
+function pluginRows() {
+  const guide = (url) => button('open', T('使用说明', 'How to use'), 'act', url);
+  const running = plugins.map((plugin) => row(esc(T(plugin.zh, plugin.en)), T('正在运行。在“我控制的电脑”里点“', 'Running. Click “') + esc(T(plugin.zh, plugin.en)) + T('”使用', '” next to a computer to use it'), guide(plugin.origin + plugin.help)));
+  if (!plugins.some((plugin) => plugin.id === 'agentlive')) running.push(row(T('开发', 'Develop'), T('给其他电脑上的 Claude Code、GPT（Codex）、Gemini 等编程助手派任务。需要单独下载，启动后电脑列表里会出现“开发”按钮', 'Give tasks to Claude Code, Codex, Gemini and other coding agents on your other computers. A separate download that adds a “Develop” button to each computer while it runs'), guide('https://github.com/luckySpro/remoteapp/tree/HEAD/plugins/agentlive')));
+  return running;
+}
+
 function settingsPage() {
   const access = direct();
   const update = host.update || {};
@@ -332,6 +343,8 @@ function settingsPage() {
     row(T('登录时启动', 'Start at login'), '', sw('login', host.launchAtLogin, T('登录时启动', 'Start at login'), ui.busy.has('launchAtLogin') ? 'disabled' : '')),
     host.autoUpdate != null && row(T('自动更新', 'Automatic updates'), T('没有人连接时安装', 'Installed when nobody is connected'), sw('auto', host.autoUpdate, T('自动更新', 'Automatic updates'))),
     row(T('语言', 'Language'), '', seg('lang', [['', T('跟随系统', 'System')], ['zh-Hans', '中文'], ['en', 'English']], language, T('语言', 'Language'))),
+  ) + section(T('插件', 'Plugins')) + rows(
+    ...pluginRows(),
   ) + section(T('关于', 'About')) + rows(
     row('RemoteApp ' + esc(update.current), T('开源软件，AGPL-3.0 许可，基于 TailRemote 修改', 'Open source, AGPL-3.0, based on TailRemote'), update.available ? button('update', T(`更新到 ${esc(update.available)}`, `Update to ${esc(update.available)}`), 'act') : button('check', ui.checking ? T('正在检查', 'Checking') : T('检查更新', 'Check for updates'), 'act', '', ui.checking ? 'disabled' : '')),
     row(T('源代码', 'Source code'), 'github.com/luckySpro/remoteapp', button('open', T('打开', 'Open'), 'act', 'https://github.com/luckySpro/remoteapp')),
@@ -454,6 +467,16 @@ function checkDevices(now = false, which = devices) {
     .then(() => api('/api/peers?paths=1')).then((list) => { paths = list; learn(); render(); }).catch(() => {});
 }
 
+let pluginsKey = '[]';
+async function checkPlugins() {
+  if (document.hidden) return;
+  const next = await findPlugins();
+  if (JSON.stringify(next) === pluginsKey) return;
+  pluginsKey = JSON.stringify(next);
+  plugins = next;
+  render();
+}
+
 async function during(name, work) {
   ui.busy.add(name);
   render();
@@ -532,6 +555,11 @@ const ACT = {
     const link = linkTo(saved);
     if (!native('peer', { id: saved.id, name: saved.name, url: link })) window.open(link, '_blank', 'noopener');
   },
+  plugin: (value) => {
+    const [id, url] = value.split(' ');
+    const plugin = plugins.find((item) => item.id === id);
+    if (plugin) open(pluginLink(plugin, devices.find((item) => item.url === url)));
+  },
   wake: (id) => during(id, async () => {
     await api('/api/wake', { peer: id });
     toast(T('已发送唤醒信号，稍等片刻', 'Wake signal sent. Give it a moment'));
@@ -590,7 +618,7 @@ document.addEventListener('mousedown', (event) => {
   if (MAC && event.button === 0 && event.target.closest('.tbar') && !event.target.closest('button')) native(event.detail > 1 ? 'zoom' : 'drag');
 });
 document.addEventListener('contextmenu', (event) => { if (event.target.tagName !== 'INPUT') event.preventDefault(); });
-const awake = () => { if (!document.hidden) { refresh(); checkDevices(); findPeers(true); } };
+const awake = () => { if (!document.hidden) { refresh(); checkDevices(); checkPlugins(); findPeers(true); } };
 document.addEventListener('visibilitychange', awake);
 window.addEventListener('focus', awake);
 window.addEventListener('resize', () => { height = 0; });
@@ -602,7 +630,9 @@ refresh().then(() => { if (boot.has('check')) { ACT.check(); render(); } });
 if (boot.get('page') === 'settings') { ui.page = 'settings'; render(); }
 shareDevices();
 checkDevices();
+checkPlugins();
 findPeers(true);
 setInterval(() => { if (!document.hidden) refresh(); }, 1500);
 setInterval(() => findPeers(false), 8000);
 setInterval(checkDevices, 30000);
+setInterval(checkPlugins, 30000);
