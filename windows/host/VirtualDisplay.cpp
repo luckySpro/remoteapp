@@ -14,6 +14,7 @@
 #include <cctype>
 #include <cwchar>
 #include <memory>
+#include <utility>
 
 namespace tv::vdd {
 using detail::runHiddenProcess;
@@ -478,10 +479,18 @@ bool writeSettingsXml(int monitorCount, int customWidth, int customHeight, std::
            "  </global>\n"
            "  <resolutions>\n";
     if (customWidth >= 640 && customHeight >= 480) {
+        // Keep the last few sizes, so going back to one (leaving full screen) needs no driver reload.
+        static std::vector<std::pair<int, int>> recent;
+        const std::pair<int, int> size{customWidth, customHeight};
+        recent.erase(std::remove(recent.begin(), recent.end(), size), recent.end());
+        recent.insert(recent.begin(), size);
+        if (recent.size() > 4) recent.resize(4);
         const uint32_t customHz = policy::sanitizeXmlRefreshRate(preferredHz > 0 ? static_cast<uint32_t>(preferredHz) : 0u);
-        xml += "    <resolution><width>" + std::to_string(customWidth) + "</width><height>" +
-               std::to_string(customHeight) + "</height><refresh_rate>" + std::to_string(customHz) +
-               "</refresh_rate></resolution>\n";
+        for (const auto& [w, h] : recent) {
+            xml += "    <resolution><width>" + std::to_string(w) + "</width><height>" +
+                   std::to_string(h) + "</height><refresh_rate>" + std::to_string(customHz) +
+                   "</refresh_rate></resolution>\n";
+        }
     }
     xml += "    <resolution><width>1280</width><height>720</height><refresh_rate>60</refresh_rate></resolution>\n"
            "    <resolution><width>1600</width><height>900</height><refresh_rate>60</refresh_rate></resolution>\n"

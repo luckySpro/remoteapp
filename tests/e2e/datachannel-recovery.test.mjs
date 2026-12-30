@@ -43,8 +43,9 @@ function installPeer() {
     const context = canvas.getContext('2d');
     let frame = 0;
     const timer = setInterval(() => {
+      if (window.remoteSize && canvas.width !== window.remoteSize.width) Object.assign(canvas, window.remoteSize);
       context.fillStyle = `hsl(${frame++ % 360} 70% 50%)`;
-      context.fillRect(0, 0, 640, 360);
+      context.fillRect(0, 0, canvas.width, canvas.height);
     }, 33);
     const stream = canvas.captureStream(30);
     const peer = { pc, timer, stream, channels: {} };
@@ -72,9 +73,16 @@ function installPeer() {
   };
 }
 
-async function startServer() {
+async function startServer(windowsHost) {
   const server = http.createServer(async (req, res) => {
     const pathname = new URL(req.url, 'http://localhost').pathname;
+    if (windowsHost && pathname.startsWith('/api/')) {
+      let body = '';
+      for await (const chunk of req) body += chunk;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify(windowsHost(req.method, pathname, body ? JSON.parse(body) : null)));
+      return;
+    }
     if (pathname.startsWith('/api/')) {
       const body = pathname === '/api/status' ? {
         name: 'DataChannel test', platform: 'macos', screenRecording: true, sameDevice: false,
@@ -305,5 +313,94 @@ test('real DataChannel loss recovers input while RTP stays connected', { timeout
     await new Promise((resolve) => server.close(resolve));
     // Other processes of the browser may still be writing here for a moment.
     await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+test('a fitted Windows desktop fills the picture area and follows its size', { timeout: 60000 }, async () => {
+  const screenDisplay = { id: 'display-1', name: 'Display', primary: true, width: 1920, height: 1080,
+    pixelWidth: 1920, pixelHeight: 1080, refreshRate: 60, isVirtual: false, cursorBaked: false };
+  let virtual = null;
+  const asked = [];
+  const server = await startServer((method, pathname, body) => {
+    if (pathname === '/api/status') {
+      return { name: 'WIN11', platform: 'windows', screenRecording: true, sameDevice: false, virtualDisplays: true,
+        codecs: ['H264'], update: null, displays: virtual ? [screenDisplay, virtual] : [screenDisplay] };
+    }
+    if (method === 'POST' && (pathname === '/api/displays' || pathname === '/api/displays/virtual/mode')) {
+      asked.push(body);
+      virtual = { ...screenDisplay, ...virtual, id: 'virtual-1', name: 'Virtual Display', isVirtual: true,
+        primary: body.primary ?? Boolean(virtual?.primary) };
+      if (body.width) Object.assign(virtual, { width: body.width, height: body.height, pixelWidth: body.width, pixelHeight: body.height });
+      screenDisplay.primary = !virtual.primary;
+      return virtual;
+    }
+    if (method === 'DELETE') virtual = null;
+    return { ok: true };
+  });
+  const profile = await mkdtemp(path.join(tmpdir(), 'remoteapp-fit-'));
+  const proc = spawn(findChrome(), ['--headless=new', '--disable-gpu', '--no-first-run',
+    '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required',
+    '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  let cdp;
+  const resize = (width, height) => cdp.send('Emulation.setDeviceMetricsOverride',
+    { width, height, deviceScaleFactor: 2, mobile: false, screenWidth: 1512, screenHeight: 982 });
+  const room = () => cdp.evaluate(`(() => {
+    const rect = document.getElementById('stage').getBoundingClientRect();
+    return { width: Math.round(rect.width * 2) & ~1, height: Math.round(rect.height * 2) & ~1 };
+  })()`);
+  const fills = async () => {
+    const size = await room();
+    const end = Date.now() + 8000;
+    while (Date.now() < end && !(virtual?.pixelWidth === size.width && virtual?.pixelHeight === size.height)) await delay(50);
+    assert.deepEqual([virtual?.pixelWidth, virtual?.pixelHeight], [size.width, size.height]);
+    // A quarter of the size: the software encoder shrinks larger pictures by itself, and only the shape matters here.
+    await cdp.evaluate(`window.remoteSize = ${JSON.stringify({ width: Math.round(size.width / 4), height: Math.round(size.height / 4) })}`);
+    await cdp.wait(`(() => {
+      const video = document.getElementById('screen');
+      const picture = video.getBoundingClientRect();
+      const area = document.getElementById('stage').getBoundingClientRect();
+      return video.videoWidth > 0 && Math.abs(picture.width - area.width) <= 6 && Math.abs(picture.height - area.height) <= 6;
+    })()`);
+  };
+  try {
+    cdp = await connectCdp(proc);
+    await cdp.send('Page.enable');
+    await resize(1200, 855);
+    await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${installPeer.toString()})()` });
+    await cdp.send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/display/display-1` });
+    await cdp.wait(ready);
+    // A soft cover hides the jump to the new size, and is gone once the new picture is there.
+    await cdp.evaluate(`new MutationObserver((records) => {
+      for (const { addedNodes } of records) for (const node of addedNodes) if (node.id === 'morph') window.covers = (window.covers || 0) + 1;
+    }).observe(document.getElementById('viewer'), { childList: true })`);
+    await cdp.evaluate("document.getElementById('raFit').click()");
+    await fills();
+    await cdp.wait("window.covers === 1 && !document.getElementById('morph')");
+    await cdp.wait("!document.getElementById('raFit').disabled");
+    assert.equal(virtual.primary, true, 'icons and new windows stay on the other display');
+    await resize(1400, 700);
+    await fills();
+    await cdp.wait("window.covers === 2 && !document.getElementById('morph')");
+    await delay(1500);
+    assert.equal(asked.length, 3, 'one request to add it, one for its role and one for the new size');
+
+    // A resolution chosen by hand stays, whatever the window does.
+    virtual = { ...virtual, width: 1280, height: 720, pixelWidth: 1280, pixelHeight: 720 };
+    await resize(1100, 800);
+    await delay(2000);
+    assert.equal(asked.length, 3, 'a size chosen by hand was replaced');
+
+    await cdp.evaluate("document.getElementById('raFit').click()");
+    await cdp.wait("!document.getElementById('raFit').disabled");
+    assert.equal(asked.at(-1).primary, false, 'the real display is the primary one again');
+    assert.equal(screenDisplay.primary, true);
+    assert.equal(virtual, null);
+  } finally {
+    cdp?.ws.close();
+    proc.kill();
+    await once(proc, 'exit').catch(() => {});
+    server.close();
+    server.closeAllConnections();
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });

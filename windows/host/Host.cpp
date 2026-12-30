@@ -4,6 +4,7 @@
 #include "EasyTier.h"
 #include "mdns/DirectMdns.h"
 #include "DisplayModes.h"
+#include "PrimaryDisplay.h"
 #include "media/DesktopSync.h"
 #include "Firewall.h"
 #include "Service.h"
@@ -268,7 +269,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
         return outputs;
     };
     auto restoreModes = [&] {
-        bool complete=true;
+        bool complete=primary::restore();
         for (auto& d : state.available()) if (!modes::restore(d)) complete=false;
         return complete;
     };

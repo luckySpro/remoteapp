@@ -689,7 +689,7 @@ export function installLauncher({ fitScreen, unfitScreen, isFitted, onFullScreen
     $('raQuit').setAttribute('aria-label', $('raQuit').title);
     const fits = !active?.windowId || osKey(status?.platform) === 'macos';
     $('raFit').lastChild.textContent = tr(isFitted() ? 'unfit' : 'fit');
-    $('raFit').title = tr(isFitted() ? 'unfitSub' : 'fitSub');
+    $('raFit').title = tr(isFitted() ? 'unfitSub' : status?.platform === 'windows' ? 'fitSubRoom' : 'fitSub');
     $('raFit').hidden = !active || !fits || status?.virtualDisplays === false || matchMedia('(pointer: coarse)').matches;
     $('raTabs').querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }

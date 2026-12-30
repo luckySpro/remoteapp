@@ -91,8 +91,17 @@ export function normalizeWindowsVirtualTarget({ width, height, hiDPI }) {
   };
 }
 
+/** The room the launcher leaves for the picture: smaller than the screen while the tab bar and the borders show. */
+function launcherRoom() {
+  if (typeof document === 'undefined' || !document.body?.classList?.contains('ra-open')) return null;
+  if (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) return null;
+  const rect = document.getElementById('stage')?.getBoundingClientRect?.();
+  return rect?.width > 0 && rect?.height > 0 ? { width: rect.width, height: rect.height } : null;
+}
+
 export function viewerMatchTarget(platform, { hiDPI, virtual = false } = {}) {
-  const { width, height } = viewerScreenSize();
+  // A Mac keeps the whole screen: its virtual display also holds single windows, which need space for the menu bar.
+  const { width, height } = (platform === 'windows' && virtual && launcherRoom()) || viewerScreenSize();
   const dpr = Math.max(1, (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1);
   if (platform === 'windows') {
     const target = { width: Math.round(width * dpr), height: Math.round(height * dpr), hiDPI: false };
@@ -137,7 +146,7 @@ export function sameOfferMaxSize(a, b) {
   return a.maxWidth === b.maxWidth && a.maxHeight === b.maxHeight;
 }
 
-export function displayModeControls(content, id, onChange, initialHost) {
+export function displayModeControls(content, id, onChange, initialHost, onBusy = () => {}) {
   const box = document.getElementById('displayMode').content.firstElementChild.cloneNode(true);
   applyDomI18n(box);
   content.append(box);
@@ -234,6 +243,7 @@ export function displayModeControls(content, id, onChange, initialHost) {
     if (!active() || busy) return;
     bumpDisplayModeVersion();
     busy = box.disabled = true;
+    onBusy(true);
     fallbackVirtual = false;
     virtual.hidden = true;
     report('');
@@ -271,6 +281,7 @@ export function displayModeControls(content, id, onChange, initialHost) {
       }
     } finally {
       busy = box.disabled = false;
+      onBusy(false);
     }
   }
   match.onclick = () => apply('match');
@@ -292,7 +303,7 @@ export function displayModeControls(content, id, onChange, initialHost) {
   document.addEventListener('fullscreenchange', render, { signal });
   return () => controller.abort();
 }
-export function windowsDisplayModes(content, display, onChange, sessionID) {
+export function windowsDisplayModes(content, display, onChange, sessionID, onBusy = () => {}) {
   const box = document.getElementById('displayMode').content.firstElementChild.cloneNode(true);
   applyDomI18n(box);
   const field = box.querySelector('.field');
@@ -340,6 +351,7 @@ export function windowsDisplayModes(content, display, onChange, sessionID) {
     if (!active() || busy) return;
     bumpDisplayModeVersion();
     busy = box.disabled = true;
+    onBusy(true);
     message.hidden = true;
     try {
       const prevId = display.id;
@@ -369,7 +381,10 @@ export function windowsDisplayModes(content, display, onChange, sessionID) {
       render();
       message.textContent = err.message;
       message.hidden = false;
-    } finally { busy = box.disabled = false; }
+    } finally {
+      busy = box.disabled = false;
+      onBusy(false);
+    }
   }
   match.onclick = () => {
     const [width,height] = target();

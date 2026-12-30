@@ -1,6 +1,6 @@
 import { api, readStorage, writeStorage } from './api.js';
 import { setAudioOffer } from './codec.js';
-import { resolveOfferMaxSize, sameOfferMaxSize, viewerMatchTarget } from './display-mode.js';
+import { getDisplayModeVersion, resolveOfferMaxSize, sameOfferMaxSize, viewerMatchTarget } from './display-mode.js';
 import { installDisplaySwitcher } from './display-switcher.js';
 import { initLanguage, onLanguageChange, t } from './i18n.js';
 import { createZoom, createDesktopView } from './zoom.js';
@@ -12,6 +12,7 @@ import { $, initOverlay } from './overlay.js';
 import { initSession } from './session.js';
 import { installLauncher } from './launcher.js';
 import { createWindowMap } from './window-map.js';
+import { createMorph } from './morph.js';
 
 function measureViewerHz() {
   return new Promise((resolve) => {
@@ -76,6 +77,7 @@ function startViewer() {
   let launcher;
   let view = null; // { id, release } while one application window is on screen
   const windowMap = createWindowMap();
+  const morph = createMorph({ video, stage, viewer: $('viewer') });
 
   const getHost = () => host;
   const getDisplay = () => display;
@@ -375,15 +377,45 @@ function startViewer() {
     }
   }
 
-  async function selectDisplay(next, push, generation = beginSelection(), matchViewer = true) {
+  /** Every change of the desktop display passes here, so this is where the picture changes over softly. */
+  async function selectDisplay(next, ...rest) {
+    const live = display && getCurrent()?.id && !launcher.isHome() && !view;
+    if (live && (next.id !== display.id || !sameSize(next, display))) morph.start();
+    try {
+      await switchToDisplay(next, ...rest);
+    } finally {
+      morph.finish(display);
+    }
+  }
+
+  async function switchToDisplay(next, push, generation = beginSelection(), matchViewer = true) {
     if (!isSelectionCurrent(generation)) return;
-    if (next.isVirtual && matchViewer && !phoneViewer) {
-      const isWin = host.platform === 'windows';
+    const isWin = host.platform === 'windows';
+    // By role: the id of a virtual display changes when its driver loads a new size.
+    const modeOf = (body) => api('/api/displays/virtual/mode', 'POST', { ...body, sessionID: getCurrent()?.id });
+    if (matchViewer && isWin) {
+      // A follow request on its way would otherwise give the virtual display its role back after this.
+      const following = followingRoom;
+      await following;
+      if (!isSelectionCurrent(generation)) return;
+      const virtual = host.displays.find((item) => item.isVirtual);
+      try {
+        if (!next.isVirtual) {
+          // The icons and new windows belong on the display in view, so the virtual one hands its role back.
+          if (virtual && (virtual.primary || following)) await modeOf({ primary: false });
+        } else if (!launcher.isHome()) { // on the app list the room is not known yet; followRoom() matches it later
+          const target = phoneViewer ? {} : viewerMatchTarget('windows', { virtual: true });
+          if (!phoneViewer) roomTarget = target;
+          if (!next.primary || (!phoneViewer && !sameSize(next, target))) next = await modeOf({ ...target, primary: true });
+        }
+      } catch {
+        // Keep the current mode if the host cannot apply this one, and try again at the next size.
+        if (next.isVirtual) roomTarget = sizeOf(next);
+      }
+    } else if (next.isVirtual && matchViewer && !phoneViewer) {
       const target = viewerMatchTarget(host.platform, { virtual: true });
-      const curW = isWin ? (next.pixelWidth || next.width) : next.width;
-      const curH = isWin ? (next.pixelHeight || next.height) : next.height;
-      const curHiDPI = !isWin && (next.pixelWidth || next.width) > next.width;
-      if (curW !== target.width || curH !== target.height || curHiDPI !== target.hiDPI) {
+      const curHiDPI = (next.pixelWidth || next.width) > next.width;
+      if (next.width !== target.width || next.height !== target.height || curHiDPI !== target.hiDPI) {
         try {
           next = await api('/api/displays/' + encodeURIComponent(next.id) + '/mode', 'POST', target);
         } catch {
@@ -589,6 +621,75 @@ function startViewer() {
     await settle(wanted);
   }
 
+  let roomTarget = null; // the size last asked for; another one was chosen by hand and is left alone
+  let roomTimer;
+  let followingRoom = null; // the request that is on its way
+  let modeBusy = false; // the person changes the resolution in the panel
+  const sizeOf = (item) => ({ width: item.pixelWidth, height: item.pixelHeight });
+  const sameSize = (item, size) => item.pixelWidth === size.width && item.pixelHeight === size.height;
+
+  /**
+   * Keep a fitted Windows desktop at the size of the picture area, also after the window changes its size, and as the
+   * primary display: that is where Windows puts the icons and new windows. The host takes the role back between sessions.
+   */
+  function followRoomSoon() {
+    clearTimeout(roomTimer);
+    roomTimer = setTimeout(followRoom, 600);
+  }
+
+  function followRoom() {
+    if (followingRoom || modeBusy || $('raFit').disabled) return followRoomSoon();
+    followingRoom = matchRoom().finally(() => { followingRoom = null; });
+  }
+
+  async function matchRoom() {
+    const wanted = () => host?.platform === 'windows' && !launcher.isHome() && !view && display?.isVirtual && prefs;
+    if (!wanted()) return;
+    let before;
+    const version = getDisplayModeVersion();
+    const generation = selectionGeneration;
+    const stale = () => !isSelectionCurrent(generation) || !wanted();
+    try {
+      const status = await api('/api/status');
+      const now = status.displays.find((item) => item.isVirtual);
+      if (stale() || !now) return;
+      if (modeBusy || version !== getDisplayModeVersion()) return followRoomSoon();
+      const target = viewerMatchTarget('windows', { virtual: true });
+      const follows = !touchViewer && (!roomTarget || sameSize(now, roomTarget) || sameSize(now, target));
+      if (follows) {
+        before = sizeOf(now);
+        roomTarget = target;
+      }
+      if (now.primary && (!follows || sameSize(now, target))) return;
+      if (follows && !sameSize(now, target)) morph.start();
+      const updated = await api('/api/displays/virtual/mode', 'POST',
+        { ...(follows ? target : {}), primary: true, sessionID: getCurrent()?.id });
+      if (stale()) return;
+      host = { ...status, displays: status.displays.map((item) => (item.isVirtual ? updated : { ...item, primary: item.primary && !updated.primary })) };
+      setDisplay(updated);
+      refreshBadges();
+      if (!touchViewer) zoom.setViewMode(prefs.view);
+      const state = getCurrent()?.pc?.connectionState;
+      if (updated.reconnectRequired || !getCurrent()?.id || ['failed', 'disconnected', 'closed'].includes(state)) await session.connect();
+    } catch {
+      // The picture stays usable as it is, and the next size gets another try.
+      if (before) roomTarget = before;
+    } finally {
+      morph.finish(display);
+    }
+  }
+
+  async function softly(change) {
+    morph.start();
+    let shown;
+    try {
+      await change();
+      shown = view ? stage.getBoundingClientRect() : display;
+    } finally {
+      morph.finish(shown);
+    }
+  }
+
   /** Back to the real display. Without the virtual one the system returns its windows by itself. */
   async function unfitScreen() {
     const wanted = view;
@@ -623,6 +724,7 @@ function startViewer() {
     const cur = getCurrent();
     if (cur?.id) showView();
     else if (!cur && display) session.connect();
+    if (!view) followRoomSoon();
   }
 
   function pauseView() {
@@ -667,6 +769,7 @@ function startViewer() {
     onSessionReady: () => {
       applyViewerFps();
       if (!launcher.isHome() && (view || getCurrent()?.offeredPaused)) showView();
+      followRoomSoon();
     },
     startPaused: () => launcher.isHome() || Boolean(view),
     isIdle: () => launcher.isHome(),
@@ -786,13 +889,14 @@ function startViewer() {
       if (toolbar.classList.contains('collapsed')) reveal(6000);
       else collapse();
     },
-    fitScreen,
-    unfitScreen,
+    fitScreen: () => softly(fitScreen),
+    unfitScreen: () => softly(unfitScreen),
     isFitted: () => Boolean(display?.isVirtual),
     onFullScreen: () => {
       reveal(3000);
       // The room for the picture is only known now, so a virtual display is matched again.
-      if (display?.isVirtual) setTimeout(() => fitScreen().catch(() => {}), 500);
+      // followRoom() does this for a Windows desktop.
+      if (display?.isVirtual && (view || host?.platform !== 'windows')) setTimeout(() => softly(fitScreen).catch(() => {}), 500);
     },
     showKeyboard: () => $('dockKeyboard').click(),
     getStats: async () => {
@@ -809,6 +913,7 @@ function startViewer() {
   const zoom = touchViewer ? createZoom(stage, video) : createDesktopView(stage, video, $('desktopExtent'), () => (
     display && display.width > 0 ? display.pixelWidth / display.width : 1
   ));
+  new ResizeObserver(followRoomSoon).observe(stage);
   transfer = installTransfer({
     stage,
     zoom,
@@ -856,6 +961,11 @@ function startViewer() {
     getSelectionGeneration,
     isSelectionCurrent,
     connect: session.connect,
+    onModeBusy: (busy) => {
+      modeBusy = busy;
+      if (busy) morph.start();
+      else morph.finish(display);
+    },
     hdrChanged: session.hdrChanged,
     onHdrChange: session.onHdrChange,
     load,
