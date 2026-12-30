@@ -45,7 +45,7 @@ Add-Type -AssemblyName System.Windows.Forms
 $from = [System.Windows.Forms.Cursor]::Position
 if ($move) { $step = if ($from.X -lt 400) { 120 } else { -120 }; [T]::mouse_event(1, $step, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 400 }
 $now = [System.Windows.Forms.Cursor]::Position
-$window = [T]::FindWindow('RemoteApp.PrivacyScreen', $null)
+$window = [T]::FindWindow('RemoteApp.PrivacyScreen', [NullString]::Value)
 $covered = 0
 $screens = [System.Windows.Forms.Screen]::AllScreens
 if ($window -ne [IntPtr]::Zero -and [T]::IsWindowVisible($window)) {
@@ -165,6 +165,20 @@ let page;
     const to = where();
     console.log('viewer mouse', from, to);
     if (from === to) fail('The mouse of the viewer does not work');
+  }
+
+  // Two quick presses of Esc leave full screen and nothing else. Headless Chrome on a Mac has no full screen.
+  if (!mac) {
+    const full = () => page.evaluate(() => Boolean(document.fullscreenElement));
+    await page.click('#raFull');
+    await sleep(1500);
+    if (!(await full())) fail('No full screen');
+    await page.keyboard.press('Escape');
+    await sleep(150);
+    await page.keyboard.press('Escape');
+    await sleep(1500);
+    if (await full()) fail('Esc twice did not leave full screen');
+    covered('after full screen');
   }
 
   // Together with a virtual display.

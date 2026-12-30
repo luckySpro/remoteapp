@@ -3,7 +3,8 @@
 
 namespace tv {
 // Marks what this program types and clicks, so that the privacy screen lets it through and stops the rest.
-inline constexpr ULONG_PTR kOwnInput = 0x5241707055ULL;
+// Windows keeps only 32 bits of it for the mouse.
+inline constexpr ULONG_PTR kOwnInput = 0x41707055;
 
 inline UINT sendOwnInput(UINT count, INPUT* events) {
     for (UINT i = 0; i < count; ++i) {
