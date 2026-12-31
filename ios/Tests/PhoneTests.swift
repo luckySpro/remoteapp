@@ -21,6 +21,12 @@ final class PhoneTests: XCTestCase {
         await navigator.clipboard.writeText('from the computer');
         clip = await navigator.clipboard.readText();
       };
+      // The test sees the page only once in a while. This remembers what happened in between.
+      const seen = ['small'];
+      setInterval(() => {
+        const now = !document.fullscreenElement ? 'small' : id('revealBar').classList.contains('visible') ? 'only' : 'bar';
+        if (now !== seen.at(-1)) seen.push(now);
+      }, 50);
       setInterval(() => {
         const video = id('screen');
         node.setAttribute('aria-label', 'probe ' + JSON.stringify({
@@ -28,6 +34,7 @@ final class PhoneTests: XCTestCase {
           password: Boolean(document.querySelector('.pw')), width: video.videoWidth, time: Math.round(video.currentTime * 10),
           waiting: !id('raPoster').hidden, note: id('connectionTitle').textContent, full: Boolean(document.fullscreenElement),
           hidden: id('revealBar').classList.contains('visible'), wide: innerWidth > innerHeight, size: innerWidth + 'x' + innerHeight, clip,
+          seen: seen.slice(-5).join(' '), tools: !id('toolbar').classList.contains('collapsed'),
         }));
       }, 300);
     })();0
@@ -80,6 +87,12 @@ final class PhoneTests: XCTestCase {
         app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
     }
 
+    /// The middle of a button, to tap it later without looking for it again.
+    private func place(_ element: XCUIElement) -> XCUICoordinate {
+        let frame = element.frame
+        return app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY))
+    }
+
     /// The way people do it: from the very edge to the middle.
     private func swipeFromLeft() {
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
@@ -128,22 +141,25 @@ final class PhoneTests: XCTestCase {
         XCTAssertGreaterThan(page("time") as? Int ?? 0, before, "the video must move")
         picture("window")
 
+        // The tools fold away after a few seconds, sooner than the test finds a button in a slow simulator.
+        let tools = place(button("文件、剪贴板和画面设置"))
+        tools.tap()
+        let fullScreen = place(button("切换全屏"))
         for round in 0 ..< 2 {
-            button("文件、剪贴板和画面设置").tap()
-            sleep(1)
+            until("the tools to fold away") { page("tools") as? Bool == false }
+            tools.tap()
+            usleep(600_000)
             if round == 0 { picture("tools") }
-            button("切换全屏").tap()
+            fullScreen.tap()
             until("full screen on its side") { page("full") as? Bool == true && page("wide") as? Bool == true }
-            sleep(1)
-            if round == 0 { picture("full-screen") }
             until("the bar to hide") { page("hidden") as? Bool == true }
-            if round == 0 { picture("full-screen-only") }
+            if round == 0 { picture("full-screen") }
             swipeFromLeft()
-            until("the first swipe to bring the bar") { page("hidden") as? Bool == false }
-            XCTAssertEqual(page("full") as? Bool, true)
+            usleep(400_000)
             if round == 0 { picture("bar") }
             swipeFromLeft()
-            until("the second swipe to leave full screen") { page("full") as? Bool == false && page("wide") as? Bool == false }
+            until("the way back") { page("full") as? Bool == false && page("wide") as? Bool == false }
+            XCTAssertTrue((page("seen") as? String ?? "").hasSuffix("only bar small"), "first the bar, then out: \(page("seen") ?? "")")
         }
         sleep(1)
         picture("window-again")

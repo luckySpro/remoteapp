@@ -90,6 +90,7 @@ final class MainController: UIViewController {
     private func open(_ url: URL) {
         guard let next = originOf(url) else { return }
         stopTimers()
+        log("open")
         origin = next
         wanted = url
         loading = true
@@ -106,12 +107,14 @@ final class MainController: UIViewController {
     private func arrived() {
         stopTimers()
         loading = false
+        log("opened")
         home.removeFromSuperview() // so the list knows that nobody sees it
         remote.becomeFirstResponder()
         tellHome("opened")
     }
 
     private func fail(_ reason: String) {
+        log("failed: \(reason)")
         let url = origin ?? ""
         showHome()
         tellHome("failed", ["url": url, "reason": reason])
@@ -342,6 +345,13 @@ final class MainController: UIViewController {
     }
 }
 
+/// Only in test builds: an error names the address, and that may sign somebody in.
+private func log(_ text: @autoclosure () -> String) {
+    #if DEBUG
+    NSLog("RemoteApp: %@", text())
+    #endif
+}
+
 /// Scheme, name and port the way pages write them, or nil for anything but http(s).
 private func originOf(_ url: URL?) -> String? {
     guard let url, let parts = URLComponents(url: url, resolvingAgainstBaseURL: true),
@@ -411,6 +421,7 @@ extension MainController: WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
         let error = error as NSError
+        log("\(webView === home ? "home" : "remote") did not load: \(error)")
         guard webView === remote, let origin, error.domain == NSURLErrorDomain, error.code != NSURLErrorCancelled else { return }
         if let failed = error.userInfo[NSURLErrorFailingURLErrorKey] as? URL, originOf(failed) != origin { return }
         switch error.code {

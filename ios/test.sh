@@ -21,4 +21,6 @@ xcrun simctl install "$phone" build/Build/Products/Debug-iphonesimulator/RemoteA
 xcrun simctl launch "$phone" com.mjgroup.remoteapp
 sleep 20
 xcrun simctl terminate "$phone" com.mjgroup.remoteapp || true
-TEST_RUNNER_LINK=$1 TEST_RUNNER_PICTURES=$pictures xcodebuild test-without-building "${run[@]}" -parallel-testing-enabled NO
+TEST_RUNNER_LINK=$1 TEST_RUNNER_PICTURES=$pictures xcodebuild test-without-building "${run[@]}" -parallel-testing-enabled NO || failed=1
+xcrun simctl spawn "$phone" log show --last 10m --style compact --predicate 'eventMessage BEGINSWITH "RemoteApp: "' | cut -c1-600 || true
+[[ -z ${failed:-} ]]
