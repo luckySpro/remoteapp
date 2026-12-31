@@ -79,6 +79,8 @@ public final class MainActivity extends Activity {
     private String origin;
     private boolean loading;
     private boolean pictureOpen;
+    private int color;
+    private final Runnable hideBars = this::fit;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -88,7 +90,12 @@ public final class MainActivity extends Activity {
         root = new FrameLayout(this);
         setContentView(root);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
-            Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+            // Bars that somebody pulls in over a picture lie on it for a moment, so the picture does not change its size.
+            int system = WindowInsets.Type.systemBars();
+            boolean over = onlyPicture();
+            Insets bars = insets.getInsets((over ? 0 : system) | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+            main.removeCallbacks(hideBars);
+            if (over && insets.isVisible(system)) main.postDelayed(hideBars, 3000);
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
             return WindowInsets.CONSUMED;
         });
@@ -202,13 +209,18 @@ public final class MainActivity extends Activity {
 
     /* ---------- screen ---------- */
 
+    private boolean onlyPicture() {
+        return full != null || (pictureOpen && getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE);
+    }
+
     /** On its side the phone has no room to spare, so an open picture gets the whole screen. */
     private void fit() {
-        boolean wide = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        root.setBackgroundColor(full == null ? color : Color.BLACK);
         WindowInsetsController bars = root.getWindowInsetsController();
         if (bars != null) {
-            bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-            if (full != null || (pictureOpen && wide)) bars.hide(WindowInsets.Type.systemBars());
+            // With transient bars the first swipe from the edge would only show the bars of the system. This way it is the step back.
+            bars.setSystemBarsBehavior(1); // BEHAVIOR_DEFAULT, on Android 11 BEHAVIOR_SHOW_BARS_BY_SWIPE
+            if (onlyPicture()) bars.hide(WindowInsets.Type.systemBars());
             else bars.show(WindowInsets.Type.systemBars());
         }
         if (pictureOpen) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -225,8 +237,8 @@ public final class MainActivity extends Activity {
     private void tint(String css) {
         Matcher rgb = Pattern.compile("^rgba?\\((\\d+), (\\d+), (\\d+)").matcher(css);
         if (!rgb.find()) return;
-        int color = Color.rgb(Integer.parseInt(rgb.group(1)), Integer.parseInt(rgb.group(2)), Integer.parseInt(rgb.group(3)));
-        root.setBackgroundColor(color);
+        color = Color.rgb(Integer.parseInt(rgb.group(1)), Integer.parseInt(rgb.group(2)), Integer.parseInt(rgb.group(3)));
+        if (full == null) root.setBackgroundColor(color);
         int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
         WindowInsetsController bars = root.getWindowInsetsController();
         if (bars != null) bars.setSystemBarsAppearance(Color.luminance(color) > 0.5f ? light : 0, light);
@@ -285,6 +297,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        main.removeCallbacks(hideBars);
         main.removeCallbacks(tooLong);
         home.destroy();
         remote.destroy();
