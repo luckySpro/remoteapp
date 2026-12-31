@@ -61,7 +61,11 @@ jobs:
           for _ in $(seq 60); do curl -s -o /dev/null "$(cut -d/ -f1-3 "$RUNNER_TEMP/link")/" && break; sleep 1; done
 
       - name: Use the app in the simulator
-        run: ios/test.sh "$(cat "$RUNNER_TEMP/link")" shots > shots/test.log 2>&1 || { grep -E 'STEP|error:|says|RemoteApp: ' shots/test.log | tail -80; grep -v Checking shots/test.log | tail -150; exit 1; }
+        run: |
+          ios/test.sh "$(cat "$RUNNER_TEMP/link")" shots > shots/test.log 2>&1 && exit 0
+          grep -E 'STEP|error:|says|RemoteApp: ' shots/test.log | tail -80
+          grep -v Checking shots/test.log | tail -150
+          exit 1
 
       - name: What was tested
         if: always()
