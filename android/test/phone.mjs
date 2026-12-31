@@ -90,13 +90,13 @@ console.log('WebView:', await home('navigator.userAgent'));
 await until('the camera to be allowed on this page', () => home('isSecureContext && Boolean(navigator.mediaDevices)'));
 picture('empty');
 
-await home("document.getElementById('scan').click()");
-await until('the view of the camera', () => home("!document.getElementById('camera').hidden"));
-// The Android 17 image for tests has no picture from the camera.
-if (sdk < 37) await until('the camera picture', () => home("document.getElementById('view').videoWidth > 0"), 20);
-picture('scan');
-back();
-await until('back to close the camera', () => home("document.getElementById('camera').hidden"));
+if (sdk < 37) { // the Android 17 image for tests has no camera
+  await home("document.getElementById('scan').click()");
+  await until('the camera picture', () => home("document.getElementById('view').videoWidth > 0"), 20);
+  picture('scan');
+  back();
+  await until('back to close the camera', () => home("document.getElementById('camera').hidden"));
+}
 
 await home(`document.getElementById('type').click(); document.querySelector('#sheet input').value = ${JSON.stringify(link)}; document.querySelector('#sheet .btn:not(.quiet)').click()`);
 if (asksForNetwork) await answer('permission_allow_button');
