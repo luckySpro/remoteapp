@@ -49,6 +49,11 @@
     if (type === 'click' && event.detail < 2) item.raOpen(); // who still double-clicks must not start an app twice
   }, true);
 
+  // The size of the picture may become known, or change, only in full screen. Then the app asks wide() again.
+  document.addEventListener('resize', (event) => {
+    if (document.fullscreenElement && event.target === $('screen')) post('turn');
+  }, true);
+
   let told = '';
   function tell() {
     const probe = document.createElement('span');

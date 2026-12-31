@@ -328,7 +328,7 @@ final class MainController: UIViewController {
             tellHome("info", message.merging(["url": origin]) { $1 })
         case "full":
             setFull(message["on"] as? Bool == true)
-        case "size":
+        case "turn":
             if full { turnForPicture() }
         case "home":
             showHome()

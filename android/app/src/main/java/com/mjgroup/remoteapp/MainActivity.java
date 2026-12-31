@@ -248,6 +248,13 @@ public final class MainActivity extends Activity {
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
+    private void turnForPicture() {
+        if (full == null) return;
+        remote.evaluateJavascript("Boolean(window.raShell?.wide())", wide -> {
+            if (full != null && "true".equals(wide)) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        });
+    }
+
     @Override
     public void onConfigurationChanged(Configuration next) {
         super.onConfigurationChanged(next);
@@ -454,6 +461,7 @@ public final class MainActivity extends Activity {
                     tint(message.getString("color"));
                     tellHome("info", message.put("url", origin));
                 }
+                case "turn" -> turnForPicture();
                 case "home" -> showHome();
                 case "add" -> {
                     showHome();
@@ -546,9 +554,7 @@ public final class MainActivity extends Activity {
             root.addView(view, new FrameLayout.LayoutParams(-1, -1));
             view.requestFocus();
             fit();
-            remote.evaluateJavascript("Boolean(window.raShell?.wide())", wide -> {
-                if (full != null && "true".equals(wide)) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-            });
+            turnForPicture();
         }
 
         @Override

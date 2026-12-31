@@ -118,8 +118,16 @@ async function watch() {
   assert.match(text('shell', 'dumpsys', 'window'), /KEEP_SCREEN_ON/, 'the screen must stay on');
 
   for (let round = 0; round < 3; round++) {
+    // In the last round the size of the picture becomes known only in full screen.
+    const late = round === 2;
+    if (late) await remote("window.wideNow = window.raShell.wide; window.raShell.wide = () => false; 0");
     await remote("document.getElementById('raFull').click()");
     await until('full screen', () => remote('Boolean(document.fullscreenElement)'));
+    if (late) {
+      await sleep(3000);
+      assert.ok(!landscape(), 'without a size the phone stays upright');
+      await remote("window.raShell.wide = window.wideNow; document.getElementById('screen').dispatchEvent(new Event('resize'))");
+    }
     await until('the phone to turn', landscape);
     await sleep(2000);
     if (!round) picture('full-screen');
