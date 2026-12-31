@@ -185,7 +185,11 @@ jobs:
             -out "$REMOTEAPP_KEYSTORE" -passout env:REMOTEAPP_KEYSTORE_PASSWORD
           wanted=$(openssl x509 -in "$RUNNER_TEMP/key.pem" -noout -fingerprint -sha256 | sed 's/.*=//; s/://g')
           rm "$RUNNER_TEMP/key.pem"
-          (cd android && ./gradlew --no-daemon --console=plain assembleRelease -PappVersion="$VERSION")
+          # Maven Central sometimes turns a machine away for a moment.
+          for wait in 30 60 0; do
+            (cd android && ./gradlew --no-daemon --console=plain assembleRelease -PappVersion="$VERSION") && break
+            sleep $wait
+          done
           rm "$REMOTEAPP_KEYSTORE"
           mkdir out
           apk="out/RemoteApp-$VERSION-android.apk"
