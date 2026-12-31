@@ -33,6 +33,7 @@ async function until(what, check, seconds = 30) {
     await sleep(500);
   }
   picture('failure');
+  console.log('The start page says:', await home('document.body.innerText').catch((error) => error.message));
   throw new Error(`Waited ${seconds} s for: ${what}. Last answer: ${JSON.stringify(last)}`);
 }
 

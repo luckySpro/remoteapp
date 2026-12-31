@@ -82,6 +82,7 @@ public final class MainActivity extends Activity {
     private boolean loading;
     private boolean pictureOpen;
     private int color;
+    private boolean justAllowed;
     private OnBackInvokedCallback backInFull; // Android 13
     private final Runnable hideBars = this::fit;
 
@@ -149,7 +150,7 @@ public final class MainActivity extends Activity {
     }
 
     private void arrived() {
-        loading = false;
+        loading = justAllowed = false;
         main.removeCallbacks(tooLong);
         home.setVisibility(View.GONE);
         remote.setVisibility(View.VISIBLE);
@@ -264,7 +265,10 @@ public final class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         boolean granted = results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED;
-        if (code == ASK_NETWORK) tellHome("network", granted);
+        if (code == ASK_NETWORK) {
+            justAllowed = granted;
+            tellHome("network", granted);
+        }
         if (code == ASK_CAMERA && camera != null) {
             if (granted) camera.grant(new String[] {PermissionRequest.RESOURCE_VIDEO_CAPTURE});
             else camera.deny();
@@ -494,6 +498,16 @@ public final class MainActivity extends Activity {
         public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
             if (!request.isForMainFrame() || origin == null || !origin.equals(originOf(request.getUrl().toString()))) return;
             broken = true;
+            if (justAllowed && loading) {
+                // The answer can reach the app a moment before the system lets it through.
+                justAllowed = false;
+                String url = request.getUrl().toString();
+                String wanted = origin;
+                main.postDelayed(() -> {
+                    if (loading && wanted.equals(origin)) remote.loadUrl(url);
+                }, 1000);
+                return;
+            }
             fail("unreachable");
         }
 
