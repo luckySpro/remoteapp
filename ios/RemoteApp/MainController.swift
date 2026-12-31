@@ -54,6 +54,8 @@ final class MainController: UIViewController {
         }
         place(home)
         home.load(URLRequest(url: AppFiles.start))
+        // Each page has a process of its own, and starting one takes time. Now nobody waits for it.
+        remote.load(URLRequest(url: URL(string: "about:blank")!))
 
         toast.font = .preferredFont(forTextStyle: .subheadline)
         toast.textColor = .white
@@ -114,7 +116,7 @@ final class MainController: UIViewController {
     }
 
     private func fail(_ reason: String) {
-        log("failed: \(reason)")
+        log("failed: \(reason), progress \(remote.estimatedProgress), \(remote.url?.scheme ?? "no address")")
         let url = origin ?? ""
         showHome()
         tellHome("failed", ["url": url, "reason": reason])
@@ -389,6 +391,7 @@ extension MainController: WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse, decisionHandler: @escaping @MainActor @Sendable (WKNavigationResponsePolicy) -> Void) {
         let disposition = (response.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition") ?? ""
         let file = !response.canShowMIMEType || disposition.lowercased().hasPrefix("attachment")
+        if webView === remote { log("answer \((response.response as? HTTPURLResponse)?.statusCode ?? 0)") }
         guard webView === remote, file else { return decisionHandler(.allow) }
         decisionHandler(originOf(response.response.url) == origin ? .download : .cancel)
     }
@@ -408,7 +411,18 @@ extension MainController: WKNavigationDelegate, WKUIDelegate {
         return nil
     }
 
+    #if DEBUG
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        log("\(webView === home ? "home" : "remote") starts \(webView.url?.scheme ?? "")")
+    }
+
+    func webView(_ webView: WKWebView, didReceiveServerRedirectForProvisionalNavigation navigation: WKNavigation!) {
+        log("redirect")
+    }
+    #endif
+
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        log("\(webView === home ? "home" : "remote") commits \(webView.url?.scheme ?? "")")
         guard webView === remote, let origin, originOf(webView.url) == origin else { return }
         setFull(false) // a new page starts without it
         if loading { arrived() }
@@ -444,6 +458,7 @@ extension MainController: WKNavigationDelegate, WKUIDelegate {
 
     /// The system ends pages of apps that are not in front when it needs their memory.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        log("\(webView === home ? "home" : "remote") process ended")
         if webView === home {
             home.load(URLRequest(url: AppFiles.start))
         } else if let origin, let url = URL(string: origin + "/") {

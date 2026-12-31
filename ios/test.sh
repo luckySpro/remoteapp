@@ -41,7 +41,8 @@ trap 'kill $camera' EXIT
 TEST_RUNNER_LINK=$1 TEST_RUNNER_PICTURES=$pictures xcodebuild test-without-building "${run[@]}" -parallel-testing-enabled NO || failed=1
 cat "$(xcrun simctl get_app_container "$phone" com.mjgroup.remoteapp data)/Library/Caches/log.txt" || true
 if [[ -n ${failed:-} ]]; then
-    xcrun simctl spawn "$phone" log show --last 5m --style compact \
-        --predicate 'process == "RemoteApp" AND subsystem == "com.apple.WebKit" AND eventMessage CONTAINS[c] "provisional"' | cut -c1-500 | tail -40 || true
+    xcrun simctl spawn "$phone" log show --last 6m --style compact \
+        --predicate 'process == "RemoteApp" OR process BEGINSWITH "com.apple.WebKit"' > "$pictures/webkit.log" || true
+    grep -iE 'provisional|unresponsive|didFinishLaunching|https.?(first|only|upgrade)|local network' "$pictures/webkit.log" | cut -c1-300 | tail -40 || true
 fi
 [[ -z ${failed:-} ]]
