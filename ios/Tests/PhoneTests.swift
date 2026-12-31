@@ -199,7 +199,9 @@ final class PhoneTests: XCTestCase {
         XCTAssertTrue(delete.waitForExistence(timeout: 5), "the keyboard of the phone must be open")
         delete.tap()
         delete.tap()
-        XCTAssertTrue((field.value as? String ?? "").hasSuffix("Offi"), "deleting must work: \(field.value ?? "")")
+        // The tap may put the new letters before or behind the old name.
+        let name = field.value as? String ?? ""
+        XCTAssertTrue(name.contains("Offi") && !name.contains("Offic"), "deleting must work: \(name)")
         button("完成").tap()
 
         sleep(3) // WebKit writes the sign-in a moment later
