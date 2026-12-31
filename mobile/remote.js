@@ -42,11 +42,11 @@
   }, true);
 
   // Without a touch screen in front, one click only selects there. In the app one press opens, with a finger or a mouse.
-  window.addEventListener('click', (event) => {
+  for (const type of ['click', 'dblclick']) window.addEventListener(type, (event) => {
     const item = event.target.closest?.('[data-key]');
     if (!item?.raOpen) return;
     event.stopPropagation();
-    item.raOpen();
+    if (type === 'click' && event.detail < 2) item.raOpen(); // who still double-clicks must not start an app twice
   }, true);
 
   let told = '';
