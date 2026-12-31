@@ -83,6 +83,8 @@ public final class MainActivity extends Activity {
     private boolean pictureOpen;
     private int color;
     private boolean justAllowed;
+    private String wanted;
+    private final Runnable again = () -> remote.loadUrl(wanted);
     private OnBackInvokedCallback backInFull; // Android 13
     private final Runnable hideBars = this::fit;
 
@@ -146,7 +148,9 @@ public final class MainActivity extends Activity {
         origin = next;
         loading = true;
         main.removeCallbacks(tooLong);
+        main.removeCallbacks(again);
         main.postDelayed(tooLong, PATIENCE_MS);
+        wanted = url;
         remote.loadUrl(url);
     }
 
@@ -172,8 +176,9 @@ public final class MainActivity extends Activity {
     /** A computer shows its picture to one device at a time, so leaving the page also lets go of the computer. */
     private void showHome() {
         main.removeCallbacks(tooLong);
+        main.removeCallbacks(again);
         origin = null;
-        loading = false;
+        loading = justAllowed = false;
         if (leaveFull != null) leaveFull.onCustomViewHidden();
         pictureOpen = false;
         fit();
@@ -318,6 +323,7 @@ public final class MainActivity extends Activity {
     protected void onDestroy() {
         main.removeCallbacks(hideBars);
         main.removeCallbacks(tooLong);
+        main.removeCallbacks(again);
         home.destroy();
         remote.destroy();
         super.onDestroy();
@@ -505,11 +511,7 @@ public final class MainActivity extends Activity {
             if (justAllowed && loading) {
                 // The answer can reach the app a moment before the system lets it through.
                 justAllowed = false;
-                String url = request.getUrl().toString();
-                String wanted = origin;
-                main.postDelayed(() -> {
-                    if (loading && wanted.equals(origin)) remote.loadUrl(url);
-                }, 1000);
+                main.postDelayed(again, 1000);
                 return;
             }
             fail("unreachable");
