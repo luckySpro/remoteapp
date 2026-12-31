@@ -100,6 +100,7 @@ final class PhoneTests: XCTestCase {
         let link = try XCTUnwrap(environment["LINK"])
         app.launch()
         XCTAssertTrue(button("扫码添加").waitForExistence(timeout: 30))
+        sleep(2)
         picture("empty")
 
         button("扫码添加").tap()
@@ -128,7 +129,10 @@ final class PhoneTests: XCTestCase {
         picture("window")
 
         for round in 0 ..< 2 {
-            button("全屏").tap()
+            button("文件、剪贴板和画面设置").tap()
+            sleep(1)
+            if round == 0 { picture("tools") }
+            button("切换全屏").tap()
             until("full screen on its side") { page("full") as? Bool == true && page("wide") as? Bool == true }
             sleep(1)
             if round == 0 { picture("full-screen") }
