@@ -105,13 +105,25 @@ await until('the button of the app', () => remote("Boolean(document.getElementBy
 await sleep(5000); // the emulator draws slowly
 picture('computer');
 
+await remote(`window.peers = []; window.RTCPeerConnection = class extends RTCPeerConnection { constructor(...args) { super(...args); peers.push(this); } }; 0`);
 await remote("[...document.querySelectorAll('.win')].find((node) => node.textContent.includes('Clock')).click()");
 await until('the video', async () => {
   const now = await remote(`(() => { const v = document.getElementById('screen'); const q = v.getVideoPlaybackQuality();
     return { width: v.videoWidth, ready: v.readyState, frames: q.totalVideoFrames, dropped: q.droppedVideoFrames, waiting: !document.getElementById('raPoster').hidden, note: document.getElementById('connectionTitle').textContent, stat: document.getElementById('raStat').textContent }; })()`);
   if (now.width && !now.waiting) return true;
   throw new Error(JSON.stringify(now));
-}, 60);
+}, 60).catch(async (error) => {
+  console.log(await remote(`(async () => {
+    const stats = async (peer) => [...(await peer.getStats()).values()].filter((item) => /candidate|inbound|transport|codec/.test(item.type))
+      .map(({ type, state, protocol, address, port, candidateType, kind, mimeType, packetsReceived, framesReceived, framesDecoded, bytesSent, bytesReceived, requestsSent, responsesReceived, decoderImplementation }) =>
+        JSON.stringify({ type, state, protocol, address, port, candidateType, kind, mimeType, packetsReceived, framesReceived, framesDecoded, bytesSent, bytesReceived, requestsSent, responsesReceived, decoderImplementation }));
+    const codecs = [...new Set(RTCRtpReceiver.getCapabilities('video').codecs.map((codec) => codec.mimeType))];
+    const lines = ['codecs ' + codecs];
+    for (const peer of peers.slice(-2)) lines.push(peer.connectionState + ' ' + peer.iceConnectionState, ...await stats(peer), ...(peer.remoteDescription?.sdp || '').split('\\n').filter((line) => /^m=|candidate|rtpmap/.test(line)));
+    return lines.join('\\n');
+  })()`));
+  throw error;
+});
 const before = await remote("document.getElementById('screen').currentTime");
 await sleep(2000);
 assert.ok(await remote("document.getElementById('screen').currentTime") > before, 'the video must move');
