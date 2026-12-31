@@ -143,6 +143,15 @@ const sent = (page, type) => page.evaluate((type) => window.sent.filter((message
   await home.waitForFunction(() => window.sent.some((message) => message.type === 'open'));
   assert.equal((await sent(home, 'network')).length, 1, 'the phone must ask only once at a time');
 
+  // Somebody who said no is asked again only when they open a computer.
+  await home.evaluate(() => { window.raShell.network = ((answer) => () => answer(false))(window.raShell.network); });
+  await home.evaluate(() => window.raShell.failed({ url: 'http://192.168.1.20:7544', reason: 'timeout' }));
+  await home.evaluate(() => window.raShell.back());
+  await home.evaluate(() => document.querySelector('.pc .go').click());
+  await home.waitForFunction(() => window.sent.filter((message) => message.type === 'open').length === 2);
+  await home.evaluate(() => { const { now } = Date; Date.now = () => now() + 60000; window.raShell.shown(); });
+  assert.equal((await sent(home, 'network')).length, 2);
+
   assert.deepEqual(errors, []);
   await browser.close();
   app.close();

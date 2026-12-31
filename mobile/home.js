@@ -114,7 +114,8 @@ let checkedAt = 0;
 async function check(now = false) {
   if (document.hidden || !computers.length || (!now && Date.now() - checkedAt < 20000)) return;
   checkedAt = Date.now();
-  await network();
+  // Whoever said no is asked again only when they open a computer.
+  if (allowed) await network();
   for (const { url } of computers) {
     measure(url).then((answer) => {
       if (answers.get(url) === answer) return;
@@ -175,7 +176,7 @@ function typeAddress() {
   input.inputMode = 'url';
   const error = el('p', 'err');
   const submit = () => {
-    const code = readCode(input.value);
+    const code = readCode(input.value, true);
     const text = input.value.trim();
     const origin = code?.origin || (/\s/.test(text) ? null : parseDeviceAddress(text)); // Chrome accepts a space in a name
     if (!origin) {
@@ -341,8 +342,9 @@ source.append(document.querySelector('header img'));
 document.querySelector('header').prepend(source);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applySkin);
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) stopCamera();
-  else check();
+  // The question about the camera may hide the page before there is a picture.
+  if (document.hidden && stream) stopCamera();
+  else if (!document.hidden) check();
 });
 setInterval(check, 30000);
 applySkin();

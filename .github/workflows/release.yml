@@ -185,9 +185,11 @@ jobs:
             -out "$REMOTEAPP_KEYSTORE" -passout env:REMOTEAPP_KEYSTORE_PASSWORD
           wanted=$(openssl x509 -in "$RUNNER_TEMP/key.pem" -noout -fingerprint -sha256 | sed 's/.*=//; s/://g')
           rm "$RUNNER_TEMP/key.pem"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;36.0.0' > /dev/null || true
           # Maven Central sometimes turns a machine away for a moment.
           for wait in 30 60 0; do
             (cd android && ./gradlew --no-daemon --console=plain assembleRelease -PappVersion="$VERSION") && break
+            [[ $wait != 0 ]] || exit 1
             sleep $wait
           done
           rm "$REMOTEAPP_KEYSTORE"

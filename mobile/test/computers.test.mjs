@@ -22,6 +22,7 @@ test('a code gives the address and the sign-in path apart', () => {
 
 test('other codes are not computers', () => {
   for (const text of ['', 'hello', 'https://example.com/t/ab12', 'http://192.168.1.1/admin/login', 'WIFI:S:home;;', 'javascript:alert(1)']) assert.equal(readCode(text), null, text);
+  assert.deepEqual(readCode('https://example.com/t/ab12', true), { origin: 'https://example.com', path: '/t/ab12' });
 });
 
 test('a name given on the phone stays, a guessed one is replaced', () => {

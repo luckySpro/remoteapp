@@ -51,7 +51,7 @@ async function run(start, code) {
         const { id, result, error } = JSON.parse(data);
         if (id !== 1) return;
         clearTimeout(timer);
-        if (error) reject(new Error(error.message)); // the page is changing
+        if (error) resolve(undefined); // the page went away, which some clicks are for
         else if (result.exceptionDetails) reject(new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text));
         else resolve(result.result.value);
       };
@@ -60,11 +60,11 @@ async function run(start, code) {
     socket.close();
   }
 }
-/** Presses the button of a question that the system asks. */
-async function answer(button) {
+/** Presses the button of a question that the system asks, or a file in its list. */
+async function answer(button, by = 'resource-id') {
   const found = await until('the question of the system', () => {
     adb('shell', 'uiautomator', 'dump', '/sdcard/window.xml');
-    const node = text('shell', 'cat', '/sdcard/window.xml').match(new RegExp(`resource-id="[^"]*${button}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`));
+    const node = text('shell', 'cat', '/sdcard/window.xml').match(new RegExp(`${by}="[^"]*${button}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`));
     return node?.slice(1).map(Number);
   });
   picture('question');
@@ -110,7 +110,7 @@ async function watch() {
 }
 
 const asksForNetwork = sdk >= 37;
-adb('shell', 'pm', 'grant', APP, 'android.permission.CAMERA');
+adb('shell', 'pm', 'revoke', APP, 'android.permission.CAMERA');
 if (asksForNetwork) adb('shell', 'pm', 'revoke', APP, 'android.permission.ACCESS_LOCAL_NETWORK');
 await start();
 console.log('WebView:', await home('navigator.userAgent'));
@@ -119,6 +119,7 @@ picture('empty');
 
 if (sdk < 37) { // the Android 17 image for tests has no camera
   await home("document.getElementById('scan').click()");
+  await answer('permission_allow_foreground_only_button');
   await until('the camera picture', () => home("document.getElementById('view').videoWidth > 0"), 20);
   picture('scan');
   back();
@@ -147,6 +148,11 @@ await until('back to lead to the windows', () => remote("document.body.classList
 
 await remote("Object.assign(document.createElement('a'), { href: '/icon.svg', download: 'remoteapp-test.svg' }).click()");
 await until('the file in Downloads', () => /\.svg/.test(text('shell', 'ls', '/sdcard/Download')));
+if (sdk < 37) { // the Android 17 image for tests has no app for choosing files
+  await remote("(() => { const input = Object.assign(document.createElement('input'), { type: 'file' }); input.onchange = async () => { window.chosen = await input.files[0].text(); }; input.click(); })()");
+  await answer('remoteapp-test.svg', 'text');
+  await until('the chosen file', () => remote("window.chosen?.includes('<svg')"));
+}
 await remote("navigator.clipboard.writeText('from the computer')");
 await until('the clipboard', async () => (await remote('navigator.clipboard.readText()')) === 'from the computer');
 

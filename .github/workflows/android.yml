@@ -47,6 +47,7 @@ jobs:
           # Maven Central sometimes turns a machine away for a moment.
           for wait in 30 60 0; do
             ./gradlew --no-daemon --console=plain assembleDebug assembleRelease && break
+            [[ $wait != 0 ]] || exit 1
             sleep $wait
           done
           ls -l app/build/outputs/apk/*/
