@@ -123,7 +123,8 @@ const sent = (page, type) => page.evaluate((type) => window.sent.filter((message
   await home.fill('#sheet input', '不 对');
   await home.click('#sheet .btn:not(.quiet)');
   assert.notEqual(await home.textContent('.err'), '');
-  await home.fill('#sheet input', '192.168.1.20');
+  await home.fill('#sheet input', '192.168.1.20：:');
+  await home.press('#sheet input', 'Backspace');
   await home.click('#sheet .btn:not(.quiet)');
   assert.equal(await home.locator('.pc').count(), 3);
   assert.equal(await home.evaluate(() => window.raShell.back()), true, 'back stops connecting');

@@ -1,4 +1,4 @@
-import { measure, parseDeviceAddress } from './address.js';
+import { measure, parseDeviceAddress, plainAddress } from './address.js';
 import { computersIn, linkTo, readCode, readComputers, withComputer } from './computers.js';
 import jsQR from './jsqr.js';
 import { ICON } from './launcher-icons.js';
@@ -177,8 +177,8 @@ function typeAddress() {
   input.inputMode = 'url';
   const error = el('p', 'err');
   const submit = () => {
-    const code = readCode(input.value, true);
-    const text = input.value.trim();
+    const text = plainAddress(input.value);
+    const code = readCode(text, true);
     const origin = code?.origin || (/\s/.test(text) ? null : parseDeviceAddress(text)); // Chrome accepts a space in a name
     if (!origin) {
       error.textContent = T('这不是有效的地址。', 'This is not a valid address.');

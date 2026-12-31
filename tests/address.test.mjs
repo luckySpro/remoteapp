@@ -7,7 +7,9 @@ test('an address needs no scheme and no port', () => {
   assert.equal(parseDeviceAddress(' https://office.tail1.ts.net/#skin=glass '), 'https://office.tail1.ts.net:7543');
   assert.equal(parseDeviceAddress('192.168.1.20'), 'http://192.168.1.20:7544');
   assert.equal(parseDeviceAddress('http://192.168.1.20:8000/x'), 'http://192.168.1.20:8000');
-  for (const bad of ['', 'ftp://office', 'javascript:alert(1)', 'http://']) assert.equal(parseDeviceAddress(bad), null);
+  assert.equal(parseDeviceAddress('10.126.126.2：7544'), 'http://10.126.126.2:7544', 'a Chinese keyboard');
+  assert.equal(parseDeviceAddress('１０。0．0。2：'), 'http://10.0.0.2:7544');
+  for (const bad of ['10.126.126.2：:', '', 'ftp://office', 'javascript:alert(1)', 'http://']) assert.equal(parseDeviceAddress(bad), null);
 });
 
 test('a list keeps private computers only', () => {
