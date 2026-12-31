@@ -31,8 +31,10 @@ DEVELOPMENT_TEAM = ABCDE12345
 ## 测试
 
 ```sh
-ios/test.sh <二维码里的链接> <截图目录>   # 在模拟器里用一遍，需要一台打开了“文本编辑”的 Mac 作为被控端
+ios/test.sh <二维码里的链接> <截图目录> [测试名…]   # 在模拟器里用一遍，需要一台打开了“文本编辑”的 Mac 作为被控端
 ```
+
+在 GitHub 上只跑其中几个测试：提交说明里写 `[only testConnect testFullScreen]`。
 
 GitHub 上的 “iOS App” 会编译应用，并在 iOS 26 和 27 的模拟器里用它连接一台装了最新发布版 RemoteApp 的 Mac。
 

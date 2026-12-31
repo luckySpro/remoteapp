@@ -68,8 +68,12 @@ jobs:
           done
 
       - name: Use the app in the simulator
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
         run: |
-          ios/test.sh "$(cat "$RUNNER_TEMP/link")" shots > shots/test.log 2>&1 && exit 0
+          # "[only testConnect testFullScreen]" in a commit message runs just these.
+          read -ra only <<< "$(grep -oE '\[only( test[A-Za-z]+)+\]' <<< "$MESSAGE" | head -1 | tr -d '[]' | sed 's/^only //')" || true
+          ios/test.sh "$(cat "$RUNNER_TEMP/link")" shots ${only[@]+"${only[@]}"} > shots/test.log 2>&1 && exit 0
           grep -E 'STEP|error:|says|RemoteApp: ' shots/test.log | tail -80
           grep -v Checking shots/test.log | tail -150
           tail -40 shots/host.log

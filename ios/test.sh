@@ -1,8 +1,10 @@
 #!/bin/bash
 # Uses the app in the simulator against a computer that runs RemoteApp. Pictures go to the second folder.
-# ios/test.sh <link of the code> <folder for pictures>
+# ios/test.sh <link of the code> <folder for pictures> [names of tests, for example testConnect]
 set -euo pipefail
 mkdir -p "$2"
+only=()
+for name in "${@:3}"; do only+=("-only-testing:RemoteAppTests/PhoneTests/$name"); done
 pictures=$(cd "$2" && pwd)
 cd "$(dirname "$0")"
 # The newest system that is installed, and its first ordinary iPhone.
@@ -38,7 +40,7 @@ while sleep 0.2; do
 done &
 camera=$!
 trap 'kill $camera' EXIT
-TEST_RUNNER_LINK=$1 TEST_RUNNER_PICTURES=$pictures xcodebuild test-without-building "${run[@]}" -parallel-testing-enabled NO || failed=1
+TEST_RUNNER_LINK=$1 TEST_RUNNER_PICTURES=$pictures xcodebuild test-without-building "${run[@]}" ${only[@]+"${only[@]}"} -parallel-testing-enabled NO || failed=1
 cat "$(xcrun simctl get_app_container "$phone" com.mjgroup.remoteapp data)/Library/Caches/log.txt" || true
 if [[ -n ${failed:-} ]]; then
     xcrun simctl spawn "$phone" log show --last 6m --style compact \

@@ -1,11 +1,13 @@
 import XCTest
 
-/// Uses the app: adds a computer, opens a window, full screen, the step back, download, restart.
+/// Uses the app: adds a computer, opens a window, full screen, the step back, download, restart. Each test works alone.
 /// LINK is the link of the code on that computer, PICTURES a folder for pictures.
 final class PhoneTests: XCTestCase {
     private let app = XCUIApplication()
     private let environment = ProcessInfo.processInfo.environment
     private var count = 0
+    /// For example connect, of testConnect.
+    private var part: String { String(name.split(separator: " ").last?.dropFirst(4).dropLast() ?? "").lowercased() }
 
     /// Tells through a button what only the page of the computer knows.
     private let probe = """
@@ -62,7 +64,7 @@ final class PhoneTests: XCTestCase {
         guard let folder = environment["PICTURES"] else { return }
         count += 1
         // test.sh takes the picture. On a busy computer the one of XCTest times out, and that fails the test.
-        let wish = "\(folder)/\(count)-\(name).wish"
+        let wish = "\(folder)/\(part)-\(count)-\(name).wish"
         FileManager.default.createFile(atPath: wish, contents: nil)
         let end = Date().addingTimeInterval(20)
         while FileManager.default.fileExists(atPath: wish), Date() < end { Thread.sleep(forTimeInterval: 0.1) }
@@ -117,10 +119,30 @@ final class PhoneTests: XCTestCase {
         app.webViews.buttons["连接"].tap()
     }
 
-    func testPhone() throws {
-        let link = try XCTUnwrap(environment["LINK"])
+    private func start() {
         app.launch()
         XCTAssertTrue(button("扫码添加").waitForExistence(timeout: 30))
+    }
+
+    /// Opens the page of the computer, which another test may have added already.
+    private func connect() throws {
+        if button("的选项").waitForExistence(timeout: 2) {
+            let computer = app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS '毫秒' AND NOT label CONTAINS '的选项'")).firstMatch
+            until("the computer to answer") { computer.exists }
+            computer.tap()
+        } else {
+            enter(try XCTUnwrap(environment["LINK"]))
+        }
+        until("the windows of the computer", 60) { page("windows") as? Int ?? 0 > 1 }
+    }
+
+    private func openWindow() {
+        button("TextEdit").tap()
+        until("the video", 60) { page("width") as? Int ?? 0 > 0 && page("waiting") as? Bool == false }
+    }
+
+    func testConnect() throws {
+        start()
         sleep(2)
         picture("empty")
 
@@ -136,33 +158,46 @@ final class PhoneTests: XCTestCase {
         swipeFromLeft()
         until("the step back to close the camera") { !button("关闭相机").exists }
 
-        enter(link)
-        until("the windows of the computer", 60) { page("windows") as? Int ?? 0 > 1 }
+        try connect()
         XCTAssertTrue(button("我的电脑").exists)
         sleep(3)
         picture("computer")
 
-        button("TextEdit").tap()
-        until("the video", 60) { page("width") as? Int ?? 0 > 0 && page("waiting") as? Bool == false }
+        openWindow()
         let before = page("time") as? Int ?? 0
         sleep(2)
         XCTAssertGreaterThan(page("time") as? Int ?? 0, before, "the video must move")
         picture("window")
 
+        swipeFromLeft()
+        until("the step back to lead to the windows") { page("open") as? Bool == false }
+        swipeFromLeft()
+        until("the step back to lead to the list") { button("输入地址").exists && button("的选项").exists }
+    }
+
+    func testFullScreen() throws {
+        start()
+        try connect()
+        openWindow()
+
         // The tools fold away after a few seconds, sooner than the test finds a button in a slow simulator.
         let tools = place(button("文件、剪贴板和画面设置"))
         tools.tap()
         until("the tools") { page("at") is [Double] }
+        picture("tools")
         // The phone calls the button larger than it is, so its place comes from the page.
         let at = try XCTUnwrap(page("at") as? [Double])
         let top = app.webViews.firstMatch.frame.minY
         let fullScreen = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: at[0], dy: at[1] + top))
         for round in 0 ..< 2 {
-            until("the tools to fold away") { page("tools") as? Bool == false }
-            tools.tap()
-            usleep(600_000)
-            if round == 0 { picture("tools") }
-            fullScreen.tap()
+            // The tools may fold away before a slow simulator taps the button.
+            for _ in 0 ..< 6 where page("full") as? Bool != true {
+                until("the tools to fold away") { page("tools") as? Bool == false }
+                tools.tap()
+                usleep(600_000)
+                fullScreen.tap()
+                sleep(2)
+            }
             until("full screen on its side") { page("full") as? Bool == true && page("wide") as? Bool == true }
             // The bar hides after 2.4 seconds. In a slow simulator the second swipe can be too late and brings it again.
             for attempt in 0 ..< 6 where page("full") as? Bool != false {
@@ -180,12 +215,12 @@ final class PhoneTests: XCTestCase {
             until("the way back") { page("full") as? Bool == false && page("wide") as? Bool == false }
             XCTAssertTrue((page("seen") as? String ?? "").hasSuffix("only bar small"), "first the bar, then out: \(page("seen") ?? "")")
         }
-        sleep(1)
         picture("window-again")
+    }
 
-        swipeFromLeft()
-        until("the step back to lead to the windows") { page("open") as? Bool == false }
-        sleep(1)
+    func testFilesAndNames() throws {
+        start()
+        try connect()
         probeButton.tap()
         until("the saved file") { app.staticTexts.matching(NSPredicate(format: "label CONTAINS '已保存'")).firstMatch.exists }
         picture("download")
@@ -219,9 +254,11 @@ final class PhoneTests: XCTestCase {
         until("the saved computer") { button("Offi").exists }
         app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS 'Offi' AND NOT label CONTAINS '的选项'")).firstMatch.tap()
         until("to get in again without a password") { page("windows") as? Int ?? 0 > 1 && page("password") as? Bool == false }
-        button("我的电脑").tap()
-        until("the list") { button("输入地址").exists }
+    }
 
+    /// Last by name: the list keeps this computer, and the other tests expect only one.
+    func testUnreachable() {
+        start()
         enter("10.255.255.1")
         until("a word about a computer that is off", 40) { button("重试").exists }
         picture("unreachable")
