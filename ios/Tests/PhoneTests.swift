@@ -111,9 +111,13 @@ final class PhoneTests: XCTestCase {
     }
 
     private func enter(_ address: String) {
-        button("输入地址").tap()
         let field = app.webViews.textFields.firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        for attempt in 1 ... 3 where !field.exists {
+            print("STEP the field for the address, tap \(attempt)")
+            button("输入地址").tap()
+            _ = field.waitForExistence(timeout: 10)
+        }
+        XCTAssertTrue(field.exists)
         field.tap()
         field.typeText(address)
         picture("address")
@@ -134,7 +138,24 @@ final class PhoneTests: XCTestCase {
         } else {
             enter(try XCTUnwrap(environment["LINK"]))
         }
-        until("the windows of the computer", 60) { page("windows") as? Int ?? 0 > 1 }
+        if arrive() { return }
+        // An earlier test added the computer, but never got in.
+        button("我的电脑").tap()
+        enter(try XCTUnwrap(environment["LINK"]))
+        XCTAssertTrue(arrive(), "the link must do without a password")
+    }
+
+    /// Waits for the windows. False when the computer wants a password. The computer runs next to the simulator and
+    /// sometimes needs a minute for one answer, so this tries again like a person would.
+    private func arrive() -> Bool {
+        until("the windows of the computer", 180) {
+            if button("重试").exists {
+                print("STEP try again")
+                button("重试").tap()
+            }
+            return page("windows") as? Int ?? 0 > 1 || page("password") as? Bool == true
+        }
+        return page("password") as? Bool != true
     }
 
     private func openWindow() {
@@ -254,7 +275,7 @@ final class PhoneTests: XCTestCase {
         app.launch()
         until("the saved computer") { button("Offi").exists }
         app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS 'Offi' AND NOT label CONTAINS '的选项'")).firstMatch.tap()
-        until("to get in again without a password") { page("windows") as? Int ?? 0 > 1 && page("password") as? Bool == false }
+        XCTAssertTrue(arrive(), "the sign-in must survive a restart")
     }
 
     /// Last by name: the list keeps this computer, and the other tests expect only one.

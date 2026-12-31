@@ -92,7 +92,7 @@ jobs:
       - name: What was tested
         if: always()
         run: |
-          grep -E 'STEP|iPhone \d|RemoteApp: ' shots/test.log | head -60
+          grep -E 'STEP|iPhone [0-9]|Load: |Test Case' shots/test.log | head -60
           # Small copies in the log, for looking at them without downloading anything.
           for file in shots/*.png; do
             sips -s format jpeg -s formatOptions 50 -Z 900 "$file" --out "$RUNNER_TEMP/small.jpg" > /dev/null &&
