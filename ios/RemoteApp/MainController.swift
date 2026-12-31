@@ -448,7 +448,8 @@ extension MainController: WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
         let error = error as NSError
         log("\(webView === home ? "home" : "remote") did not load: \(error)")
-        guard webView === remote, let origin, error.domain == NSURLErrorDomain, error.code != NSURLErrorCancelled else { return }
+        // Later on, a page that cannot load again stays, and says itself that the computer is gone.
+        guard webView === remote, loading, let origin, error.domain == NSURLErrorDomain, error.code != NSURLErrorCancelled else { return }
         if let failed = error.userInfo[NSURLErrorFailingURLErrorKey] as? URL, originOf(failed) != origin { return }
         switch error.code {
         case NSURLErrorServerCertificateUntrusted, NSURLErrorServerCertificateHasBadDate, NSURLErrorServerCertificateHasUnknownRoot,
@@ -456,7 +457,7 @@ extension MainController: WKNavigationDelegate, WKUIDelegate {
             fail("certificate")
         default:
             // A network that was only just allowed or found may need a moment.
-            guard loading, mayRetry else { return fail("unreachable") }
+            guard mayRetry else { return fail("unreachable") }
             mayRetry = false
             again = .scheduledTimer(withTimeInterval: 1, repeats: false) { [weak self] _ in
                 if let self, let wanted = self.wanted { self.remote.load(URLRequest(url: wanted)) }
@@ -469,6 +470,11 @@ extension MainController: WKNavigationDelegate, WKUIDelegate {
         log("\(webView === home ? "home" : "remote") process ended")
         if webView === home {
             home.load(URLRequest(url: AppFiles.start))
+        } else if loading, let wanted {
+            // It never arrived. Its link may sign in, so the same one again, but only once.
+            guard mayRetry else { return fail("unreachable") }
+            open(wanted)
+            mayRetry = false
         } else if let origin, let url = URL(string: origin + "/") {
             setFull(false)
             pictureOpen = false
