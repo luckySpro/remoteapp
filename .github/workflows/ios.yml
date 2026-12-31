@@ -1,0 +1,80 @@
+name: iOS App
+
+on:
+  push:
+    branches:
+      - 'claude/**'
+    paths:
+      - 'ios/**'
+      - 'mobile/**'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    name: Build and use the app
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, xcode-27] # iOS 26 and iOS 27
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Build for a phone, without a signature
+        run: |
+          xcodebuild -version
+          xcodebuild build -quiet -project ios/RemoteApp.xcodeproj -scheme RemoteApp -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath ios/build CODE_SIGNING_ALLOWED=NO
+          app=ios/build/Build/Products/Release-iphoneos/RemoteApp.app
+          ls "$app" "$app/app"; du -sh "$app"
+
+      - name: Start this Mac as the computer, with the released RemoteApp
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p shots
+          gh release download --pattern '*macos-arm64.zip' --dir "$RUNNER_TEMP"
+          ditto -x -k "$RUNNER_TEMP"/RemoteApp-*.zip "$RUNNER_TEMP/host"
+          host=$RUNNER_TEMP/host/RemoteApp.app/Contents/MacOS/RemoteApp
+          # Runner only: let the app record the screen and send input.
+          for service in kTCCServiceScreenCapture kTCCServiceAccessibility kTCCServicePostEvent; do
+            for client in "com.mjgroup.remoteapp|0" "$host|1"; do
+              sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" \
+                "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, flags) VALUES ('$service', '${client%|*}', ${client#*|}, 2, 4, 1, 0);"
+            done
+          done
+          echo 'Hello from the computer' > "$RUNNER_TEMP/note.txt"
+          open -a TextEdit "$RUNNER_TEMP/note.txt"
+          "$host" direct on --port 7544 | tee "$RUNNER_TEMP/direct"
+          grep -oE 'https?://[^/ ]+/(t/|\?token=)[A-Za-z0-9]+' "$RUNNER_TEMP/direct" | head -1 > "$RUNNER_TEMP/link"
+          test -s "$RUNNER_TEMP/link"
+          nohup "$host" --headless > shots/host.log 2>&1 &
+          for _ in $(seq 60); do curl -s -o /dev/null "$(cut -d/ -f1-3 "$RUNNER_TEMP/link")/" && break; sleep 1; done
+
+      - name: Use the app in the simulator
+        run: ios/test.sh "$(cat "$RUNNER_TEMP/link")" shots > shots/test.log 2>&1 || { grep -E 'STEP|error:|says' shots/test.log | tail -60; tail -150 shots/test.log; exit 1; }
+
+      - name: What was tested
+        if: always()
+        run: |
+          grep -E 'STEP|iPhone' shots/test.log | head -40
+          # Small copies in the log, for looking at them without downloading anything.
+          for file in shots/*.png; do
+            sips -s format jpeg -s formatOptions 50 -Z 900 "$file" --out "$RUNNER_TEMP/small.jpg" > /dev/null &&
+              echo "PICTURE $(basename "$file") $(base64 -i "$RUNNER_TEMP/small.jpg" | tr -d '\n')"
+          done || true
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: pictures-${{ matrix.runner }}
+          path: shots

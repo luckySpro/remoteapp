@@ -1,0 +1,184 @@
+import XCTest
+
+/// Uses the app: adds a computer, opens a window, full screen, the step back, download, restart.
+/// LINK is the link of the code on that computer, PICTURES a folder for pictures.
+final class PhoneTests: XCTestCase {
+    private let app = XCUIApplication()
+    private let environment = ProcessInfo.processInfo.environment
+    private var count = 0
+
+    /// Tells through a button what only the page of the computer knows.
+    private let probe = """
+    (() => {
+      const node = document.createElement('button');
+      node.style.cssText = 'position:fixed;left:40%;top:0;width:24px;height:12px;opacity:.02;z-index:99999';
+      document.body.append(node);
+      let clip = '';
+      let chosen = '';
+      const id = (name) => document.getElementById(name);
+      node.onclick = async () => {
+        Object.assign(document.createElement('a'), { href: '/icon.svg', download: 'remoteapp-test.svg' }).click();
+        await navigator.clipboard.writeText('from the computer');
+        clip = await navigator.clipboard.readText();
+      };
+      setInterval(() => {
+        const video = id('screen');
+        node.setAttribute('aria-label', 'probe ' + JSON.stringify({
+          open: document.body.classList.contains('ra-open'), windows: document.querySelectorAll('.win').length,
+          password: Boolean(document.querySelector('.pw')), width: video.videoWidth, time: Math.round(video.currentTime * 10),
+          waiting: !id('raPoster').hidden, note: id('connectionTitle').textContent, full: Boolean(document.fullscreenElement),
+          hidden: id('revealBar').classList.contains('visible'), wide: innerWidth > innerHeight, size: innerWidth + 'x' + innerHeight, clip,
+        }));
+      }, 300);
+    })();0
+    """
+
+    override func setUp() {
+        continueAfterFailure = false
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launchEnvironment = ["MOCK_CAMERA": "1", "REMOTE_SCRIPT": probe]
+    }
+
+    override func tearDown() {
+        if testRun?.hasSucceeded == false {
+            picture("failure")
+            print("The page says:", said() ?? "nothing")
+            print(app.debugDescription)
+        }
+    }
+
+    private func picture(_ name: String) {
+        guard let folder = environment["PICTURES"] else { return }
+        count += 1
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "\(folder)/\(count)-\(name).png"))
+    }
+
+    private func until(_ what: String, _ seconds: TimeInterval = 30, _ check: () -> Bool) {
+        print("STEP", what)
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            if check() { return }
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+        XCTFail("Waited \(Int(seconds)) s for: \(what). The page says: \(said() ?? "nothing")")
+    }
+
+    private var probeButton: XCUIElement {
+        app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH 'probe '")).firstMatch
+    }
+
+    private func said() -> String? {
+        probeButton.exists ? probeButton.label : nil
+    }
+
+    private func page(_ key: String) -> Any? {
+        guard let text = said()?.dropFirst(6) else { return nil }
+        return (try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])?[key]
+    }
+
+    private func button(_ label: String) -> XCUIElement {
+        app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
+    }
+
+    /// The way people do it: from the very edge to the middle.
+    private func swipeFromLeft() {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+        start.press(forDuration: 0.02, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)), withVelocity: .fast, thenHoldForDuration: 0)
+    }
+
+    private func enter(_ address: String) {
+        button("输入地址").tap()
+        let field = app.webViews.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText(address)
+        picture("address")
+        app.webViews.buttons["连接"].tap()
+    }
+
+    func testPhone() throws {
+        let link = try XCTUnwrap(environment["LINK"])
+        app.launch()
+        XCTAssertTrue(button("扫码添加").waitForExistence(timeout: 30))
+        picture("empty")
+
+        button("扫码添加").tap()
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons.element(boundBy: 1)
+        if allow.waitForExistence(timeout: 5) {
+            picture("question")
+            allow.tap()
+        }
+        // The camera of WebKit's tests shows a code of its own.
+        until("the camera to find a code of somebody else") { app.webViews.staticTexts["这不是 RemoteApp 的二维码"].exists }
+        picture("scan")
+        swipeFromLeft()
+        until("the step back to close the camera") { !button("关闭相机").exists }
+
+        enter(link)
+        until("the windows of the computer", 60) { page("windows") as? Int ?? 0 > 1 }
+        XCTAssertTrue(button("我的电脑").exists)
+        sleep(3)
+        picture("computer")
+
+        button("TextEdit").tap()
+        until("the video", 60) { page("width") as? Int ?? 0 > 0 && page("waiting") as? Bool == false }
+        let before = page("time") as? Int ?? 0
+        sleep(2)
+        XCTAssertGreaterThan(page("time") as? Int ?? 0, before, "the video must move")
+        picture("window")
+
+        for round in 0 ..< 2 {
+            button("全屏").tap()
+            until("full screen on its side") { page("full") as? Bool == true && page("wide") as? Bool == true }
+            sleep(1)
+            if round == 0 { picture("full-screen") }
+            until("the bar to hide") { page("hidden") as? Bool == true }
+            if round == 0 { picture("full-screen-only") }
+            swipeFromLeft()
+            until("the first swipe to bring the bar") { page("hidden") as? Bool == false }
+            XCTAssertEqual(page("full") as? Bool, true)
+            if round == 0 { picture("bar") }
+            swipeFromLeft()
+            until("the second swipe to leave full screen") { page("full") as? Bool == false && page("wide") as? Bool == false }
+        }
+        sleep(1)
+        picture("window-again")
+
+        swipeFromLeft()
+        until("the step back to lead to the windows") { page("open") as? Bool == false }
+        sleep(1)
+        probeButton.tap()
+        until("the saved file") { app.staticTexts.matching(NSPredicate(format: "label CONTAINS '已保存'")).firstMatch.exists }
+        picture("download")
+        until("the clipboard") { page("clip") as? String == "from the computer" }
+
+        swipeFromLeft()
+        until("the step back to lead to the list") { button("输入地址").exists && button("的选项").exists }
+        until("the computer to answer") { button("毫秒").exists }
+        picture("list")
+
+        // Its name, with the key that deletes.
+        button("的选项").tap()
+        let field = app.webViews.textFields.firstMatch
+        field.tap()
+        field.typeText("Office" + XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue)
+        picture("name")
+        XCTAssertTrue((field.value as? String ?? "").hasSuffix("Offi"), "deleting must work: \(field.value ?? "")")
+        button("完成").tap()
+
+        sleep(3) // WebKit writes the sign-in a moment later
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.terminate()
+        app.launch()
+        until("the saved computer") { button("Offi").exists }
+        app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS 'Offi' AND NOT label CONTAINS '的选项'")).firstMatch.tap()
+        until("to get in again without a password") { page("windows") as? Int ?? 0 > 1 && page("password") as? Bool == false }
+        button("我的电脑").tap()
+        until("the list") { button("输入地址").exists }
+
+        enter("10.255.255.1")
+        until("a word about a computer that is off", 40) { button("重试").exists }
+        picture("unreachable")
+    }
+}
