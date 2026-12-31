@@ -53,7 +53,7 @@ final class PhoneTests: XCTestCase {
     }
 
     override func tearDown() {
-        if testRun?.hasSucceeded == false {
+        if testRun?.failureCount ?? 0 > 0 {
             picture("failure")
             print("The page says:", said() ?? "nothing")
             print(app.debugDescription)
