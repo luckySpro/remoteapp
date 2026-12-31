@@ -78,3 +78,39 @@ jobs:
         with:
           name: pictures-${{ matrix.runner }}
           path: shots
+
+  testflight:
+    name: Send to TestFlight
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[testflight]')
+    needs: ios
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Sign and upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          KEY: ${{ secrets.ASC_KEY }}
+        run: |
+          for name in TEAM KEY_ID ISSUER KEY; do
+            [[ -n ${!name} ]] || { echo "::error::The secret for $name is missing, see ios/README.md"; exit 1; }
+          done
+          key=$RUNNER_TEMP/AuthKey_$KEY_ID.p8
+          trap 'rm -f "$key"' EXIT
+          (umask 077; printf '%s\n' "$KEY" > "$key")
+          version=$(gh release view --json tagName -q .tagName)
+          account=(-allowProvisioningUpdates -authenticationKeyPath "$key" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER")
+          xcodebuild archive -quiet -project ios/RemoteApp.xcodeproj -scheme RemoteApp -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/RemoteApp.xcarchive" "${account[@]}" \
+            DEVELOPMENT_TEAM="$TEAM" MARKETING_VERSION="${version#v}" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER"
+          options=$RUNNER_TEMP/options.plist
+          plutil -create xml1 "$options"
+          plutil -insert method -string app-store-connect "$options"
+          plutil -insert destination -string upload "$options"
+          plutil -insert teamID -string "$TEAM" "$options"
+          plutil -insert manageAppVersionAndBuildNumber -bool false "$options"
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/RemoteApp.xcarchive" -exportOptionsPlist "$options" \
+            -exportPath "$RUNNER_TEMP/export" "${account[@]}"
