@@ -48,10 +48,11 @@ async function run(start, code) {
       socket.onerror = () => reject(new Error('The page closed'));
       socket.onopen = () => socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: code, awaitPromise: true, returnByValue: true, userGesture: true } }));
       socket.onmessage = ({ data }) => {
-        const { id, result } = JSON.parse(data);
+        const { id, result, error } = JSON.parse(data);
         if (id !== 1) return;
         clearTimeout(timer);
-        if (result.exceptionDetails) reject(new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text));
+        if (error) reject(new Error(error.message)); // the page is changing
+        else if (result.exceptionDetails) reject(new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text));
         else resolve(result.result.value);
       };
     });
