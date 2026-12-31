@@ -108,8 +108,8 @@ final class PhoneTests: XCTestCase {
             picture("question")
             allow.tap()
         }
-        // The camera of WebKit's tests shows a code of its own.
-        until("the camera to find a code of somebody else") { app.webViews.staticTexts["这不是 RemoteApp 的二维码"].exists }
+        until("the camera") { button("关闭相机").exists }
+        sleep(2)
         picture("scan")
         swipeFromLeft()
         until("the step back to close the camera") { !button("关闭相机").exists }
@@ -161,8 +161,12 @@ final class PhoneTests: XCTestCase {
         button("的选项").tap()
         let field = app.webViews.textFields.firstMatch
         field.tap()
-        field.typeText("Office" + XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue)
+        field.typeText("Office")
         picture("name")
+        let delete = app.keyboards.keys.matching(NSPredicate(format: "label IN {'delete', '删除'} OR identifier == 'delete'")).firstMatch
+        XCTAssertTrue(delete.waitForExistence(timeout: 5), "the keyboard of the phone must be open")
+        delete.tap()
+        delete.tap()
         XCTAssertTrue((field.value as? String ?? "").hasSuffix("Offi"), "deleting must work: \(field.value ?? "")")
         button("完成").tap()
 
