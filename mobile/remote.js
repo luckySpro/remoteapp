@@ -41,6 +41,18 @@
     if (event.key !== 'Enter' && event.target.matches?.('.kbDraft input')) event.stopImmediatePropagation();
   }, true);
 
+  // With a mouse connected, they take a tap of a finger for a click that only selects.
+  let finger = false;
+  window.addEventListener('pointerdown', (event) => {
+    finger = event.pointerType !== 'mouse';
+  }, true);
+  window.addEventListener('click', (event) => {
+    const item = event.target.closest?.('[data-key]');
+    if (!finger || !item?.raOpen || matchMedia('(pointer: coarse)').matches) return;
+    event.stopPropagation();
+    item.raOpen();
+  }, true);
+
   let told = '';
   function tell() {
     const probe = document.createElement('span');

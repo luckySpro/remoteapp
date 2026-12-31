@@ -268,16 +268,22 @@ export function installLauncher({ setPrivacy, isPrivate, fitScreen, unfitScreen,
   }
 
   /* ---------- app list ---------- */
+  // Asked per press: a phone or tablet with a mouse has a fine pointer, and fingers still open with one tap.
+  let finger = false;
+  root.addEventListener('pointerdown', (event) => {
+    finger = event.pointerType !== 'mouse';
+  }, true);
+  const oneTapOpens = () => finger || matchMedia('(pointer: coarse)').matches;
   function wire(node, key, open) {
     node.dataset.key = key;
     node.setAttribute('aria-selected', String(selected === key));
     node.onclick = (event) => {
-      if (event.detail === 0 || matchMedia('(pointer: coarse)').matches) return open();
+      if (event.detail === 0 || oneTapOpens()) return open();
       selected = key;
       for (const other of root.querySelectorAll('[data-key]')) other.setAttribute('aria-selected', String(other.dataset.key === key));
     };
     node.ondblclick = () => {
-      if (!matchMedia('(pointer: coarse)').matches) open();
+      if (!oneTapOpens()) open();
     };
     node.raOpen = open;
   }

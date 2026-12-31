@@ -37,6 +37,7 @@ final class PhoneTests: XCTestCase {
         const video = id('screen');
         node.setAttribute('aria-label', 'probe ' + JSON.stringify({
           open: document.body.classList.contains('ra-open'), windows: document.querySelectorAll('.win').length,
+          mouse: !matchMedia('(pointer: coarse)').matches,
           password: Boolean(document.querySelector('.pw')), width: video.videoWidth, time: Math.round(video.currentTime * 10),
           waiting: !id('raPoster').hidden, note: id('connectionTitle').textContent, full: Boolean(document.fullscreenElement),
           hidden: id('revealBar').classList.contains('visible'), wide: innerWidth > innerHeight, size: innerWidth + 'x' + innerHeight, clip,
