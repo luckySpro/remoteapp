@@ -41,14 +41,10 @@
     if (event.key !== 'Enter' && event.target.matches?.('.kbDraft input')) event.stopImmediatePropagation();
   }, true);
 
-  // With a mouse connected, they take a tap of a finger for a click that only selects.
-  let finger = false;
-  window.addEventListener('pointerdown', (event) => {
-    finger = event.pointerType !== 'mouse';
-  }, true);
+  // Without a touch screen in front, one click only selects there. In the app one press opens, with a finger or a mouse.
   window.addEventListener('click', (event) => {
     const item = event.target.closest?.('[data-key]');
-    if (!finger || !item?.raOpen || matchMedia('(pointer: coarse)').matches) return;
+    if (!item?.raOpen) return;
     event.stopPropagation();
     item.raOpen();
   }, true);

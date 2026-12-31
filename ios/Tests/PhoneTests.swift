@@ -31,6 +31,9 @@ final class PhoneTests: XCTestCase {
         setTimeout(() => id('screen').dispatchEvent(new Event('resize')), 500);
         return false;
       };
+      const taps = [];
+      for (const type of ['pointerdown', 'click']) window.addEventListener(type, (event) =>
+        taps.push([type, event.pointerType, event.detail, matchMedia('(pointer: coarse)').matches ? 'coarse' : 'fine'].join('/')), true);
       const seen = ['small'];
       let at = null;
       setInterval(() => {
@@ -44,7 +47,7 @@ final class PhoneTests: XCTestCase {
         const video = id('screen');
         node.setAttribute('aria-label', 'probe ' + JSON.stringify({
           open: document.body.classList.contains('ra-open'), windows: document.querySelectorAll('.win').length,
-          mouse: !matchMedia('(pointer: coarse)').matches,
+          mouse: !matchMedia('(pointer: coarse)').matches, taps: taps.slice(-3).join(' '),
           password: Boolean(document.querySelector('.pw')), width: video.videoWidth, time: Math.round(video.currentTime * 10),
           waiting: !id('raPoster').hidden, note: id('connectionTitle').textContent, full: Boolean(document.fullscreenElement),
           hidden: id('revealBar').classList.contains('visible'), wide: innerWidth > innerHeight, size: innerWidth + 'x' + innerHeight, clip,
@@ -168,6 +171,7 @@ final class PhoneTests: XCTestCase {
     private func openWindow() {
         button("TextEdit").tap()
         until("the video", 60) { page("width") as? Int ?? 0 > 0 && page("waiting") as? Bool == false }
+        print("STEP the taps were", page("taps") ?? "")
     }
 
     func testConnect() throws {
