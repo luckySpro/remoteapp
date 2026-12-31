@@ -94,7 +94,7 @@ jobs:
           # Where the app stood when it did not answer.
           adb root > /dev/null; sleep 2; adb exec-out 'cat /data/anr/* 2> /dev/null' > shots/anr.txt || true
           grep -A45 -E '^"main"|^"RenderThread"' shots/anr.txt | head -160 || true
-          [[ -z ${failed:-} ]] || { grep -iE 'surfaceflinger|hwcomposer|ranchu|F DEBUG|F libc' shots/logcat.log | head -60; grep -E 'AndroidRuntime|chromium|mjgroup' shots/logcat.log | grep -v 'backed up' | tail -40; exit 1; }
+          [[ -z ${failed:-} ]] || { grep -E ' mjgroup *:' shots/logcat.log | tail -60; grep -iE 'surfaceflinger|hwcomposer|ranchu|F DEBUG|F libc' shots/logcat.log | head -60; grep -E 'AndroidRuntime|chromium|mjgroup' shots/logcat.log | grep -v 'backed up' | tail -40; exit 1; }
 
       # Small copies in the log, for looking at them without downloading anything.
       - name: Pictures

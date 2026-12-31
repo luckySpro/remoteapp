@@ -185,6 +185,7 @@ public final class MainActivity extends Activity {
     private void back() {
         boolean away = remote.getVisibility() == View.VISIBLE;
         (away ? remote : home).evaluateJavascript("Boolean(window.raShell?.back())", used -> {
+            android.util.Log.i("mjgroup", "back used=" + used + " full=" + (full != null));
             if ("true".equals(used)) return;
             if (full != null) leaveFull.onCustomViewHidden();
             else if (away) showHome();
@@ -197,6 +198,7 @@ public final class MainActivity extends Activity {
     @SuppressWarnings("GestureBackNavigation") // the callback in onCreate serves the gesture
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (full == null || event.getKeyCode() != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event);
+        android.util.Log.i("mjgroup", "key " + event);
         if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) back();
         return true;
     }
@@ -219,7 +221,7 @@ public final class MainActivity extends Activity {
         WindowInsetsController bars = root.getWindowInsetsController();
         if (bars != null) {
             // With transient bars the first swipe from the edge would only show the bars of the system. This way it is the step back.
-            bars.setSystemBarsBehavior(1); // BEHAVIOR_DEFAULT, on Android 11 BEHAVIOR_SHOW_BARS_BY_SWIPE
+            bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_DEFAULT); // on Android 11 the same number means the same
             if (onlyPicture()) bars.hide(WindowInsets.Type.systemBars());
             else bars.show(WindowInsets.Type.systemBars());
         }
@@ -520,6 +522,7 @@ public final class MainActivity extends Activity {
 
         @Override
         public void onHideCustomView() {
+            android.util.Log.i("mjgroup", "hide", new Throwable());
             if (full == null) return;
             root.removeView(full);
             full = null;
