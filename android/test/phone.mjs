@@ -103,7 +103,8 @@ async function watch() {
     await sleep(2000);
     if (!round) picture('full-screen');
     await until('the bar to hide', () => remote("document.getElementById('revealBar').classList.contains('visible')"));
-    back();
+    if (round) back();
+    else adb('shell', 'input', 'swipe', '5', '500', '900', '500', '150'); // the way people do it
     await until('back to bring the bar', () => remote("Boolean(document.fullscreenElement) && !document.getElementById('revealBar').classList.contains('visible')"));
     if (!round) picture('bar');
     back();

@@ -21,6 +21,7 @@ import android.os.FileUtils;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -182,6 +183,15 @@ public final class MainActivity extends Activity {
             else if (away) showHome();
             else moveTaskToBack(true);
         });
+    }
+
+    /** The full screen view of WebView would take the step back for itself and always leave full screen. */
+    @Override
+    @SuppressWarnings("GestureBackNavigation") // the callback in onCreate serves the gesture
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (full == null || event.getKeyCode() != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event);
+        if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) back();
+        return true;
     }
 
     @Override
