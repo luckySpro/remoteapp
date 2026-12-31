@@ -164,12 +164,19 @@ final class PhoneTests: XCTestCase {
             if round == 0 { picture("tools") }
             fullScreen.tap()
             until("full screen on its side") { page("full") as? Bool == true && page("wide") as? Bool == true }
-            until("the bar to hide") { page("hidden") as? Bool == true }
-            if round == 0 { picture("full-screen") }
-            swipeFromLeft()
-            usleep(400_000)
-            if round == 0 { picture("bar") }
-            swipeFromLeft()
+            // The bar hides after 2.4 seconds. In a slow simulator the second swipe can be too late and brings it again.
+            for attempt in 0 ..< 6 where page("full") as? Bool != false {
+                let first = round == 0 && attempt == 0
+                until("the bar to hide") { page("hidden") as? Bool == true }
+                if first { picture("full-screen") }
+                swipeFromLeft()
+                if first {
+                    usleep(400_000)
+                    picture("bar")
+                }
+                swipeFromLeft()
+                sleep(2)
+            }
             until("the way back") { page("full") as? Bool == false && page("wide") as? Bool == false }
             XCTAssertTrue((page("seen") as? String ?? "").hasSuffix("only bar small"), "first the bar, then out: \(page("seen") ?? "")")
         }

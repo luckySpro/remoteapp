@@ -54,8 +54,6 @@ final class MainController: UIViewController {
         }
         place(home)
         home.load(URLRequest(url: AppFiles.start))
-        // Each page has a process of its own, and starting one takes time. Now nobody waits for it.
-        remote.load(URLRequest(url: URL(string: "about:blank")!))
 
         toast.font = .preferredFont(forTextStyle: .subheadline)
         toast.textColor = .white
@@ -429,6 +427,10 @@ extension MainController: WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if webView === home, remote.url == nil, origin == nil {
+            // Each page has a process of its own, and starting one takes time. Now nobody waits for it.
+            remote.load(URLRequest(url: URL(string: "about:blank")!))
+        }
         guard webView === remote, let origin, originOf(webView.url) == origin else { return }
         let page = Bundle.main.url(forResource: "remote", withExtension: "js", subdirectory: "app")!
         remote.evaluateJavaScript(try! String(contentsOf: page, encoding: .utf8))
