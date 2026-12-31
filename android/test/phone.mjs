@@ -62,7 +62,7 @@ async function run(start, code) {
     socket.close();
   }
 }
-/** Presses the button of a question that the system asks, or a file in its list. */
+/** Presses the button of a question that the system asks, a file in its list, or a field of the page. */
 async function answer(button, by = 'resource-id') {
   const found = await until('the question of the system', () => {
     adb('shell', 'uiautomator', 'dump', '/sdcard/window.xml');
@@ -156,6 +156,7 @@ const usual = text('shell', 'settings', 'get', 'secure', 'default_input_method')
 adb('shell', 'ime', 'enable', KEYBOARD);
 adb('shell', 'ime', 'set', KEYBOARD);
 await home("document.getElementById('type').click()");
+await answer('android.widget.EditText', 'class'); // only a real tap gives the page the keyboard
 const address = await deletes(home, '#sheet input');
 // The fault this looks for: a handler that returns false for every key but Enter. Shows that the test can see it.
 await home("document.querySelector('#sheet input').onkeydown = (event) => event.key === 'Enter' && 0");
