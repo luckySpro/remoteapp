@@ -150,8 +150,8 @@ await remote("Object.assign(document.createElement('a'), { href: '/icon.svg', do
 await until('the file in Downloads', () => /\.svg/.test(text('shell', 'ls', '/sdcard/Download')));
 if (sdk < 37) { // the Android 17 image for tests has no app for choosing files
   await remote("(() => { const input = Object.assign(document.createElement('input'), { type: 'file' }); input.onchange = async () => { window.chosen = await input.files[0].text(); }; input.click(); })()");
-  await answer('remoteapp-test.svg', 'text');
-  await until('the chosen file', () => remote("window.chosen?.includes('<svg')"));
+  await answer('window.xml', 'text'); // the file that answer() itself writes
+  await until('the chosen file', () => remote("window.chosen?.includes('<hierarchy')"));
 }
 await remote("navigator.clipboard.writeText('from the computer')");
 await until('the clipboard', async () => (await remote('navigator.clipboard.readText()')) === 'from the computer');
