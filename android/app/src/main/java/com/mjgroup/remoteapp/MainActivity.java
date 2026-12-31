@@ -99,7 +99,8 @@ public final class MainActivity extends Activity {
             boolean over = onlyPicture();
             Insets bars = insets.getInsets((over ? 0 : system) | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
             main.removeCallbacks(hideBars);
-            if (over && insets.isVisible(system)) main.postDelayed(hideBars, 3000);
+            boolean shown = insets.isVisible(WindowInsets.Type.statusBars()) || insets.isVisible(WindowInsets.Type.navigationBars());
+            if (over && shown) main.postDelayed(hideBars, 3000);
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
             return WindowInsets.CONSUMED;
         });
@@ -196,8 +197,10 @@ public final class MainActivity extends Activity {
             return;
         }
         boolean away = remote.getVisibility() == View.VISIBLE;
+        View before = full;
         (away ? remote : home).evaluateJavascript("Boolean(window.raShell?.back())", used -> {
-            if ("true".equals(used)) return;
+            // Of two quick steps the first may have left full screen or the computer already.
+            if ("true".equals(used) || before != full || away != (remote.getVisibility() == View.VISIBLE)) return;
             if (full != null) leaveFull.onCustomViewHidden();
             else if (away) showHome();
             else moveTaskToBack(true);
@@ -235,6 +238,7 @@ public final class MainActivity extends Activity {
             if (onlyPicture()) bars.hide(WindowInsets.Type.systemBars());
             else bars.show(WindowInsets.Type.systemBars());
         }
+        root.requestApplyInsets(); // the space around the page also depends on onlyPicture()
         if (pictureOpen) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
