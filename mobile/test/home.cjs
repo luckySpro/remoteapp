@@ -31,7 +31,7 @@ const shell = (paste) => {
     post(json) {
       const message = JSON.parse(json);
       window.sent.push(message);
-      if (message.type === 'network') setTimeout(() => window.raShell.network(true));
+      if (message.type === 'network') setTimeout(() => window.raShell.network(true), window.slow);
     },
     ...(paste && { paste: () => 'from the phone' }),
   };
@@ -131,6 +131,17 @@ const sent = (page, type) => page.evaluate((type) => window.sent.filter((message
   await home.locator('.more').nth(2).click();
   await home.click('#sheet .bad');
   assert.equal(await home.locator('.pc').count(), 2);
+
+  // The page looks for its computers again while the phone still asks about the local network.
+  await home.evaluate(() => localStorage.clear());
+  await home.reload();
+  await home.evaluate(() => { window.slow = 300; });
+  await home.click('#type');
+  await home.fill('#sheet input', '192.168.1.20');
+  await home.click('#sheet .btn:not(.quiet)');
+  await home.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await home.waitForFunction(() => window.sent.some((message) => message.type === 'open'));
+  assert.equal((await sent(home, 'network')).length, 1, 'the phone must ask only once at a time');
 
   assert.deepEqual(errors, []);
   await browser.close();

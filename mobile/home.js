@@ -99,12 +99,16 @@ function render() {
 
 /* ---------- connecting ---------- */
 let answerNetwork = () => {};
-/** The phone asks once. Later calls get the saved answer. */
-const network = () => new Promise((resolve) => {
+let asking;
+/** The phone asks once. Later calls get the saved answer, and calls during the question wait for the same answer. */
+const network = () => asking ??= new Promise((resolve) => {
   if (!window.RemoteAppShell) return resolve(true);
   answerNetwork = resolve;
   post('network');
-}).then((answer) => { allowed = answer; });
+}).then((answer) => {
+  allowed = answer;
+  asking = null;
+});
 
 let checkedAt = 0;
 async function check(now = false) {

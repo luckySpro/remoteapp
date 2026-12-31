@@ -91,6 +91,7 @@ await until('the camera to be allowed on this page', () => home('isSecureContext
 picture('empty');
 
 await home("document.getElementById('scan').click()");
+await until('the view of the camera', () => home("!document.getElementById('camera').hidden"));
 // The Android 17 image for tests has no picture from the camera.
 if (sdk < 37) await until('the camera picture', () => home("document.getElementById('view').videoWidth > 0"), 20);
 picture('scan');
