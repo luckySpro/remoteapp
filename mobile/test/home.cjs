@@ -79,6 +79,12 @@ const sent = (page, type) => page.evaluate((type) => window.sent.filter((message
   const remote = await context.newPage();
   watch(remote);
   await remote.goto(url.replace('/t/ab12cd', '/'));
+  await remote.click('#raSet');
+  const sheet = await remote.locator('#raDialog').boundingBox();
+  const { width } = remote.viewportSize();
+  assert.ok(Math.abs(sheet.x * 2 + sheet.width - width) < 2 && sheet.x > 0, 'the settings must be in the middle: ' + JSON.stringify(sheet));
+  await remote.screenshot({ path: path.join(out, '5-settings.png') });
+  await remote.keyboard.press('Escape');
   await remote.addScriptTag({ path: path.join(root, 'mobile/remote.js') });
   await remote.waitForFunction(() => window.sent.some((message) => message.type === 'page' && message.name === 'Studio')).catch(async (error) => {
     console.log(await remote.evaluate(() => [window.sent, document.getElementById('raMeta').outerHTML]), errors);
@@ -124,7 +130,10 @@ const sent = (page, type) => page.evaluate((type) => window.sent.filter((message
   assert.equal(await home.evaluate(() => window.raShell.back()), false);
 
   await home.locator('.more').nth(1).click();
-  await home.fill('#sheet input', '公司');
+  await home.fill('#sheet input', '公司电脑');
+  await home.press('#sheet input', 'Backspace'); // Chinese keyboards delete with a key, unlike the text they add
+  await home.press('#sheet input', 'Backspace');
+  assert.equal(await home.inputValue('#sheet input'), '公司');
   await home.click('#sheet .btn:not(.bad)');
   await home.reload();
   assert.deepEqual(await home.locator('.pc b').allTextContents(), ['Studio', '公司', '192.168.1.20']);

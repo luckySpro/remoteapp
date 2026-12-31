@@ -700,7 +700,7 @@ export function installLauncher({ setPrivacy, isPrivate, fitScreen, unfitScreen,
       };
       node.append(el('span', '', label), close);
       node.onclick = () => tab !== active && open(tab);
-      node.onkeydown = (event) => event.key === 'Enter' && event.target === node && node.onclick();
+      node.onkeydown = (event) => { if (event.key === 'Enter' && event.target === node) node.onclick(); };
       return node;
     }));
     $('raQuit').hidden = !canQuit(active);
@@ -743,7 +743,7 @@ export function installLauncher({ setPrivacy, isPrivate, fitScreen, unfitScreen,
 
   /* ---------- dialogs ---------- */
   const dialog = $('raDialog');
-  dialog.onclick = (event) => event.target === dialog && dialog.close();
+  dialog.onclick = (event) => { if (event.target === dialog) dialog.close(); };
 
   function actions(...buttons) {
     const node = el('div', 'acts');
@@ -775,7 +775,7 @@ export function installLauncher({ setPrivacy, isPrivate, fitScreen, unfitScreen,
       renderDevices();
       checkDevices(true);
     };
-    input.onkeydown = (event) => event.key === 'Enter' && submit();
+    input.onkeydown = (event) => { if (event.key === 'Enter') submit(); }; // returning false would block the delete key
     box.append(input);
     label.append(box);
     dialog.replaceChildren(el('h2', '', tr('add')), el('p', '', tr('addSub')), label, error,

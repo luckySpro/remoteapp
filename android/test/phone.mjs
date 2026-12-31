@@ -102,6 +102,10 @@ async function watch() {
     await until('the phone to turn', landscape);
     await sleep(2000);
     if (!round) picture('full-screen');
+    await until('the bar to hide', () => remote("document.getElementById('revealBar').classList.contains('visible')"));
+    back();
+    await until('back to bring the bar', () => remote("Boolean(document.fullscreenElement) && !document.getElementById('revealBar').classList.contains('visible')"));
+    if (!round) picture('bar');
     back();
     await until('back to leave full screen', () => remote('!document.fullscreenElement'));
     await until('the phone to turn back', () => !landscape());

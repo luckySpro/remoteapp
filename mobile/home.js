@@ -151,7 +151,8 @@ function add(origin, path) {
 /* ---------- dialogs ---------- */
 const sheet = $('sheet');
 const close = () => sheet.close();
-sheet.onclick = (event) => event.target === sheet && close();
+// A handler that returns false stops what the key or the tap does, so these return nothing.
+sheet.onclick = (event) => { if (event.target === sheet) close(); };
 
 function show(...nodes) {
   sheet.replaceChildren(...nodes);
@@ -186,7 +187,7 @@ function typeAddress() {
     close();
     add(origin, code?.path);
   };
-  input.onkeydown = (event) => event.key === 'Enter' && submit();
+  input.onkeydown = (event) => { if (event.key === 'Enter') submit(); };
   show(el('h2', '', T('输入地址', 'Enter an address')),
     el('p', '', T('地址显示在那台电脑的 RemoteApp 窗口里。可以填 IP、电脑名，或粘贴复制的链接。', 'The RemoteApp window on that computer shows it. Enter an IP address or a computer name, or paste the copied link.')),
     label, error, acts(button('btn quiet', T('取消', 'Cancel'), close), button('btn', T('连接', 'Connect'), submit)));
@@ -201,7 +202,7 @@ function edit(item) {
     close();
     if (name && name !== item.name) save(computers.map((other) => (other.url === item.url ? { ...other, name, named: true } : other)));
   };
-  input.onkeydown = (event) => event.key === 'Enter' && done();
+  input.onkeydown = (event) => { if (event.key === 'Enter') done(); };
   show(el('h2', '', item.name), el('p', '', new URL(item.url).host), label,
     acts(button('btn bad', T('从列表移除', 'Remove'), () => {
       close();

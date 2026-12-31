@@ -175,14 +175,11 @@ public final class MainActivity extends Activity {
     }
 
     private void back() {
-        if (full != null) {
-            leaveFull.onCustomViewHidden();
-            return;
-        }
         boolean away = remote.getVisibility() == View.VISIBLE;
         (away ? remote : home).evaluateJavascript("Boolean(window.raShell?.back())", used -> {
             if ("true".equals(used)) return;
-            if (away) showHome();
+            if (full != null) leaveFull.onCustomViewHidden();
+            else if (away) showHome();
             else moveTaskToBack(true);
         });
     }

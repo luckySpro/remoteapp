@@ -33,6 +33,9 @@
     } });
   }
 
+  // Computers up to version 0.3.14 draw their dialogs half outside a phone.
+  document.head.append(Object.assign(document.createElement('style'), { textContent: '.ra dialog{transform:none}' }));
+
   let told = '';
   function tell() {
     const probe = document.createElement('span');
@@ -74,6 +77,13 @@
       const dialog = [...document.querySelectorAll('dialog[open]')].pop();
       if (dialog) {
         if (dialog.dispatchEvent(new Event('cancel', { cancelable: true }))) dialog.close();
+        return true;
+      }
+      if (document.fullscreenElement) {
+        // A swipe from the edge is the step back of the phone. The first one brings the hidden bar, the next one leaves full screen.
+        const handle = $('revealBar');
+        if (!handle?.classList.contains('visible')) return false;
+        handle.click();
         return true;
       }
       if (!document.body.classList.contains('ra-open')) return false;
