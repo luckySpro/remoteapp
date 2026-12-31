@@ -13,7 +13,12 @@ found = [([int(n) for n in re.findall(r"\d+", system)], [d["udid"] for d in devi
 print(max(item for item in found if item[1])[1][0])')
 xcrun simctl list devices | grep "$phone"
 defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
-# The first start of a new simulator takes minutes, longer than the test waits for it.
+run=(-project RemoteApp.xcodeproj -scheme RemoteApp -destination "id=$phone" -derivedDataPath build CODE_SIGN_IDENTITY=-)
+xcodebuild build-for-testing -quiet "${run[@]}"
+# The first start of a new simulator takes minutes, longer than the test waits for it. The first start of the app is slow too.
 xcrun simctl bootstatus "$phone" -b
-TEST_RUNNER_LINK=$1 TEST_RUNNER_PICTURES=$pictures xcodebuild test -project RemoteApp.xcodeproj -scheme RemoteApp \
-    -destination "id=$phone" -derivedDataPath build -parallel-testing-enabled NO CODE_SIGN_IDENTITY=-
+xcrun simctl install "$phone" build/Build/Products/Debug-iphonesimulator/RemoteApp.app
+xcrun simctl launch "$phone" com.mjgroup.remoteapp
+sleep 20
+xcrun simctl terminate "$phone" com.mjgroup.remoteapp || true
+TEST_RUNNER_LINK=$1 TEST_RUNNER_PICTURES=$pictures xcodebuild test-without-building "${run[@]}" -parallel-testing-enabled NO
