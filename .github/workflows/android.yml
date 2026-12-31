@@ -26,7 +26,8 @@ jobs:
       fail-fast: false
       matrix:
         # Android 17 (37) is the first that asks before an app may use the local network.
-        image: ['system-images;android-36;google_apis;x86_64', 'system-images;android-37.2;google_apis;x86_64']
+        image: ['system-images;android-37.2;google_apis;x86_64']
+        more: ['-gpu swiftshader_indirect -feature -GLDirectMem,-HasSharedSlotsHostMemoryAllocator', '-gpu swiftshader_indirect -verbose', '-gpu swangle_indirect']
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -71,11 +72,11 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           tools=$ANDROID_HOME/cmdline-tools/latest/bin
-          yes | "$tools/sdkmanager" emulator platform-tools "$IMAGE" > /dev/null
+          yes | "$tools/sdkmanager" ${{ contains(matrix.more, 'verbose') && '--channel=3' || '' }} emulator platform-tools "$IMAGE" > /dev/null
           echo no | "$tools/avdmanager" create avd --name phone --package "$IMAGE" --device pixel_7
           echo 'disk.dataPartition.size=6G' >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
           export PATH=$ANDROID_HOME/platform-tools:$PATH
-          "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
+          "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot ${{ matrix.more }} \
             -camera-back virtualscene -memory 4096 -cores 4 -prop persist.sys.locale=zh-CN > shots/emulator.log 2>&1 &
           timeout 60 adb wait-for-device || { cat shots/emulator.log; exit 1; }
           timeout 240 bash -c 'until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 2; done' || { cat shots/emulator.log; exit 1; }
