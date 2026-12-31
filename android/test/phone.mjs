@@ -7,6 +7,7 @@ import { join } from 'node:path';
 
 const [link, out = '.'] = process.argv.slice(2);
 const APP = 'com.mjgroup.remoteapp.debug';
+const KEYBOARD = `${APP}.test/com.mjgroup.remoteapp.Keyboard`;
 const PORT = 9333;
 const { origin } = new URL(link);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -71,6 +72,25 @@ async function answer(button, by = 'resource-id') {
   picture('question');
   adb('shell', 'input', 'tap', String((found[0] + found[2]) / 2), String((found[1] + found[3]) / 2));
 }
+/** Types and deletes with a real input method, which takes other ways than the keys of a computer. See Keyboard.java. */
+const keyboard = (...order) => adb('shell', 'am', 'broadcast', '-a', 'remoteapp.keyboard', ...order);
+async function deletes(page, field) {
+  const value = () => page(`document.querySelector('${field}').value`);
+  await page(`document.querySelector('${field}').focus()`);
+  await until('the keyboard to type', async () => {
+    keyboard('--es', 'text', '10.0.0.2：:');
+    await sleep(500);
+    return (await value()).endsWith('10.0.0.2：:');
+  });
+  await sleep(1000);
+  const typed = (await value()).length;
+  keyboard('--ez', 'key', 'true');
+  await sleep(1000);
+  const left = (await value()).length;
+  keyboard('--ez', 'key', 'false');
+  await sleep(1000);
+  return { byKey: typed - left, byText: left - (await value()).length };
+}
 const HOME = 'http://app.localhost';
 const home = (code) => run(HOME, code);
 const remote = (code) => run(origin, code);
@@ -132,10 +152,26 @@ if (sdk < 37) { // the Android 17 image for tests has no camera
   await until('back to close the camera', () => home("document.getElementById('camera').hidden"));
 }
 
+const usual = text('shell', 'settings', 'get', 'secure', 'default_input_method');
+adb('shell', 'ime', 'enable', KEYBOARD);
+adb('shell', 'ime', 'set', KEYBOARD);
+await home("document.getElementById('type').click()");
+const address = await deletes(home, '#sheet input');
+// The fault this looks for: a handler that returns false for every key but Enter. Shows that the test can see it.
+await home("document.querySelector('#sheet input').onkeydown = (event) => event.key === 'Enter' && 0");
+console.log('Deleted in the address:', address, 'with the old handler:', await deletes(home, '#sheet input'));
+assert.deepEqual(address, { byKey: 1, byText: 1 });
+await home("document.querySelector('#sheet .btn.quiet').click()");
+
 await home(`document.getElementById('type').click(); document.querySelector('#sheet input').value = ${JSON.stringify(link)}; document.querySelector('#sheet .btn:not(.quiet)').click()`);
 if (asksForNetwork) await answer('permission_allow_button');
 await until('the windows of the computer', () => remote("document.querySelectorAll('.win').length > 1 && " + shown('raHome')));
 await until('the button of the app', () => remote("Boolean(document.getElementById('raShellHome'))"));
+await remote(`document.body.insertAdjacentHTML('beforeend', '<div class="kbDraft" style="position:fixed;top:0;z-index:99"><input></div>');
+  document.querySelector('.kbDraft input').onkeydown = (event) => event.key === 'Enter' && 0;`);
+assert.deepEqual(await deletes(remote, '.kbDraft input'), { byKey: 1, byText: 1 }, 'the name of a hotkey on a computer up to version 0.3.14');
+await remote("document.querySelector('.kbDraft').remove()");
+if (usual.includes('/')) adb('shell', 'ime', 'set', usual);
 await sleep(5000); // the emulator draws slowly
 picture('computer');
 

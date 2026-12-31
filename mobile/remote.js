@@ -36,6 +36,11 @@
   // Computers up to version 0.3.14 draw their dialogs half outside a phone.
   document.head.append(Object.assign(document.createElement('style'), { textContent: '.ra dialog{transform:none}' }));
 
+  // Their field for the name of a hotkey refuses every key but Enter, so nothing could be deleted.
+  window.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.target.matches?.('.kbDraft input')) event.stopImmediatePropagation();
+  }, true);
+
   let told = '';
   function tell() {
     const probe = document.createElement('span');

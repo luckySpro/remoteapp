@@ -46,7 +46,7 @@ jobs:
           cd android
           # Maven Central sometimes turns a machine away for a moment.
           for wait in 30 60 0; do
-            ./gradlew --no-daemon --console=plain assembleDebug assembleRelease && break
+            ./gradlew --no-daemon --console=plain assembleDebug assembleRelease assembleDebugAndroidTest && break
             [[ $wait != 0 ]] || exit 1
             sleep $wait
           done
@@ -88,6 +88,7 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put secure immersive_mode_confirmations confirmed # the hint of the system about full screen
           adb install -g android/app/build/outputs/apk/debug/app-debug.apk
+          adb install android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           adb logcat -c
           timeout 420 node android/test/phone.mjs "$(cat "$RUNNER_TEMP/link")" shots || failed=1
           adb logcat -d > shots/logcat.log
