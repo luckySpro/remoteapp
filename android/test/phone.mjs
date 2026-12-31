@@ -91,7 +91,8 @@ await until('the camera to be allowed on this page', () => home('isSecureContext
 picture('empty');
 
 await home("document.getElementById('scan').click()");
-await until('the camera picture', () => home("document.getElementById('view').videoWidth > 0"), 20);
+// The Android 17 image for tests has no picture from the camera.
+if (sdk < 37) await until('the camera picture', () => home("document.getElementById('view').videoWidth > 0"), 20);
 picture('scan');
 back();
 await until('back to close the camera', () => home("document.getElementById('camera').hidden"));
@@ -116,14 +117,17 @@ assert.ok(await remote("document.getElementById('screen').currentTime") > before
 picture('window');
 assert.match(text('shell', 'dumpsys', 'window'), /KEEP_SCREEN_ON/, 'the screen must stay on');
 
-await remote("document.getElementById('raFull').click()");
-await until('full screen', () => remote('Boolean(document.fullscreenElement)'));
-await until('the phone to turn', landscape);
-await sleep(2000);
-picture('full-screen');
-back();
-await until('back to leave full screen', () => remote('!document.fullscreenElement'));
-await until('the phone to turn back', () => !landscape());
+for (let round = 0; round < 3; round++) {
+  await remote("document.getElementById('raFull').click()");
+  await until('full screen', () => remote('Boolean(document.fullscreenElement)'));
+  await until('the phone to turn', landscape);
+  await sleep(2000);
+  if (!round) picture('full-screen');
+  back();
+  await until('back to leave full screen', () => remote('!document.fullscreenElement'));
+  await until('the phone to turn back', () => !landscape());
+  await sleep(1000);
+}
 back();
 await until('back to lead to the windows', () => remote("document.body.classList.contains('ra-home')"));
 
