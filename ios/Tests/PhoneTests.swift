@@ -30,7 +30,7 @@ final class PhoneTests: XCTestCase {
         if (now !== 'small' || id('toolbar').classList.contains('collapsed')) return;
         const { left, top, width, height } = id('full').getBoundingClientRect();
         at = [left + width / 2, top + height / 2];
-      }, 50);
+      }, 100);
       setInterval(() => {
         const video = id('screen');
         node.setAttribute('aria-label', 'probe ' + JSON.stringify({

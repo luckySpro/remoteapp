@@ -59,12 +59,20 @@ jobs:
           test -s "$RUNNER_TEMP/link"
           nohup "$host" --headless > shots/host.log 2>&1 &
           for _ in $(seq 60); do curl -s -o /dev/null "$(cut -d/ -f1-3 "$RUNNER_TEMP/link")/" && break; sleep 1; done
+          # The first answers of a fresh computer are slow, and a phone gives up after 15 seconds.
+          link=$(cat "$RUNNER_TEMP/link"); origin=$(cut -d/ -f1-3 "$RUNNER_TEMP/link")
+          for round in 1 2; do
+            for path in "${link#"$origin"}" / /api/status /api/apps; do
+              curl -s -o /dev/null -m 90 -c "$RUNNER_TEMP/jar" -b "$RUNNER_TEMP/jar" -w "$round ${path:0:4} %{http_code} %{time_total} s\n" "$origin$path" || true
+            done
+          done
 
       - name: Use the app in the simulator
         run: |
           ios/test.sh "$(cat "$RUNNER_TEMP/link")" shots > shots/test.log 2>&1 && exit 0
           grep -E 'STEP|error:|says|RemoteApp: ' shots/test.log | tail -80
           grep -v Checking shots/test.log | tail -150
+          tail -40 shots/host.log
           exit 1
 
       - name: What was tested
