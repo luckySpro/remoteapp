@@ -21,6 +21,23 @@ xcrun simctl install "$phone" build/Build/Products/Debug-iphonesimulator/RemoteA
 xcrun simctl launch "$phone" com.mjgroup.remoteapp
 sleep 20
 xcrun simctl terminate "$phone" com.mjgroup.remoteapp || true
+# A new simulator is busy with its own work for a while.
+for _ in {1..36}; do
+    load=$(sysctl -n vm.loadavg | awk '{ print int($2) }')
+    (( load < 2 * $(sysctl -n hw.ncpu) )) && break
+    sleep 5
+done
+echo "Load: $(sysctl -n vm.loadavg)"
+# Takes the pictures that the test asks for.
+while sleep 0.2; do
+    for wish in "$pictures"/*.wish; do
+        [[ -e $wish ]] || continue
+        xcrun simctl io "$phone" screenshot "${wish%.wish}.png" >/dev/null 2>&1 || true
+        rm -f "$wish"
+    done
+done &
+camera=$!
+trap 'kill $camera' EXIT
 TEST_RUNNER_LINK=$1 TEST_RUNNER_PICTURES=$pictures xcodebuild test-without-building "${run[@]}" -parallel-testing-enabled NO || failed=1
 cat "$(xcrun simctl get_app_container "$phone" com.mjgroup.remoteapp data)/Library/Caches/log.txt" || true
 if [[ -n ${failed:-} ]]; then

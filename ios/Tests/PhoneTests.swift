@@ -61,7 +61,11 @@ final class PhoneTests: XCTestCase {
     private func picture(_ name: String) {
         guard let folder = environment["PICTURES"] else { return }
         count += 1
-        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "\(folder)/\(count)-\(name).png"))
+        // test.sh takes the picture. On a busy computer the one of XCTest times out, and that fails the test.
+        let wish = "\(folder)/\(count)-\(name).wish"
+        FileManager.default.createFile(atPath: wish, contents: nil)
+        let end = Date().addingTimeInterval(20)
+        while FileManager.default.fileExists(atPath: wish), Date() < end { Thread.sleep(forTimeInterval: 0.1) }
     }
 
     private func until(_ what: String, _ seconds: TimeInterval = 30, _ check: () -> Bool) {
