@@ -22,5 +22,9 @@ xcrun simctl launch "$phone" com.mjgroup.remoteapp
 sleep 20
 xcrun simctl terminate "$phone" com.mjgroup.remoteapp || true
 TEST_RUNNER_LINK=$1 TEST_RUNNER_PICTURES=$pictures xcodebuild test-without-building "${run[@]}" -parallel-testing-enabled NO || failed=1
-xcrun simctl spawn "$phone" log show --last 10m --style compact --predicate 'eventMessage BEGINSWITH "RemoteApp: "' | cut -c1-600 || true
+cat "$(xcrun simctl get_app_container "$phone" com.mjgroup.remoteapp data)/Library/Caches/log.txt" || true
+if [[ -n ${failed:-} ]]; then
+    xcrun simctl spawn "$phone" log show --last 5m --style compact \
+        --predicate 'process == "RemoteApp" AND subsystem == "com.apple.WebKit" AND eventMessage CONTAINS[c] "provisional"' | cut -c1-500 | tail -40 || true
+fi
 [[ -z ${failed:-} ]]

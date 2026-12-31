@@ -23,9 +23,13 @@ final class PhoneTests: XCTestCase {
       };
       // The test sees the page only once in a while. This remembers what happened in between.
       const seen = ['small'];
+      let at = null;
       setInterval(() => {
         const now = !document.fullscreenElement ? 'small' : id('revealBar').classList.contains('visible') ? 'only' : 'bar';
         if (now !== seen.at(-1)) seen.push(now);
+        if (now !== 'small' || id('toolbar').classList.contains('collapsed')) return;
+        const { left, top, width, height } = id('full').getBoundingClientRect();
+        at = [left + width / 2, top + height / 2];
       }, 50);
       setInterval(() => {
         const video = id('screen');
@@ -34,7 +38,7 @@ final class PhoneTests: XCTestCase {
           password: Boolean(document.querySelector('.pw')), width: video.videoWidth, time: Math.round(video.currentTime * 10),
           waiting: !id('raPoster').hidden, note: id('connectionTitle').textContent, full: Boolean(document.fullscreenElement),
           hidden: id('revealBar').classList.contains('visible'), wide: innerWidth > innerHeight, size: innerWidth + 'x' + innerHeight, clip,
-          seen: seen.slice(-5).join(' '), tools: !id('toolbar').classList.contains('collapsed'),
+          at, seen: seen.slice(-5).join(' '), tools: !id('toolbar').classList.contains('collapsed'),
         }));
       }, 300);
     })();0
@@ -144,7 +148,11 @@ final class PhoneTests: XCTestCase {
         // The tools fold away after a few seconds, sooner than the test finds a button in a slow simulator.
         let tools = place(button("文件、剪贴板和画面设置"))
         tools.tap()
-        let fullScreen = place(button("切换全屏"))
+        until("the tools") { page("at") is [Double] }
+        // The phone calls the button larger than it is, so its place comes from the page.
+        let at = try XCTUnwrap(page("at") as? [Double])
+        let top = app.webViews.firstMatch.frame.minY
+        let fullScreen = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: at[0], dy: at[1] + top))
         for round in 0 ..< 2 {
             until("the tools to fold away") { page("tools") as? Bool == false }
             tools.tap()

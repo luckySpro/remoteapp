@@ -348,7 +348,11 @@ final class MainController: UIViewController {
 /// Only in test builds: an error names the address, and that may sign somebody in.
 private func log(_ text: @autoclosure () -> String) {
     #if DEBUG
-    NSLog("RemoteApp: %@", text())
+    let file = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("log.txt")
+    let line = Data("RemoteApp: \(Date()) \(text())\n".utf8)
+    guard let handle = try? FileHandle(forWritingTo: file) else { return try! line.write(to: file) }
+    handle.seekToEndOfFile()
+    handle.write(line)
     #endif
 }
 
