@@ -26,6 +26,8 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
@@ -80,6 +82,7 @@ public final class MainActivity extends Activity {
     private boolean loading;
     private boolean pictureOpen;
     private int color;
+    private OnBackInvokedCallback backInFull; // Android 13
     private final Runnable hideBars = this::fit;
 
     @Override
@@ -108,7 +111,10 @@ public final class MainActivity extends Activity {
         });
         remote.setVisibility(View.GONE);
         home.loadUrl(HOME + "/index.html");
-        if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::back);
+        if (Build.VERSION.SDK_INT >= 33) {
+            backInFull = this::back;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::back);
+        }
     }
 
     private WebView page(WebViewClient client, WebChromeClient chrome) {
@@ -183,9 +189,13 @@ public final class MainActivity extends Activity {
     }
 
     private void back() {
+        WindowInsets insets = root.getRootWindowInsets();
+        if (full != null && insets != null && insets.isVisible(WindowInsets.Type.ime())) {
+            root.getWindowInsetsController().hide(WindowInsets.Type.ime());
+            return;
+        }
         boolean away = remote.getVisibility() == View.VISIBLE;
         (away ? remote : home).evaluateJavascript("Boolean(window.raShell?.back())", used -> {
-            android.util.Log.i("mjgroup", "back used=" + used + " full=" + (full != null));
             if ("true".equals(used)) return;
             if (full != null) leaveFull.onCustomViewHidden();
             else if (away) showHome();
@@ -193,12 +203,11 @@ public final class MainActivity extends Activity {
         });
     }
 
-    /** The full screen view of WebView would take the step back for itself and always leave full screen. */
+    /** The same as in onShowCustomView, for a key and for Android 11 and 12. */
     @Override
     @SuppressWarnings("GestureBackNavigation") // the callback in onCreate serves the gesture
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (full == null || event.getKeyCode() != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event);
-        android.util.Log.i("mjgroup", "key " + event);
         if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) back();
         return true;
     }
@@ -511,6 +520,8 @@ public final class MainActivity extends Activity {
                 return;
             }
             full = view;
+            // WebView takes the step back for itself and always leaves full screen, unless somebody stands in front of it.
+            if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_OVERLAY, backInFull);
             leaveFull = callback;
             root.addView(view, new FrameLayout.LayoutParams(-1, -1));
             view.requestFocus();
@@ -522,10 +533,10 @@ public final class MainActivity extends Activity {
 
         @Override
         public void onHideCustomView() {
-            android.util.Log.i("mjgroup", "hide", new Throwable());
             if (full == null) return;
             root.removeView(full);
             full = null;
+            if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backInFull);
             leaveFull = null;
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
             fit();
