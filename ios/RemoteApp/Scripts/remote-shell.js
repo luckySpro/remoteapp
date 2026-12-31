@@ -21,7 +21,7 @@
 
   // The size of the picture may become known, or change, only in full screen. Then the app asks again if it is wide.
   document.addEventListener('resize', (event) => {
-    if (full && event.target instanceof HTMLVideoElement) post({ type: 'full', on: true });
+    if (full && event.target instanceof HTMLVideoElement) post({ type: 'size' });
   }, true);
 
   // Holding a finger on a picture must not offer to save it.

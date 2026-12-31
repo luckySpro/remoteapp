@@ -239,10 +239,7 @@ final class MainController: UIViewController {
     }
 
     private func setFull(_ on: Bool) {
-        guard on != full else {
-            if on { turnForPicture() }
-            return
-        }
+        guard on != full else { return }
         full = on
         if !on {
             turn(wide: false)
@@ -331,6 +328,8 @@ final class MainController: UIViewController {
             tellHome("info", message.merging(["url": origin]) { $1 })
         case "full":
             setFull(message["on"] as? Bool == true)
+        case "size":
+            if full { turnForPicture() }
         case "home":
             showHome()
         case "add":
