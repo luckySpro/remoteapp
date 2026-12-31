@@ -24,6 +24,13 @@ final class PhoneTests: XCTestCase {
         clip = await navigator.clipboard.readText();
       };
       // The test sees the page only once in a while. This remembers what happened in between.
+      // The first time in full screen, the size of the picture becomes known only later.
+      const wide = window.raShell?.wide;
+      if (wide) window.raShell.wide = () => {
+        window.raShell.wide = wide;
+        setTimeout(() => id('screen').dispatchEvent(new Event('resize')), 500);
+        return false;
+      };
       const seen = ['small'];
       let at = null;
       setInterval(() => {

@@ -239,7 +239,10 @@ final class MainController: UIViewController {
     }
 
     private func setFull(_ on: Bool) {
-        guard on != full else { return }
+        guard on != full else {
+            if on { turnForPicture() }
+            return
+        }
         full = on
         if !on {
             turn(wide: false)
@@ -247,6 +250,10 @@ final class MainController: UIViewController {
         }
         wasUpright = !isLandscape
         fit()
+        turnForPicture()
+    }
+
+    private func turnForPicture() {
         remote.evaluateJavaScript("Boolean(window.raShell?.wide())") { [weak self] wide, _ in
             guard let self, self.full, wide as? Bool == true else { return }
             self.turn(wide: true)
