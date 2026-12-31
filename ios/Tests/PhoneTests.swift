@@ -170,7 +170,18 @@ final class PhoneTests: XCTestCase {
 
     private func openWindow() {
         button("TextEdit").tap()
-        until("the video", 60) { page("width") as? Int ?? 0 > 0 && page("waiting") as? Bool == false }
+        until("the video", 180) {
+            if page("width") as? Int ?? 0 > 0 && page("waiting") as? Bool == false { return true }
+            // The busy computer sometimes loses the connection. The way out is back and in again.
+            if ["连接已断开。", "无法连接到远程桌面。"].contains(page("note") as? String), page("open") as? Bool == true {
+                print("STEP open the window again:", page("note") ?? "")
+                swipeFromLeft()
+                until("the windows again") { page("open") as? Bool == false }
+                button("TextEdit").tap()
+                sleep(3)
+            }
+            return false
+        }
         print("STEP the taps were", page("taps") ?? "")
     }
 
