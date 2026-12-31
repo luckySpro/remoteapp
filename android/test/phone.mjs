@@ -14,7 +14,9 @@ const adb = (...args) => execFileSync('adb', args, { maxBuffer: 1 << 26, timeout
 const text = (...args) => adb(...args).toString().trim();
 const step = (name) => console.log(new Date().toISOString().slice(11, 19), name);
 let count = 0;
-const picture = (name) => writeFileSync(join(out, `${++count}-${name}.png`), adb('exec-out', 'screencap', '-p'));
+const sdk = Number(text('shell', 'getprop', 'ro.build.version.sdk'));
+/** The emulator of Android 17 crashes when it takes a picture without a graphics card. */
+const picture = (name) => sdk < 37 && writeFileSync(join(out, `${++count}-${name}.png`), adb('exec-out', 'screencap', '-p'));
 const back = () => adb('shell', 'input', 'keyevent', 'KEYCODE_BACK');
 
 async function until(what, check, seconds = 30) {
@@ -80,7 +82,7 @@ async function start() {
 const shown = (id) => `getComputedStyle(document.getElementById('${id}')).display !== 'none' && !document.hidden`;
 const landscape = () => /mCurrentRotation=ROTATION_(90|270)|mRotation=(1|3|ROTATION_90|ROTATION_270)\b/.test(text('shell', 'dumpsys', 'window', 'displays'));
 
-const asksForNetwork = Number(text('shell', 'getprop', 'ro.build.version.sdk')) >= 37;
+const asksForNetwork = sdk >= 37;
 adb('shell', 'pm', 'grant', APP, 'android.permission.CAMERA');
 if (asksForNetwork) adb('shell', 'pm', 'revoke', APP, 'android.permission.ACCESS_LOCAL_NETWORK');
 await start();
