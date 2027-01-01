@@ -810,7 +810,12 @@ export function installLauncher({ setPrivacy, isPrivate, fitScreen, unfitScreen,
       return node;
     };
     /** The buttons of the bar keep their own state, so the tiles only press them. */
-    const press = (id, icon, text, pressed) => !$(id).hidden && tile(icon, text, () => $(id).click(), pressed);
+    const press = (id, icon, text, pressed) => {
+      if ($(id).hidden) return null;
+      const node = tile(icon, text, () => $(id).click(), pressed);
+      node.disabled = $(id).disabled;
+      return node;
+    };
     const group = (...tiles) => {
       const node = el('div', 'actions');
       node.append(...tiles.filter(Boolean));

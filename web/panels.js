@@ -147,7 +147,7 @@ export function installPanels({
     if (!panel.open || !activeTrigger) return;
     const button = activeTrigger.getBoundingClientRect();
     const half = panel.offsetWidth / 2 + 12;
-    const middle = button.left + button.width / 2;
+    const middle = button.width ? button.left + button.width / 2 : innerWidth / 2; // phones open it from a tile, without the button
     panel.style.left = (half * 2 > innerWidth ? innerWidth / 2 : Math.min(innerWidth - half, Math.max(half, middle))) + 'px';
   }
   new ResizeObserver(placePanel).observe(panel);
