@@ -133,6 +133,8 @@ export function installLauncher({ setPrivacy, isPrivate, fitScreen, unfitScreen,
   const root = $('ra');
   const video = $('screen');
   const poster = $('raPoster');
+  const posterPicture = poster.querySelector('img');
+  posterPicture.onload = () => (posterPicture.hidden = false);
   let status = null;
   let list = { supported: false, windows: [], apps: [] };
   let peer = null; // an offline device picked in the sidebar
@@ -546,8 +548,23 @@ export function installLauncher({ setPrivacy, isPrivate, fitScreen, unfitScreen,
     } catch {}
   }
 
+  /** The picture of a card as it is on screen. Its address may not answer a second time. */
+  function copyPicture(img) {
+    if (!img?.complete || !img.naturalWidth) return null;
+    if (img.currentSrc.startsWith('data:')) return img.currentSrc;
+    try {
+      const canvas = el('canvas');
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      canvas.getContext('2d').drawImage(img, 0, 0);
+      return canvas.toDataURL('image/jpeg', 0.9);
+    } catch {
+      return null;
+    }
+  }
+
   function fly(from, src) {
-    if (!from || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (!from || !src || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const a = from.getBoundingClientRect();
     const stage = $('stage').getBoundingClientRect();
     const ratio = (from.naturalWidth || 16) / (from.naturalHeight || 10);
@@ -557,7 +574,7 @@ export function installLauncher({ setPrivacy, isPrivate, fitScreen, unfitScreen,
     img.src = src;
     Object.assign(img.style, { left: a.left + 'px', top: a.top + 'px', width: a.width + 'px', height: a.height + 'px' });
     root.append(img);
-    poster.style.visibility = 'hidden';
+    posterPicture.style.visibility = 'hidden';
     img.getBoundingClientRect();
     Object.assign(img.style, {
       left: stage.left + (stage.width - width) / 2 + 'px', top: stage.top + (stage.height - height) / 2 + 'px',
@@ -565,7 +582,7 @@ export function installLauncher({ setPrivacy, isPrivate, fitScreen, unfitScreen,
     });
     setTimeout(() => {
       img.remove();
-      poster.style.visibility = '';
+      posterPicture.style.visibility = '';
     }, 240);
   }
 
@@ -573,8 +590,9 @@ export function installLauncher({ setPrivacy, isPrivate, fitScreen, unfitScreen,
   /** Show the last known picture until the first frame of the new window is on screen. */
   function hold(item, src) {
     const generation = ++reveal;
-    if (src) poster.src = src;
-    else poster.removeAttribute('src');
+    posterPicture.hidden = true; // until it is loaded: a missing picture leaves the plain cover, not a broken image
+    if (src) posterPicture.src = src;
+    else posterPicture.removeAttribute('src');
     poster.hidden = false;
     document.body.classList.add('ra-wait');
     $('raStat').textContent = '';
@@ -607,7 +625,7 @@ export function installLauncher({ setPrivacy, isPrivate, fitScreen, unfitScreen,
     $('raHome').hidden = true;
     $('raBar').hidden = false;
     renderTabs();
-    const src = from?.currentSrc || shots.get(item.key);
+    const src = copyPicture(from) || shots.get(item.key);
     const held = hold(tab, src);
     if (wasHome) {
       fly(from, src);
