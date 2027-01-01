@@ -1,0 +1,119 @@
+name: Android App
+
+on:
+  push:
+    branches:
+      - 'claude/**'
+    paths:
+      - 'android/**'
+      - 'mobile/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Build and use the app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Android 17 (37) is the first that asks before an app may use the local network. Its usual images
+        # crash in the emulator without a graphics card, the image for tests (atd) draws less.
+        image: ['system-images;android-36;google_apis;x86_64', 'system-images;android-37.2;google_atd;x86_64']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Check the pages of the app
+        run: |
+          node --test mobile/test/computers.test.mjs
+          npm install --prefix "$RUNNER_TEMP/web" --no-save playwright@1.56.1
+          "$RUNNER_TEMP/web/node_modules/.bin/playwright" install --with-deps chromium-headless-shell
+          mkdir -p shots/pages
+          NODE_PATH="$RUNNER_TEMP/web/node_modules" node mobile/test/home.cjs shots/pages
+
+      - name: Build
+        run: |
+          export JAVA_HOME=$JAVA_HOME_21_X64
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;36.0.0' > /dev/null || true
+          cd android
+          # Maven Central sometimes turns a machine away for a moment.
+          for wait in 30 60 0; do
+            ./gradlew --no-daemon --console=plain assembleDebug assembleRelease assembleDebugAndroidTest && break
+            [[ $wait != 0 ]] || exit 1
+            sleep $wait
+          done
+          ls -l app/build/outputs/apk/*/
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: apk-${{ strategy.job-index }}
+          path: android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+
+      - name: Start a computer with the released RemoteApp
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LOG_DIR: ${{ github.workspace }}/shots
+        run: |
+          gh release download --pattern '*linux-amd64.deb' --dir "$RUNNER_TEMP"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq sway foot libx264-164 wl-clipboard fonts-noto-cjk ffmpeg "$RUNNER_TEMP"/*.deb > /dev/null
+          android/test/computer.sh "$(hostname -I | awk '{print $1}')" | tail -1 > "$RUNNER_TEMP/link"
+
+      - name: Use the app on an emulator
+        env:
+          IMAGE: ${{ matrix.image }}
+          ANDROID_AVD_HOME: ${{ runner.temp }}/avd
+        run: |
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          tools=$ANDROID_HOME/cmdline-tools/latest/bin
+          yes | "$tools/sdkmanager" emulator platform-tools "$IMAGE" > /dev/null
+          echo no | "$tools/avdmanager" create avd --name phone --package "$IMAGE" --device pixel_7
+          echo 'disk.dataPartition.size=6G' >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
+          export PATH=$ANDROID_HOME/platform-tools:$PATH
+          "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
+            -camera-back virtualscene -memory 4096 -cores 4 -prop persist.sys.locale=zh-CN > shots/emulator.log 2>&1 &
+          timeout 60 adb wait-for-device || { cat shots/emulator.log; exit 1; }
+          timeout 240 bash -c 'until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 2; done' || { cat shots/emulator.log; exit 1; }
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put secure immersive_mode_confirmations confirmed # the hint of the system about full screen
+          adb install -g android/app/build/outputs/apk/debug/app-debug.apk
+          adb install android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          adb logcat -c
+          timeout 420 node android/test/phone.mjs "$(cat "$RUNNER_TEMP/link")" shots || failed=1
+          adb logcat -d > shots/logcat.log
+          [[ -n ${failed:-} ]] || exit 0
+          grep -iE 'surfaceflinger|hwcomposer|ranchu|F DEBUG|F libc' shots/logcat.log | head -60 || true
+          grep -E 'AndroidRuntime|chromium|mjgroup' shots/logcat.log | grep -v 'backed up' | tail -40 || true
+          # Where the app stood when it did not answer.
+          adb root > /dev/null || true; sleep 2; adb exec-out 'cat /data/anr/* 2> /dev/null' > shots/anr.txt || true
+          grep -A45 -E '^"main"|^"RenderThread"' shots/anr.txt | head -160 || true
+          exit 1
+
+      # Small copies in the log, for looking at them without downloading anything.
+      - name: Pictures
+        if: always()
+        run: |
+          for file in shots/*.png; do
+            [[ -s $file ]] && echo "PICTURE $(basename "$file") $(ffmpeg -v error -i "$file" -vf 'scale=-2:min(900\,ih)' -q:v 5 -f mjpeg - | base64 -w0)"
+          done || true
+
+      - name: Lint
+        if: success() || failure()
+        run: cd android && ./gradlew --no-daemon --console=plain lintDebug
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: pictures-${{ strategy.job-index }}
+          path: shots

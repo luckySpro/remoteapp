@@ -6,7 +6,7 @@
 
 **Remote into a single app, without opening the whole desktop.**
 
-Hosts run on Windows, macOS and Linux. Open and control them from a browser anywhere, with no client to install.
+Hosts run on Windows, macOS and Linux. Open and control them from a browser anywhere, with no client to install. There is also an app for Android phones.
 
 [简体中文](README.md) · **English**
 
@@ -27,6 +27,8 @@ The interface is available in English; the plugins' own pages are in Chinese for
 3. Double-click a window to open it, or tap it on a phone. Apps that are not open are under “Not running”. Expand it and double-click one to start it. “Entire desktop” is an ordinary remote desktop.
 
 Windows you have opened stay in the tabs at the top, and switching between them does not reconnect.
+
+On Android 11 and later you can install the [Android app](android/README.md) (page in Chinese): it saves several computers, adds them by QR code and turns to landscape in full screen. The source of the iPhone and iPad app is in [`ios/`](ios/README.md); there is no download yet.
 
 | First run | Main window | Settings |
 | --- | --- | --- |

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="saving">正在下载 %s</string>
+    <string name="saved">%s 已保存到“下载”</string>
+    <string name="not_saved">%s 下载失败</string>
+    <string name="no_app">没有能打开它的应用</string>
+</resources>
