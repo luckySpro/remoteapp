@@ -27,6 +27,10 @@ bool tr_x11_compute_capture_rect(int disp_x, int disp_y, int disp_w, int disp_h,
                                  int screen_w, int screen_h,
                                  tr_x11_rect_t *out);
 
+/* Return true if the current BGRA/XRGB frame differs in geometry or pixel data from prev. */
+bool tr_x11_frame_changed(const uint8_t *prev, int prev_w, int prev_h, uint32_t prev_stride,
+                          const uint8_t *cur, int cur_w, int cur_h, uint32_t cur_stride);
+
 int  tr_capture_x11_start(tr_capture_t *cap);
 void tr_capture_x11_stop(tr_capture_t *cap);
 

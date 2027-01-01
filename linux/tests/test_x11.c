@@ -51,6 +51,26 @@ int main(void) {
     CHECK(tr_apps_x11_focus_window("invalid") != 0);
     CHECK(tr_apps_x11_close_window("win:zzz") != 0);
 
+    /* 5. Frame change detection for damage-driven X11 capture & settle */
+    uint8_t frame_a[4 * 2 * 4];
+    uint8_t frame_b[4 * 2 * 4];
+    memset(frame_a, 0x2A, sizeof(frame_a));
+    memset(frame_b, 0x2A, sizeof(frame_b));
+    CHECK(tr_x11_frame_changed(NULL, 0, 0, 0, frame_a, 4, 2, 16));
+    CHECK(!tr_x11_frame_changed(frame_a, 4, 2, 16, frame_b, 4, 2, 16));
+    frame_b[20] ^= 0x01;
+    CHECK(tr_x11_frame_changed(frame_a, 4, 2, 16, frame_b, 4, 2, 16));
+    /* Geometry change always triggers */
+    CHECK(tr_x11_frame_changed(frame_a, 4, 2, 16, frame_a, 2, 2, 8));
+    /* Strided comparison ignores trailing row padding */
+    uint8_t strided[2 * 20];
+    memset(strided, 0x99, sizeof(strided));
+    memcpy(strided + 0, frame_a + 0, 16);
+    memcpy(strided + 20, frame_a + 16, 16);
+    CHECK(!tr_x11_frame_changed(frame_a, 4, 2, 16, strided, 4, 2, 20));
+    strided[20 + 4] ^= 0xFF;
+    CHECK(tr_x11_frame_changed(frame_a, 4, 2, 16, strided, 4, 2, 20));
+
     printf("test_x11 passed\n");
     return 0;
 }

@@ -4,6 +4,7 @@
 
 #include "tr_capture_x11.h"
 #include "tr_capture_internal.h"
+#include "tr_capture_refresh.h"
 
 #include <math.h>
 #include <poll.h>
@@ -59,6 +60,25 @@ bool tr_x11_compute_capture_rect(int disp_x, int disp_y, int disp_w, int disp_h,
     out->w = rw;
     out->h = rh;
     return true;
+}
+
+bool tr_x11_frame_changed(const uint8_t *prev, int prev_w, int prev_h, uint32_t prev_stride,
+                          const uint8_t *cur, int cur_w, int cur_h, uint32_t cur_stride) {
+    if (!cur || cur_w <= 0 || cur_h <= 0) return false;
+    if (!prev || prev_w != cur_w || prev_h != cur_h) return true;
+    size_t row_bytes = (size_t)cur_w * 4u;
+    if (prev_stride < row_bytes || cur_stride < row_bytes) return true;
+    if (prev_stride == row_bytes && cur_stride == row_bytes) {
+        return memcmp(prev, cur, row_bytes * (size_t)cur_h) != 0;
+    }
+    for (int y = 0; y < cur_h; ++y) {
+        if (memcmp(prev + (size_t)y * prev_stride,
+                   cur + (size_t)y * cur_stride,
+                   row_bytes) != 0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 #ifdef REMOTEAPP_HAS_X11
@@ -366,6 +386,58 @@ static bool resolve_target_display(const char *display_id, tr_display_t *out) {
     return true;
 }
 
+static void emit_x11_frame(tr_capture_t *cap, const uint8_t *pixels,
+                           int w, int h, uint32_t stride,
+                           uint8_t settle_step, int64_t *last_pts_us) {
+    if (!cap || !cap->on_frame || !pixels || w <= 0 || h <= 0) return;
+    int64_t pts = x11_mono_us();
+    if (*last_pts_us > 0 && pts <= *last_pts_us) {
+        pts = *last_pts_us + 1;
+    }
+    *last_pts_us = pts;
+
+    tr_frame_t frame;
+    memset(&frame, 0, sizeof(frame));
+    frame.source_cap = cap;
+    frame.width = (uint32_t)w;
+    frame.height = (uint32_t)h;
+    frame.stride = stride;
+    frame.drm_format = TR_DRM_FORMAT_XRGB8888;
+    frame.dmabuf_fd = -1;
+    frame.shm_data = pixels;
+    frame.shm_size = (size_t)stride * (size_t)h;
+    frame.pts_us = pts;
+    frame.is_dmabuf = false;
+    frame.settle_step = settle_step;
+    cap->on_frame(&frame, cap->userdata);
+}
+
+static bool save_prev_frame(uint8_t **prev_buf, size_t *prev_cap,
+                            int *prev_w, int *prev_h, uint32_t *prev_stride,
+                            const uint8_t *pixels, int w, int h, uint32_t stride) {
+    size_t row_bytes = (size_t)w * 4u;
+    size_t need = row_bytes * (size_t)h;
+    if (*prev_cap < need) {
+        uint8_t *nb = (uint8_t *)realloc(*prev_buf, need);
+        if (!nb) return false;
+        *prev_buf = nb;
+        *prev_cap = need;
+    }
+    if (stride == row_bytes) {
+        memcpy(*prev_buf, pixels, need);
+    } else {
+        for (int y = 0; y < h; ++y) {
+            memcpy(*prev_buf + (size_t)y * row_bytes,
+                   pixels + (size_t)y * stride,
+                   row_bytes);
+        }
+    }
+    *prev_w = w;
+    *prev_h = h;
+    *prev_stride = (uint32_t)row_bytes;
+    return true;
+}
+
 static void *x11_capture_thread_main(void *arg) {
     tr_capture_t *cap = (tr_capture_t *)arg;
     ensure_x11_init();
@@ -403,6 +475,15 @@ static void *x11_capture_thread_main(void *arg) {
     memset(&gb, 0, sizeof(gb));
     gb.shminfo.shmid = -1;
 
+    uint8_t *prev_buf = NULL;
+    size_t prev_cap = 0;
+    int prev_w = 0, prev_h = 0;
+    uint32_t prev_stride = 0;
+    bool has_prev = false;
+
+    unsigned refresh_step = 0;
+    int64_t refresh_us = 0;
+    int64_t last_pts_us = 0;
     int64_t next_capture_us = x11_mono_us();
 
     while (!atomic_load(&cap->stop_req)) {
@@ -413,10 +494,15 @@ static void *x11_capture_thread_main(void *arg) {
 
         int64_t now_us = x11_mono_us();
         bool wake_immediate = atomic_exchange(&cap->cursor_dirty, false);
-        bool settle = atomic_exchange(&cap->settle_req, false);
+        bool settle_req = atomic_exchange(&cap->settle_req, false);
 
-        if (!wake_immediate && !settle && now_us < next_capture_us) {
-            int wait_ms = (int)((next_capture_us - now_us + 999LL) / 1000LL);
+        int64_t next_due_us = next_capture_us;
+        if (has_prev && refresh_us > 0 && refresh_us < next_due_us) {
+            next_due_us = refresh_us;
+        }
+
+        if (!wake_immediate && !settle_req && has_prev && now_us < next_due_us) {
+            int wait_ms = (int)((next_due_us - now_us + 999LL) / 1000LL);
             if (wait_ms > 50) wait_ms = 50;
             struct pollfd pfd = { .fd = cap->wake_fd, .events = POLLIN, .revents = 0 };
             if (cap->wake_fd >= 0 && poll(&pfd, 1, wait_ms) > 0) {
@@ -428,89 +514,105 @@ static void *x11_capture_thread_main(void *arg) {
             continue;
         }
 
-        uint64_t packed = atomic_load(&cap->region);
-        int reg_x = (int)((packed >> 48) & 0xFFFFu);
-        int reg_y = (int)((packed >> 32) & 0xFFFFu);
-        int reg_w = (int)((packed >> 16) & 0xFFFFu);
-        int reg_h = (int)(packed & 0xFFFFu);
+        bool emitted_content = false;
+        if (!has_prev || wake_immediate || now_us >= next_capture_us) {
+            uint64_t packed = atomic_load(&cap->region);
+            int reg_x = (int)((packed >> 48) & 0xFFFFu);
+            int reg_y = (int)((packed >> 32) & 0xFFFFu);
+            int reg_w = (int)((packed >> 16) & 0xFFFFu);
+            int reg_h = (int)(packed & 0xFFFFu);
 
-        tr_x11_rect_t rect;
-        if (!tr_x11_compute_capture_rect(disp.x, disp.y, disp.width, disp.height,
-                                         reg_x, reg_y, reg_w, reg_h,
-                                         screen_w, screen_h, &rect)) {
-            usleep(16000);
-            continue;
-        }
-
-        if (!x11_grab_buf_ensure(dpy, scr, shm_ext, &gb, rect.w, rect.h)) {
-            usleep(30000);
-            continue;
-        }
-
-        const uint8_t *pixels = NULL;
-        uint32_t stride = 0;
-        size_t size = 0;
-
-        atomic_store(&g_x11_error_seen, false);
-        if (gb.use_shm && gb.img) {
-            if (XShmGetImage(dpy, root, gb.img, rect.x, rect.y, AllPlanes) &&
-                !atomic_load(&g_x11_error_seen)) {
-                pixels = (const uint8_t *)gb.img->data;
-                stride = (uint32_t)gb.img->bytes_per_line;
-                size = (size_t)stride * (size_t)rect.h;
+            tr_x11_rect_t rect;
+            if (!tr_x11_compute_capture_rect(disp.x, disp.y, disp.width, disp.height,
+                                             reg_x, reg_y, reg_w, reg_h,
+                                             screen_w, screen_h, &rect)) {
+                usleep(16000);
+                continue;
             }
-        } else {
-            XImage *img = XGetImage(dpy, root, rect.x, rect.y,
-                                    (unsigned)rect.w, (unsigned)rect.h,
-                                    AllPlanes, ZPixmap);
-            if (img) {
-                stride = (uint32_t)rect.w * 4u;
-                size = (size_t)stride * (size_t)rect.h;
-                if (img->bits_per_pixel == 32 && img->bytes_per_line == (int)stride &&
-                    img->byte_order == LSBFirst) {
-                    memcpy(gb.fallback_buf, img->data, size);
-                } else {
-                    for (int y = 0; y < rect.h; ++y) {
-                        uint8_t *dst = gb.fallback_buf + (size_t)y * stride;
-                        for (int x = 0; x < rect.w; ++x) {
-                            unsigned long px = XGetPixel(img, x, y);
-                            dst[x * 4 + 0] = (uint8_t)(px & 0xFFu);
-                            dst[x * 4 + 1] = (uint8_t)((px >> 8) & 0xFFu);
-                            dst[x * 4 + 2] = (uint8_t)((px >> 16) & 0xFFu);
-                            dst[x * 4 + 3] = 0xFFu;
+
+            if (!x11_grab_buf_ensure(dpy, scr, shm_ext, &gb, rect.w, rect.h)) {
+                usleep(30000);
+                continue;
+            }
+
+            const uint8_t *pixels = NULL;
+            uint32_t stride = 0;
+
+            atomic_store(&g_x11_error_seen, false);
+            if (gb.use_shm && gb.img) {
+                if (XShmGetImage(dpy, root, gb.img, rect.x, rect.y, AllPlanes) &&
+                    !atomic_load(&g_x11_error_seen)) {
+                    pixels = (const uint8_t *)gb.img->data;
+                    stride = (uint32_t)gb.img->bytes_per_line;
+                }
+            } else {
+                XImage *img = XGetImage(dpy, root, rect.x, rect.y,
+                                        (unsigned)rect.w, (unsigned)rect.h,
+                                        AllPlanes, ZPixmap);
+                if (img) {
+                    stride = (uint32_t)rect.w * 4u;
+                    size_t size = (size_t)stride * (size_t)rect.h;
+                    if (img->bits_per_pixel == 32 && img->bytes_per_line == (int)stride &&
+                        img->byte_order == LSBFirst) {
+                        memcpy(gb.fallback_buf, img->data, size);
+                    } else {
+                        for (int y = 0; y < rect.h; ++y) {
+                            uint8_t *dst = gb.fallback_buf + (size_t)y * stride;
+                            for (int x = 0; x < rect.w; ++x) {
+                                unsigned long px = XGetPixel(img, x, y);
+                                dst[x * 4 + 0] = (uint8_t)(px & 0xFFu);
+                                dst[x * 4 + 1] = (uint8_t)((px >> 8) & 0xFFu);
+                                dst[x * 4 + 2] = (uint8_t)((px >> 16) & 0xFFu);
+                                dst[x * 4 + 3] = 0xFFu;
+                            }
                         }
                     }
+                    XDestroyImage(img);
+                    pixels = gb.fallback_buf;
                 }
-                XDestroyImage(img);
-                pixels = gb.fallback_buf;
-            }
-        }
-
-        if (pixels && cap->on_frame) {
-            if (has_xfixes && atomic_load(&cap->show_cursor)) {
-                composite_xfixes_cursor(dpy, (uint8_t *)pixels, (int)stride,
-                                        rect.x, rect.y, rect.w, rect.h);
             }
 
-            tr_frame_t frame;
-            memset(&frame, 0, sizeof(frame));
-            frame.source_cap = cap;
-            frame.width = (uint32_t)rect.w;
-            frame.height = (uint32_t)rect.h;
-            frame.stride = stride;
-            frame.drm_format = TR_DRM_FORMAT_XRGB8888;
-            frame.dmabuf_fd = -1;
-            frame.shm_data = pixels;
-            frame.shm_size = size;
-            frame.pts_us = x11_mono_us();
-            frame.is_dmabuf = false;
-            frame.settle_step = settle ? 1u : 0u;
-            cap->on_frame(&frame, cap->userdata);
+            if (pixels) {
+                if (has_xfixes && atomic_load(&cap->show_cursor)) {
+                    composite_xfixes_cursor(dpy, (uint8_t *)pixels, (int)stride,
+                                            rect.x, rect.y, rect.w, rect.h);
+                }
+
+                bool changed = !has_prev || tr_x11_frame_changed(
+                    prev_buf, prev_w, prev_h, prev_stride,
+                    pixels, rect.w, rect.h, stride);
+
+                if (changed) {
+                    if (save_prev_frame(&prev_buf, &prev_cap, &prev_w, &prev_h, &prev_stride,
+                                        pixels, rect.w, rect.h, stride)) {
+                        has_prev = true;
+                    }
+                    emit_x11_frame(cap, pixels, rect.w, rect.h, stride, 0u, &last_pts_us);
+                    refresh_step = 0;
+                    refresh_us = x11_mono_us() + tr_refresh_delay_us(0);
+                    emitted_content = true;
+                }
+            }
+
+            next_capture_us = x11_mono_us() + interval_us;
         }
 
-        next_capture_us = x11_mono_us() + interval_us;
+        if (!emitted_content && has_prev) {
+            int64_t t_now = x11_mono_us();
+            if (settle_req) {
+                emit_x11_frame(cap, prev_buf, prev_w, prev_h, prev_stride, 1u, &last_pts_us);
+                refresh_step = 1;
+                refresh_us = x11_mono_us() + tr_refresh_delay_us(1);
+            } else if (refresh_us > 0 && t_now >= refresh_us) {
+                uint8_t step_val = (uint8_t)(refresh_step + 1u);
+                emit_x11_frame(cap, prev_buf, prev_w, prev_h, prev_stride, step_val, &last_pts_us);
+                if (refresh_step < TR_SETTLE_STEPS) ++refresh_step;
+                refresh_us = x11_mono_us() + tr_refresh_delay_us(refresh_step);
+            }
+        }
     }
 
+    free(prev_buf);
     x11_grab_buf_destroy(dpy, &gb);
     XCloseDisplay(dpy);
     atomic_store(&cap->active, false);
