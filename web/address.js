@@ -1,8 +1,11 @@
 /** Computers a person added, and the addresses they type. Used by the RemoteApp window and by the remote page. */
 
+/** Chinese keyboards write ：and 。where an address has : and . */
+export const plainAddress = (raw) => String(raw || '').normalize('NFKC').replaceAll('。', '.').trim();
+
 /** Accept "host", "host:port" or an http(s) URL. Only http(s) origins come back. A Tailscale name needs no port. */
 export function parseDeviceAddress(raw) {
-  const text = String(raw || '').trim();
+  const text = plainAddress(raw);
   if (!text) return null;
   try {
     const full = /^[a-z][a-z0-9+.-]*:\/\//i.test(text);

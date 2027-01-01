@@ -270,16 +270,22 @@ export function installLauncher({ setPrivacy, isPrivate, fitScreen, unfitScreen,
   }
 
   /* ---------- app list ---------- */
+  // Asked per press: a phone or tablet with a mouse has a fine pointer, and fingers still open with one tap.
+  let finger = false;
+  root.addEventListener('pointerdown', (event) => {
+    finger = event.pointerType !== 'mouse';
+  }, true);
+  const oneTapOpens = () => finger || matchMedia('(pointer: coarse)').matches;
   function wire(node, key, open) {
     node.dataset.key = key;
     node.setAttribute('aria-selected', String(selected === key));
     node.onclick = (event) => {
-      if (event.detail === 0 || matchMedia('(pointer: coarse)').matches) return open();
+      if (event.detail === 0 || oneTapOpens()) return open();
       selected = key;
       for (const other of root.querySelectorAll('[data-key]')) other.setAttribute('aria-selected', String(other.dataset.key === key));
     };
     node.ondblclick = () => {
-      if (!matchMedia('(pointer: coarse)').matches) open();
+      if (!oneTapOpens()) open();
     };
     node.raOpen = open;
   }
@@ -718,7 +724,7 @@ export function installLauncher({ setPrivacy, isPrivate, fitScreen, unfitScreen,
       };
       node.append(el('span', '', label), close);
       node.onclick = () => tab !== active && open(tab);
-      node.onkeydown = (event) => event.key === 'Enter' && event.target === node && node.onclick();
+      node.onkeydown = (event) => { if (event.key === 'Enter' && event.target === node) node.onclick(); };
       return node;
     }));
     $('raQuit').hidden = !canQuit(active);
@@ -761,7 +767,7 @@ export function installLauncher({ setPrivacy, isPrivate, fitScreen, unfitScreen,
 
   /* ---------- dialogs ---------- */
   const dialog = $('raDialog');
-  dialog.onclick = (event) => event.target === dialog && dialog.close();
+  dialog.onclick = (event) => { if (event.target === dialog) dialog.close(); };
 
   function actions(...buttons) {
     const node = el('div', 'acts');
@@ -793,7 +799,7 @@ export function installLauncher({ setPrivacy, isPrivate, fitScreen, unfitScreen,
       renderDevices();
       checkDevices(true);
     };
-    input.onkeydown = (event) => event.key === 'Enter' && submit();
+    input.onkeydown = (event) => { if (event.key === 'Enter') submit(); }; // returning false would block the delete key
     box.append(input);
     label.append(box);
     dialog.replaceChildren(el('h2', '', tr('add')), el('p', '', tr('addSub')), label, error,

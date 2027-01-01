@@ -277,7 +277,7 @@ export function createKeyPanel({ root, input, getPlatform, onMode, onClose, onRe
     name.setAttribute('aria-label', tr('hotName'));
     name.enterKeyHint = 'done';
     name.oninput = () => { draft.name = name.value; };
-    name.onkeydown = (event) => event.key === 'Enter' && name.blur();
+    name.onkeydown = (event) => { if (event.key === 'Enter') name.blur(); }; // returning false would block the delete key
     // The phone's keyboard needs the room of the keys while the name is typed.
     name.onfocus = () => {
       root.classList.add('naming');
