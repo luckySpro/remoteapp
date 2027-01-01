@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { hotkeyLabel, isSecurityKeys, orderKeys, parseHotkeys, presets, serializeHotkeys } from '../web/hotkeys.js';
+import { around, hotkeyLabel, isSecurityKeys, orderKeys, parseHotkeys, presets, serializeHotkeys } from '../web/hotkeys.js';
 
 test('the same keys give the same hotkey, whatever was pressed first', () => {
   assert.deepEqual(orderKeys(new Set(['ShiftLeft', 'ControlLeft']), 'KeyT'), ['ControlLeft', 'ShiftLeft', 'KeyT']);
@@ -35,4 +35,11 @@ test('only Windows gets Ctrl+Alt+Del in its own way', () => {
   assert.equal(isSecurityKeys(keys, 'windows'), true);
   assert.equal(isSecurityKeys(keys, 'linux'), false);
   assert.equal(isSecurityKeys([...keys.slice(0, 2), 'KeyA'], 'windows'), false);
+});
+
+test('the actions on a phone are the hotkeys for the whole computer', () => {
+  const names = (platform) => around(platform).map(({ id }) => id);
+  assert.deepEqual(names('windows'), ['switchApp', 'showDesktop', 'allWindows', 'screenshot', 'taskManager', 'security']);
+  assert.ok(names('macos').includes('missionControl'));
+  assert.ok(!names('linux').includes('copy'));
 });
