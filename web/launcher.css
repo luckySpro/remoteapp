@@ -164,6 +164,18 @@ body.ra-wait:has(#connection:is(.failed,.resume-needed)) .ra #raLoad{display:non
 .ra .skins{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
 .ra .skins button{display:grid;justify-items:center;gap:6px;padding:8px 2px;border-radius:min(var(--r-btn),12px);font-size:12px;color:var(--text2);text-align:center}
 .ra .skins button[aria-pressed=true]{background:var(--soft);color:var(--on-soft);font-weight:600}
+/* Its tiles press the buttons of the bar, which has no room on a phone */
+@media(pointer:coarse) and (max-width:760px),(pointer:coarse) and (max-height:500px){.ra #toolbar{display:none}}
+/* The actions on a phone come up from the edge where the thumb is */
+.ra dialog.actSheet{transform:none;margin:auto auto 0;max-width:none;width:min(560px,100vw);padding:18px 16px calc(18px + env(safe-area-inset-bottom));border-radius:var(--r-win) var(--r-win) 0 0}
+.ra .actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.ra .act{display:grid;justify-items:center;align-content:center;gap:6px;min-height:72px;padding:8px 2px;border-radius:min(var(--r-card),14px);background:var(--inset);color:var(--text2);font-size:12px;line-height:1.3;text-align:center}
+.ra .act:disabled{opacity:.45}
+.ra .act i{width:22px;height:22px}
+.ra .act:active,.ra .act[aria-pressed=true]{background:var(--soft);color:var(--on-soft)}
+.ra .touchway{display:grid;grid-template-columns:1fr auto;gap:8px 12px;align-items:center;margin:14px 0;padding:12px 14px}
+.ra .touchway p{grid-column:1/-1;font-size:12.5px;color:var(--text2)}
+.ra .touchway .seg button{min-height:34px;padding:4px 14px}
 @media(hover:hover){
 .ra .nav:hover,.ra .ib:hover,.ra .app:not([aria-selected=true]):hover{background:var(--soft);color:var(--on-soft)}
 .ra .winbox .quit{opacity:0;transition:opacity .12s}
@@ -335,6 +347,9 @@ body.ra-open #mouseDock{--dock-scale:1;left:calc(100% - 96px)}
 .ra .shot{aspect-ratio:2/1}
 .ra .shot :is(.tile,img.big){width:44px;height:44px;font-size:21px}
 .ra .apps{grid-template-columns:repeat(auto-fill,minmax(82px,1fr));margin-bottom:12px}
+}
+@media(min-width:560px) and (max-height:500px) and (pointer:coarse){
+.ra dialog.actSheet{margin:0 0 0 auto;width:min(400px,60vw);height:100dvh;max-height:none;padding:14px calc(14px + env(safe-area-inset-right)) 14px 14px;border-radius:var(--r-win) 0 0 var(--r-win)}
 }
 /* What is left beside an open keyboard */
 @media(min-width:560px) and (max-height:270px) and (pointer:coarse){

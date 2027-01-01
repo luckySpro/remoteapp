@@ -17,7 +17,7 @@ const pcPresets = [
 const PRESETS = {
   windows: [
     ...pcPresets,
-    ['showDesktop', M, 'KeyD'], ['ime', M, 'Space'], ['screenshot', M, S, 'KeyS'], ['taskManager', C, S, 'Escape'],
+    ['showDesktop', M, 'KeyD'], ['allWindows', M, 'Tab'], ['ime', M, 'Space'], ['screenshot', M, S, 'KeyS'], ['taskManager', C, S, 'Escape'],
     ['security', C, A, 'Delete'],
   ],
   linux: pcPresets,
@@ -31,6 +31,10 @@ const PRESETS = {
 
 export const systemOf = (platform) => (platform === 'windows' || platform === 'linux' ? platform : 'macos');
 export const presets = (platform) => PRESETS[systemOf(platform)].map(([id, ...keys]) => ({ id, keys }));
+
+/** Hotkeys that lead around the whole computer. The actions on a phone offer them as buttons. */
+const AROUND = ['showDesktop', 'allWindows', 'missionControl', 'switchApp', 'spotlight', 'screenshot', 'taskManager', 'forceQuit', 'security'];
+export const around = (platform) => presets(platform).filter(({ id }) => AROUND.includes(id));
 
 const LABELS = {
   Escape: 'Esc', Tab: 'Tab', Backspace: '⌫', Enter: '↵', Space: 'Space', Delete: 'Del', Insert: 'Ins', Home: 'Home', End: 'End',

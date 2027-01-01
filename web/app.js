@@ -13,6 +13,7 @@ import { initSession } from './session.js';
 import { installLauncher } from './launcher.js';
 import { tr } from './launcher-text.js';
 import { createWindowMap } from './window-map.js';
+import { isSecurityKeys } from './hotkeys.js';
 import { createMorph } from './morph.js';
 
 function measureViewerHz() {
@@ -1033,6 +1034,12 @@ function startViewer() {
       collapse(); // the tools would cover the keys
       $('dockKeyboard').click();
     },
+    sendHotkey: ({ keys }) => {
+      if (isSecurityKeys(keys, host?.platform)) input.sendSas();
+      else input.keyCombo(keys.slice(0, -1), keys.at(-1));
+    },
+    getTouch: () => (prefs?.touch === 'direct' ? 'direct' : 'mouse'),
+    setTouch: (way) => way !== (prefs?.touch === 'direct' ? 'direct' : 'mouse') && $('mouseButton').click(),
     getStats: async () => {
       const pc = getCurrent()?.pc;
       if (pc?.connectionState !== 'connected') return null;
