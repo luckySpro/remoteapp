@@ -3,6 +3,8 @@
 #include "tr_settings.h"
 #include "tr_host.h"
 #include "tr_capture_fit.h"
+#include "../../../shared/video_budget.h"
+#include "../../../shared/wire_frames.h"
 #include "tr_vdisp_state.h"
 #include "tr_update.h"
 #include "tr_audio.h"
@@ -58,12 +60,13 @@ typedef struct tr_session {
     size_t host_ip_count;
     bool direct;
     int fps;
+    tr_video_budget_t budget;
     uint32_t max_bitrate_bps;
     bool show_cursor;
     bool clipboard_ready;
+    atomic_bool clipboard_reset;
     uint64_t clipboard_revision;
-    bool cursor_shape_sent;
-    uint8_t cursor_shape;
+    atomic_uchar cursor_shape;
     bool audio_enabled;
     tr_codec_t codec;
     bool hdr_requested;
@@ -77,10 +80,13 @@ typedef struct tr_session {
     tailrtc_t *rtc;
     tr_capture_t *cap;
     tr_encoder_t *enc;
+    uint64_t last_content_us;
     tr_audio_t *audio;
     tr_input_t *input;
+    tr_wire_seq_t pointer_seq;
 
     pthread_mutex_t media_mu;
+    pthread_mutex_t capture_mu;
     pthread_cond_t capture_idle;
     unsigned captures_draining;
     pthread_t startup_thread;
@@ -105,7 +111,6 @@ typedef struct tr_session {
     char backend[64];
     char last_error[128];
     bool codec_renegotiate_sent;
-    uint32_t last_pointer_seq;
     tr_stylus_uinput_t stylus;
 } tr_session_t;
 
@@ -116,6 +121,11 @@ void tr_host_window_watch(tr_session_t *s);
 bool tr_host_screen_locker_running(void);
 void tr_host_window_stop(tr_session_t *s);
 void tr_host_handle_apps(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req);
+static inline void tr_host_set_capture_locked(tr_session_t *s, tr_capture_t *cap) {
+    pthread_mutex_lock(&s->capture_mu);
+    s->cap = cap;
+    pthread_mutex_unlock(&s->capture_mu);
+}
 
 struct tr_host_lock;
 void tr_host_lock_start(tr_host_t *host);
@@ -130,6 +140,7 @@ struct tr_host {
     uint64_t unlock_window_ms;
     bool unlock_busy;
     tr_host_config_t cfg;
+    bool tailvision;
     char web_dir[PATH_MAX];
     char hostname[128];
     const char *device_type;
@@ -162,6 +173,7 @@ struct tr_host {
     uint64_t update_checked_ms;
     bool update_refresh_requested;
     bool update_install_requested;
+    bool update_check_in_flight;
     char update_error[128];
     bool update_launching;
     uint64_t update_launch_ms;
@@ -185,6 +197,7 @@ struct tr_host {
     pthread_mutex_t reaper_mu;
     pthread_cond_t reaper_cv;
     bool reaper_stop;
+    bool reaper_wake;
     atomic_bool update_stop;
 };
 
@@ -213,7 +226,8 @@ void tr_host_sync_direct_mdns(tr_host_t *host);
 int tr_host_start_http(tr_host_t *host);
 
 /* tr_host_status.c */
-void tr_host_write_display_json(tr_jb_t *jb, const tr_display_t *d, bool hdr, tr_capture_backend_t backend);
+void tr_host_write_display_json(tr_jb_t *jb, const tr_display_t *d, bool hdr, tr_capture_backend_t backend, bool reconnect);
+void tr_host_request_update_refresh(tr_host_t *host);
 void tr_host_handle_status(tr_host_t *host, tailhttp_conn_t *conn,
                            const tailhttp_req_t *req, bool is_direct_req);
 void tr_host_handle_update_install(tr_host_t *host, tailhttp_conn_t *conn);
@@ -244,12 +258,13 @@ void tr_host_handle_offer(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
 
 /* tr_host_sessions.c */
 bool tr_host_parse_valid_fps(const tr_jv_t *v, int *out);
-bool tr_host_parse_bitrate_limit(const tr_jv_t *obj, uint32_t *out);
+bool tr_host_parse_budget(const tr_jv_t *body, bool enabled, tr_video_budget_t *budget);
+void tr_host_update_limit(tr_session_t *s, uint32_t width, uint32_t height);
 void tr_host_handle_control_state(tr_host_t *host, tailhttp_conn_t *conn,
                                   const tailhttp_req_t *req, bool is_direct_req);
 void tr_host_handle_session_routes(tr_host_t *host, tailhttp_conn_t *conn,
                                    const tailhttp_req_t *req, bool is_direct_req);
-void tr_host_handle_displays(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req);
+void tr_host_handle_displays(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req, bool is_direct_req);
 
 /* tr_host_transfer.c */
 void tr_host_handle_drop_target(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req);

@@ -366,6 +366,9 @@ final class PlatformStylusTests: XCTestCase {
         XCTAssertEqual(localPosted[2].type, .leftMouseDragged)
         XCTAssertEqual(localPosted[2].getDoubleValueField(.tabletEventPointPressure), 45000.0 / 65535.0, accuracy: 0.005)
         XCTAssertEqual(localPosted[3].type, .leftMouseUp)
+        let contactNumbers = localPosted[1...3].map { $0.getIntegerValueField(.mouseEventNumber) }
+        XCTAssertGreaterThan(contactNumbers[0], 0)
+        XCTAssertEqual(Set(contactNumbers).count, 1)
         XCTAssertTrue(daemonForwarded.isEmpty)
 
         // Also test real PrivilegedInputClient against non-existent socket does not invoke willSend

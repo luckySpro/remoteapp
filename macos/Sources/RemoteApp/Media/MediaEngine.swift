@@ -5,6 +5,7 @@ import Foundation
 struct MediaTransportOfferOptions {
     var sdp: String
     var fps: Int
+    var dataSaver: Bool = false
     var maxBitrateMbps: Int? = nil
     var codec: String? = nil
     var preferredCodec: String? = nil
@@ -29,6 +30,9 @@ struct MediaTransportSessionSnapshot {
     let height: Int?
     let framesEncoded: Int?
     let fps: Double?
+    var dataSaver: Bool?
+    var encoderFallbackReason: String?
+    var qualityFields: [String: Any] = [:]
 }
 
 @MainActor
@@ -171,10 +175,11 @@ final class MediaEngine {
     }
 
     var supportedCodecs: [String] { backend.supportedCodecs }
+    func capture(sessionID: String) -> MediaCapture? { sessions[sessionID]?.capture }
     var sessionCount: Int { sessions.count }
     var lastSessionError: String?
 
-    func sessionSummaries() async -> [[String: Any]] {
+    func sessionSummaries(displayKey: (CGDirectDisplayID) -> String) async -> [[String: Any]] {
         var summaries: [[String: Any]] = []
         for (id, session) in Array(sessions).insertionSorted(by: { $0.key < $1.key }) {
             let snap = await session.transport.snapshot()
@@ -185,6 +190,14 @@ final class MediaEngine {
                 "connectionState": snap.connectionState,
                 "iceState": snap.iceState
             ]
+            summary.merge(snap.qualityFields) { _, new in new }
+            summary["displayId"] = displayKey(session.displayID)
+            if session.capture.nativePixelSize.width > 0 {
+                summary["sourceWidth"] = session.capture.nativePixelSize.width
+                summary["sourceHeight"] = session.capture.nativePixelSize.height
+            }
+            if let saver = snap.dataSaver { summary["dataSaver"] = saver }
+            if let reason = snap.encoderFallbackReason { summary["encoderFallbackReason"] = reason }
             if let encoder = snap.encoder { summary["encoder"] = encoder }
             if let width = snap.width { summary["width"] = width }
             if let height = snap.height { summary["height"] = height }
@@ -242,7 +255,8 @@ final class MediaEngine {
         return .forbidden
     }
 
-    func answer(sdp: String, displayID: CGDirectDisplayID, fps: Int, maxBitrateMbps: Int? = nil, showCursor: Bool = false, codec: String?,
+    func answer(sdp: String, displayID: CGDirectDisplayID, fps: Int, dataSaver: Bool = false,
+                maxBitrateMbps: Int? = nil, showCursor: Bool = false, codec: String?,
                 preferredCodec: String? = nil, hdr: Bool = false, hevcLevel: Int? = nil, maxCaptureSize: (width: Int, height: Int)? = nil, audio: Bool, hostIPs: [String], viewer: TSAccess.Node?, direct: Bool = false, ownerClientIP: String? = nil, switchDirection: Bool, clientID: String? = nil, trace: Bool = false, paused: Bool = false) async throws -> (sessionID: String, sdp: String) {
         let id = UUID().uuidString
         let transport = try backend.makeSession()
@@ -290,6 +304,7 @@ final class MediaEngine {
             let options = MediaTransportOfferOptions(
                 sdp: sdp,
                 fps: fps,
+                dataSaver: dataSaver,
                 maxBitrateMbps: maxBitrateMbps,
                 codec: codec,
                 preferredCodec: preferredCodec,
@@ -314,13 +329,13 @@ final class MediaEngine {
         }
     }
 
-    func updateStream(sessionID: String, maxBitrateMbps: Int?, updateBitrate: Bool, fps: Int?, showCursor: Bool? = nil,
+    func updateStream(sessionID: String, dataSaver: Bool? = nil, maxBitrateMbps: Int?, updateBitrate: Bool, fps: Int?, showCursor: Bool? = nil,
                       updateMaxSize: Bool = false, maxSize: (width: Int, height: Int)? = nil) async throws -> Bool {
         guard let session = sessions[sessionID] else { return false }
         if fps != nil || showCursor != nil || updateMaxSize {
             return try await session.serializedSwitch { [weak self] in
                 guard let self, self.sessions[sessionID] === session else { return false }
-                guard session.transport.updateStream(maxBitrateMbps: maxBitrateMbps, updateBitrate: updateBitrate, fps: fps) else {
+                guard session.transport.updateStream(dataSaver: dataSaver, maxBitrateMbps: maxBitrateMbps, updateBitrate: updateBitrate, fps: fps) else {
                     return false
                 }
                 try await session.waitUntilPrepared()
@@ -329,10 +344,11 @@ final class MediaEngine {
                 return true
             }
         }
-        return session.transport.updateStream(maxBitrateMbps: maxBitrateMbps, updateBitrate: updateBitrate, fps: fps)
+        return session.transport.updateStream(dataSaver: dataSaver, maxBitrateMbps: maxBitrateMbps, updateBitrate: updateBitrate, fps: fps)
     }
 
-    func switchDisplay(sessionID: String, displayID: CGDirectDisplayID, maxBitrateMbps: Int?, updateBitrate: Bool,
+    func switchDisplay(sessionID: String, displayID: CGDirectDisplayID, dataSaver: Bool? = nil,
+                       maxBitrateMbps: Int?, updateBitrate: Bool,
                        fps: Int?, showCursor: Bool? = nil, crop: WindowCrop? = nil) async throws -> Bool {
         guard let session = sessions[sessionID] else { return false }
         return try await session.serializedSwitch { [weak self] in
@@ -348,7 +364,7 @@ final class MediaEngine {
                 try await session.capture.switchDisplay(to: displayID, fps: fps, showCursor: showCursor)
             }
             guard self.sessions[sessionID] === session else { return false }
-            guard session.transport.updateStream(maxBitrateMbps: maxBitrateMbps, updateBitrate: updateBitrate, fps: fps) else {
+            guard session.transport.updateStream(dataSaver: dataSaver, maxBitrateMbps: maxBitrateMbps, updateBitrate: updateBitrate, fps: fps) else {
                 return false
             }
             session.setDisplay(displayID)
@@ -361,6 +377,11 @@ final class MediaEngine {
 
     func setPaused(_ paused: Bool, sessionID: String) {
         sessions[sessionID]?.capture.setPaused(paused)
+    }
+
+    func modeNeedsReconnect(sessionID: String, displayID: CGDirectDisplayID, width: Int, height: Int) -> Bool {
+        guard let session = sessions[sessionID], session.displayID == displayID else { return false }
+        return session.capture.exceedsCodecLevel(width: width, height: height)
     }
 
     func refreshDisplayGeometry(displayID: CGDirectDisplayID) async {
@@ -535,7 +556,7 @@ private final class ActiveSession {
     private var cursorTask: Task<Void, Never>?
     private var windowTask: Task<Void, Never>?
     var displayKey: (CGDirectDisplayID) -> String = { String($0) }
-    private var lastCursorShape: String = "default"
+    private var lastCursorShape: String?
 
     init(transport: TailRTCSession, capture: MediaCapture, displayID: CGDirectDisplayID, viewer: TSAccess.Node?, direct: Bool, ownerClientIP: String? = nil, clientID: String? = nil) {
         self.transport = transport
@@ -736,7 +757,6 @@ private final class ActiveSession {
         transport.onConnected = { [weak self] in
             guard let self, !self.closed, !self.connected else { return }
             self.connected = true
-            self.startCursorPolling()
             if self.captureStarted {
                 self.capture.requestKeyframe()
                 self.didStart?()
@@ -752,6 +772,10 @@ private final class ActiveSession {
             }
         }
         transport.inputSession = controls
+        transport.onDataChannelOpen = { [weak self] label in
+            guard let self, !self.closed, label == "input" else { return }
+            self.startCursorPolling()
+        }
         transport.onDataChannelMessage = { [weak self] data in
             guard let self, !self.closed else { return }
             if data == Self.pictureReady {
@@ -800,17 +824,25 @@ private final class ActiveSession {
         }
     }
 
+    private func syncCursorShape() {
+        let shape = MediaEngine.currentCursorShape()
+        if shape != lastCursorShape,
+           let frame = MediaEngine.cursorFrames[shape],
+           transport.sendDataChannelBinary(frame) {
+            lastCursorShape = shape
+        }
+    }
+
     private func startCursorPolling() {
-        guard cursorTask == nil else { return }
+        lastCursorShape = nil
         MediaEngine.resetCursorShapeCache()
+        syncCursorShape()
+        guard cursorTask == nil else { return }
         cursorTask = Task { @MainActor [weak self] in
-            while let self, !Task.isCancelled, !self.closed {
-                let shape = MediaEngine.currentCursorShape()
-                if shape != self.lastCursorShape {
-                    self.lastCursorShape = shape
-                    self.sendBinary(BinaryControlFrame.encodeCursorShape(shape))
-                }
+            while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(25))
+                guard let self, !self.closed else { return }
+                self.syncCursorShape()
             }
         }
     }

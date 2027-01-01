@@ -81,6 +81,8 @@ set(TAILRTC_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(TAILRTC_DTLS_SERVER_ONLY ON CACHE BOOL "" FORCE)
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../tailrtc" "${CMAKE_CURRENT_BINARY_DIR}/tailrtc")
 
+add_subdirectory("../tailvision" "${CMAKE_CURRENT_BINARY_DIR}/tailvision")
+
 add_library(rtc STATIC
   host/json/Json.cpp
   host/input/Stylus.cpp
@@ -95,7 +97,7 @@ target_include_directories(rtc PRIVATE ../shared)
 set_target_properties(rtc PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
 target_compile_definitions(rtc PUBLIC _WIN32_WINNT=0x0A00)
 target_compile_options(rtc PUBLIC /utf-8)
-target_link_libraries(rtc PUBLIC media tailrtc ws2_32 iphlpapi avrt
+target_link_libraries(rtc PUBLIC media tailrtc tailvision ws2_32 iphlpapi avrt
   ole32 oleaut32 crypt32 bcrypt advapi32 shell32 user32 gdi32 shlwapi uuid mf mfplat mfuuid d3dcompiler dwmapi winmm wtsapi32)
 
 if(MSVC)
@@ -164,7 +166,7 @@ add_library(host STATIC
   host/VirtualDisplay.cpp
   host/VirtualDisplayPackage.cpp
 )
-target_link_libraries(host PUBLIC rtc winhttp wtsapi32 wintrust version setupapi cfgmgr32 newdev windowscodecs powrprof gdiplus)
+target_link_libraries(host PUBLIC rtc winhttp wtsapi32 userenv wintrust version setupapi cfgmgr32 newdev windowscodecs powrprof gdiplus)
 set_target_properties(host PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
 
 add_executable(RemoteApp WIN32
@@ -240,6 +242,10 @@ if(REMOTEAPP_BUILD_TESTS)
   target_link_libraries(test_software_pipeline PRIVATE media gdi32 user32)
   add_test(NAME test_software_pipeline COMMAND test_software_pipeline)
 
+  add_executable(test_hevc_vui tests/test_hevc_vui.cpp)
+  target_include_directories(test_hevc_vui PRIVATE host)
+  add_test(NAME test_hevc_vui COMMAND test_hevc_vui)
+
   add_executable(test_encoder_async tests/test_encoder_async.cpp)
   target_link_libraries(test_encoder_async PRIVATE media)
   add_test(NAME test_encoder_async COMMAND test_encoder_async)
@@ -255,6 +261,13 @@ if(REMOTEAPP_BUILD_TESTS)
   add_executable(test_lzma_bcj tests/test_lzma_bcj.cpp installer/LzmaBcj.c)
   set_target_properties(test_lzma_bcj PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
   add_test(NAME test_lzma_bcj COMMAND test_lzma_bcj)
+
+  add_executable(test_tar_unpack tests/test_tar_unpack.cpp installer/TarUnpack.c)
+  target_include_directories(test_tar_unpack PRIVATE host)
+  target_compile_definitions(test_tar_unpack PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+  target_link_libraries(test_tar_unpack PRIVATE advapi32 bcrypt wtsapi32)
+  set_target_properties(test_tar_unpack PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
+  add_test(NAME test_tar_unpack COMMAND test_tar_unpack)
   set(Python3_FIND_STRATEGY LOCATION)
   set(Python3_FIND_REGISTRY NEVER)
   find_package(Python3 COMPONENTS Interpreter REQUIRED)
@@ -321,6 +334,10 @@ if(REMOTEAPP_BUILD_TESTS)
   target_link_libraries(test_privileged_boundaries PRIVATE host)
   add_test(NAME test_privileged_boundaries COMMAND test_privileged_boundaries)
 
+  add_executable(test_firewall_sync tests/test_firewall_sync.cpp)
+  target_link_libraries(test_firewall_sync PRIVATE host)
+  add_test(NAME test_firewall_sync COMMAND test_firewall_sync)
+
   add_executable(test_peers_auth tests/test_peers_auth.cpp)
   target_link_libraries(test_peers_auth PRIVATE host)
   add_test(NAME test_peers_auth COMMAND test_peers_auth)
@@ -341,8 +358,16 @@ if(REMOTEAPP_BUILD_TESTS)
   target_link_libraries(test_wgc_seh PRIVATE media)
   add_test(NAME test_wgc_seh COMMAND test_wgc_seh)
 
+  add_executable(test_wgc_bridge tests/test_wgc_bridge.cpp)
+  target_link_libraries(test_wgc_bridge PRIVATE media)
+  add_test(NAME test_wgc_bridge COMMAND test_wgc_bridge)
+
+  add_executable(test_desktop_rotation tests/test_desktop_rotation.cpp)
+  target_link_libraries(test_desktop_rotation PRIVATE media)
+  add_test(NAME test_desktop_rotation COMMAND test_desktop_rotation)
+
   if(MSVC)
-    foreach(_tv_test test_json test_capture_fit test_software_pipeline test_encoder_async test_transfer_path test_tailopus test_lzma_bcj test_wake_on_lan test_direct_network test_easytier test_plugins test_input test_stylus test_wheel test_tailnet_serve test_session_bitrate test_transfer_download test_privileged_boundaries test_peers_auth test_peer_discovery test_privacy test_wgc_seh)
+    foreach(_tv_test test_json test_capture_fit test_software_pipeline test_hevc_vui test_encoder_async test_transfer_path test_tailopus test_lzma_bcj test_tar_unpack test_wake_on_lan test_direct_network test_easytier test_plugins test_input test_stylus test_wheel test_tailnet_serve test_session_bitrate test_transfer_download test_privileged_boundaries test_firewall_sync test_peers_auth test_peer_discovery test_privacy test_wgc_seh test_wgc_bridge test_desktop_rotation)
       target_compile_options(${_tv_test} PRIVATE /utf-8)
     endforeach()
   endif()

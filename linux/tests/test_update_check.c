@@ -118,18 +118,18 @@ static void test_manifest_parsing(void) {
         "    \"linux-deb-amd64\": {"
         "      \"version\": \"2.2.0\","
         "      \"urls\": [\"https://github.com/luckySpro/remoteapp/releases/download/v2.2.0/remoteapp_2.2.0_amd64.deb\"],"
-        "      \"sha256\": \"fedcba9876543210\""
+        "      \"sha256\": \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdeg\""
         "    },"
         "    \"linux-deb-arm64\": {"
         "      \"version\": \"2.2.1\","
         "      \"urls\": [\"https://github.com/luckySpro/remoteapp/releases/download/v2.2.1/remoteapp_2.2.1_arm64.deb\"],"
-        "      \"sha256\": \"1122334455667788\""
+        "      \"sha256\": \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\""
         "    }"
         "  }"
         "}";
     CHECK(tr_update_parse_manifest(full_json, strlen(full_json), "2.1.0", &info));
     CHECK(info.available == true);
-    CHECK((tr_update_platform_key() != NULL) ? (info.pkg_url[0] != '\0') : (info.pkg_url[0] == '\0'));
+    CHECK((info.pkg_url[0] != '\0') == (info.sha256[0] != '\0'));
 
     CHECK(tr_update_parse_manifest_for_platform(full_json, strlen(full_json), "2.1.0", "linux-arch-x86_64", &info));
     CHECK(info.available == true);
@@ -143,7 +143,7 @@ static void test_manifest_parsing(void) {
     CHECK(tr_update_parse_manifest_for_platform(full_json, strlen(full_json), "2.1.0", "linux-deb-amd64", &info));
     CHECK(info.available == true);
     CHECK(strcmp(info.latest, "2.2.0") == 0);
-    CHECK(strcmp(info.pkg_url, "https://github.com/luckySpro/remoteapp/releases/download/v2.2.0/remoteapp_2.2.0_amd64.deb") == 0);
+    CHECK(info.pkg_url[0] == '\0');
     CHECK(info.sha256[0] == '\0');
 
     CHECK(tr_update_parse_manifest_for_platform(full_json, strlen(full_json), "2.2.0", "linux-deb-arm64", &info));
@@ -173,6 +173,7 @@ static void test_manifest_parsing(void) {
     CHECK(tr_update_parse_manifest_for_platform(plat_override, strlen(plat_override), "2.1.0", "linux-arch-x86_64", &info));
     CHECK(info.available == true);
     CHECK(strcmp(info.latest, "2.2.3") == 0);
+    CHECK(info.pkg_url[0] == '\0' && info.sha256[0] == '\0');
 
     /* Unsafe releaseUrl is ignored and falls back to GitHub tag URL */
     const char *unsafe_url_json =
@@ -192,9 +193,8 @@ static void test_manifest_parsing(void) {
 
 static void test_command_formatting(void) {
     char cmd[768];
-    const char *good_sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789ABCDEF";
+    const char *good_sha = "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF";
 
-    /* Arch: downloads into private mktemp -d, verifies sha256sum when provided, installs local file with pacman -U */
     CHECK(tr_update_format_command_for_platform(
         "2.2.0",
         "https://github.com/luckySpro/remoteapp/releases/download/v2.2.0/remoteapp-2.2.0-1-x86_64.pkg.tar.zst?download=1",
@@ -212,41 +212,41 @@ static void test_command_formatting(void) {
     CHECK(strstr(cmd, "systemctl --user reenable remoteapp-host.service") != NULL);
     CHECK(strstr(cmd, "systemctl --user restart remoteapp-host.service") != NULL);
 
-    /* Arch without sha256 or with malformed/injection sha256 omits sha256sum cleanly */
-    CHECK(tr_update_format_command_for_platform(
-        "2.2.0", NULL, "bad;rm -rf /", "linux-arch-x86_64", cmd, sizeof(cmd)));
-    CHECK(strstr(cmd, "d=$(mktemp -d)") != NULL);
-    CHECK(strstr(cmd, "/tmp/remoteapp") == NULL);
-    CHECK(strstr(cmd, "sha256sum") == NULL);
-    CHECK(strstr(cmd, "rm -rf /") == NULL);
-    CHECK(strstr(cmd, "sudo pacman -U \"$f\"") != NULL);
+    const char *hashes[] = { NULL, "", "0123",
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0",
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdeg" };
+    const char *platforms[] = { "linux-arch-x86_64", "linux-deb-amd64", "linux-deb-arm64" };
+    for (size_t i = 0; i < sizeof(platforms) / sizeof(platforms[0]); ++i) {
+        for (size_t j = 0; j < sizeof(hashes) / sizeof(hashes[0]); ++j) {
+            cmd[0] = 'x';
+            CHECK(!tr_update_format_command_for_platform("2.2.0", NULL, hashes[j], platforms[i], cmd, sizeof(cmd)));
+            CHECK(cmd[0] == '\0');
+        }
+    }
 
-    /* Single quote in pkg URL is rejected and falls back to canonical GitHub URL */
     CHECK(!tr_update_is_safe_url("https://github.com/luckySpro/remoteapp/releases/download/v2.2.0/a'b.pkg.tar.zst"));
     CHECK(tr_update_format_command_for_platform(
         "2.2.0",
         "https://github.com/luckySpro/remoteapp/releases/download/v2.2.0/a'b.pkg.tar.zst",
-        NULL,
+        good_sha,
         "linux-arch-x86_64",
         cmd, sizeof(cmd)));
     CHECK(strstr(cmd, "a'b") == NULL);
     CHECK(strstr(cmd, "'https://github.com/luckySpro/remoteapp/releases/download/v2.2.0/remoteapp-2.2.0-1-x86_64.pkg.tar.zst'") != NULL);
 
-    /* Untrusted / shell-injection pkg URL falls back to canonical GitHub URL */
     CHECK(tr_update_format_command_for_platform(
         "2.2.0",
         "https://evil.example.com/pkg;rm -rf /",
-        NULL,
+        good_sha,
         "linux-arch-x86_64",
         cmd, sizeof(cmd)));
     CHECK(strstr(cmd, "evil.example.com") == NULL);
     CHECK(strstr(cmd, "'https://github.com/luckySpro/remoteapp/releases/download/v2.2.0/remoteapp-2.2.0-1-x86_64.pkg.tar.zst'") != NULL);
 
-    /* Debian/Ubuntu amd64: private mktemp -d + trusted URL + sha256sum + apt-get install */
     CHECK(tr_update_format_command_for_platform(
         "2.4.0",
         "https://github.com/luckySpro/remoteapp/releases/download/v2.4.0/RemoteApp-2.4.0-linux-amd64.deb",
-        good_sha,
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
         "linux-deb-amd64",
         cmd, sizeof(cmd)));
     CHECK(strstr(cmd, "d=$(mktemp -d)") != NULL);
@@ -260,11 +260,10 @@ static void test_command_formatting(void) {
     CHECK(strstr(cmd, "systemctl --user reenable remoteapp-host.service") != NULL);
     CHECK(strstr(cmd, "systemctl --user restart remoteapp-host.service") != NULL);
 
-    /* Debian/Ubuntu arm64: untrusted URL falls back to canonical GitHub arm64 .deb URL */
     CHECK(tr_update_format_command_for_platform(
         "2.4.0",
         "https://evil.example.com/bad.deb",
-        NULL,
+        good_sha,
         "linux-deb-arm64",
         cmd, sizeof(cmd)));
     CHECK(strstr(cmd, "evil.example.com") == NULL);
@@ -274,21 +273,19 @@ static void test_command_formatting(void) {
     CHECK(strstr(cmd, "'https://github.com/luckySpro/remoteapp/releases/download/v2.4.0/RemoteApp-2.4.0-linux-arm64.deb'") != NULL);
     CHECK(strstr(cmd, "sudo apt-get install -y \"$f\"") != NULL);
 
-    /* Default platform key is either a supported key or NULL on unsupported distros */
     const char *plat = tr_update_platform_key();
     if (plat) {
         CHECK(strcmp(plat, "linux-arch-x86_64") == 0 ||
               strcmp(plat, "linux-deb-amd64") == 0 ||
               strcmp(plat, "linux-deb-arm64") == 0);
-        CHECK(tr_update_format_command("2.4.0", NULL, NULL, cmd, sizeof(cmd)));
+        CHECK(tr_update_format_command("2.4.0", NULL, good_sha, cmd, sizeof(cmd)));
         CHECK(strstr(cmd, "systemctl --user restart remoteapp-host.service") != NULL);
     } else {
-        CHECK(!tr_update_format_command("2.4.0", NULL, NULL, cmd, sizeof(cmd)));
+        CHECK(!tr_update_format_command("2.4.0", NULL, good_sha, cmd, sizeof(cmd)));
     }
 
-    /* Invalid version fails */
-    CHECK(!tr_update_format_command("2.2.0;id", NULL, NULL, cmd, sizeof(cmd)));
-    CHECK(!tr_update_format_command("", NULL, NULL, cmd, sizeof(cmd)));
+    CHECK(!tr_update_format_command_for_platform("2.2.0;id", NULL, good_sha, platforms[0], cmd, sizeof(cmd)));
+    CHECK(!tr_update_format_command_for_platform("", NULL, good_sha, platforms[0], cmd, sizeof(cmd)));
 }
 
 typedef struct {
@@ -355,9 +352,8 @@ static void write_exec_script(const char *path, const char *body) {
 
 typedef struct {
     int srv_fd;
-    atomic_bool allow_manifest;
-    atomic_int release;
-    atomic_bool stop;
+    atomic_bool allow_manifest, stop;
+    atomic_int release, req_count;
 } manifest_srv_ctx_t;
 
 static void *manifest_server_thread(void *arg) {
@@ -372,16 +368,22 @@ static void *manifest_server_thread(void *arg) {
         if (poll(&pfd, 1, 50) <= 0) continue;
         int cfd = accept(ctx->srv_fd, NULL, NULL);
         if (cfd < 0) continue;
+        atomic_fetch_add(&ctx->req_count, 1);
         char req_buf[1024];
         (void)recv(cfd, req_buf, sizeof(req_buf), 0);
         while (!atomic_load(&ctx->allow_manifest) && !atomic_load(&ctx->stop)) nap_ms(20);
         if (!atomic_load(&ctx->stop)) {
-            char advancing_body[256];
+            char advancing_body[512];
             const char *body = kBody;
             int release = atomic_load(&ctx->release);
             if (release) {
-                snprintf(advancing_body, sizeof(advancing_body), "{\"version\":\"%s\"}",
-                         release == 231 ? "2.3.1" : "2.4.0");
+                const char *sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+                snprintf(advancing_body, sizeof(advancing_body),
+                         "{\"version\":\"%s\",\"platforms\":{"
+                         "\"linux-arch-x86_64\":{\"sha256\":\"%s\"},"
+                         "\"linux-deb-amd64\":{\"sha256\":\"%s\"},"
+                         "\"linux-deb-arm64\":{\"sha256\":\"%s\"}}}",
+                         release == 231 ? "2.3.1" : "2.4.0", sha, sha, sha);
                 body = advancing_body;
             }
             char resp[2048];
@@ -514,7 +516,7 @@ static void cleanup_http_contract(void) {
     }
     if (g_http_cleanup.tmpdir[0]) {
         static const char *const kFiles[] = {
-            "launched", "fail_term", "settings.json",
+            "launched", "fail_term", "settings.json", "local.key", "local.key.lock",
             "bin/omarchy-launch-floating-terminal-with-presentation", "bin/curl",
             "web/index.html"
         };
@@ -566,6 +568,7 @@ static void test_http_update_contract(const char *host_bin) {
     uint16_t host_port = bind_ephemeral_port(NULL);
 
     atomic_store(&g_http_cleanup.mctx.allow_manifest, false);
+    atomic_store(&g_http_cleanup.mctx.req_count, 0);
     atomic_store(&g_http_cleanup.mctx.stop, false);
     CHECK(pthread_create(&g_http_cleanup.mth, NULL, manifest_server_thread, &g_http_cleanup.mctx) == 0);
     g_http_cleanup.mth_started = true;
@@ -618,22 +621,22 @@ static void test_http_update_contract(const char *host_bin) {
     CHECK(http_req(host_port, "POST", "/api/auth", origin, NULL, "{\"token\":\"TEST12\"}",
                    resp, sizeof(resp), &body) == 200);
 
-    /* Idle /api/status omits "available" and /api/update/install returns 409 */
+    /* Passive /api/status omits "available", /api/update/install returns 409, and neither triggers a fetch */
     CHECK(http_req(host_port, "GET", "/api/status", NULL, "TEST12", NULL,
                    resp, sizeof(resp), &body) == 200);
     tr_jv_t *root = tr_json_parse(body, strlen(body));
     CHECK(root != NULL);
     const tr_jv_t *upd = tr_jv_get(root, "update");
-    CHECK(upd != NULL);
-    CHECK(strcmp(tr_jv_str(tr_jv_get(upd, "state"), ""), "idle") == 0);
+    CHECK(upd != NULL && strcmp(tr_jv_str(tr_jv_get(upd, "state"), ""), "idle") == 0);
     CHECK(tr_jv_get(upd, "available") == NULL);
     tr_json_free(root);
 
     CHECK(http_req(host_port, "POST", "/api/update/install", origin, "TEST12", NULL,
                    resp, sizeof(resp), &body) == 409);
-
-    /* Release manifest and wait for update availability */
+    nap_ms(300);
+    CHECK(atomic_load(&g_http_cleanup.mctx.req_count) == 0);
     atomic_store(&g_http_cleanup.mctx.allow_manifest, true);
+    CHECK(http_req(host_port, "GET", "/", NULL, "TEST12", NULL, resp, sizeof(resp), &body) == 200);
     bool got_avail = false;
     for (int i = 0; i < 80; ++i) {
         st = http_req(host_port, "GET", "/api/status", NULL, "TEST12", NULL,
@@ -654,6 +657,7 @@ static void test_http_update_contract(const char *host_bin) {
         nap_ms(50);
     }
     CHECK(got_avail);
+    CHECK(atomic_load(&g_http_cleanup.mctx.req_count) == 1);
 
     /* Wrong Origin is rejected even when authenticated */
     CHECK(http_req(host_port, "POST", "/api/update/install", "http://evil.example", "TEST12", NULL,

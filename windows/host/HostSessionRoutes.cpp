@@ -41,7 +41,17 @@ bool parseBitrateLimit(JsonVal body, int& out, std::string* err = nullptr) {
     out = int(std::clamp(value.num(), 1., 50.)) * 1000000;
     return true;
 }
+bool parseQualityMode(JsonVal body, std::optional<bool>& mode, std::string* err) {
+    if (!tailVisionEnabled() || body["dataSaver"].isNull()) return true;
+    if (!body["dataSaver"].isBool()) {
+        if (err) *err = "Invalid video settings";
+        return false;
+    }
+    mode = body.boolean("dataSaver");
+    return true;
+}
 struct StreamOptions {
+    std::optional<bool> dataSaver;
     std::optional<int> fps;
     std::optional<int> cap;
     std::optional<bool> showCursor;
@@ -53,7 +63,8 @@ bool parseStreamOptions(JsonVal body, StreamOptions& out, std::string* err = nul
         if (!parseFrameRate(body["fps"], v, err)) return false;
         out.fps = v;
     }
-    if (body.boolean("updateBitrate", false)) {
+    if (!parseQualityMode(body, out.dataSaver, err)) return false;
+    if (out.dataSaver || body.boolean("updateBitrate", false)) {
         int v = 0;
         if (!parseBitrateLimit(body, v, err)) return false;
         out.cap = v;
@@ -147,7 +158,9 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
         if (!offer.isObject()) return replyError(res, "Expected an offer object", 400);
         std::string parseErr;
         int fps = 60, cap = 50000000;
-        if (!parseFrameRate(offer["fps"], fps, &parseErr) || !parseBitrateLimit(offer, cap, &parseErr))
+        std::optional<bool> saver;
+        if (!parseFrameRate(offer["fps"], fps, &parseErr) || !parseBitrateLimit(offer, cap, &parseErr) ||
+            !parseQualityMode(offer, saver, &parseErr))
             return replyError(res, parseErr, 400);
 
         std::string dns, key, idErr;
@@ -268,7 +281,7 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
         if (offer.boolean("paused", false)) session->setPaused(true);
         std::string sdp, ansErr;
         if (!session->answer(offer.str("sdp"), hostIPs, offer.boolean("audio",false), sdp, ansErr,
-                             codec, preferred, isDirect, hevcLevel, maxWidth, maxHeight, hdr)) {
+                             codec, preferred, isDirect, hevcLevel, maxWidth, maxHeight, hdr, saver.value_or(false))) {
             return failOffer(ansErr.empty() ? "Session offer failed" : ansErr);
         }
         std::vector<std::shared_ptr<Session>> displaced;
@@ -334,7 +347,7 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
             StreamOptions opts;
             std::string parseErr;
             if (!parseStreamOptions(bodyDoc.root(), opts, &parseErr)) return replyError(res, parseErr, 400);
-            if (!session->updateStream(opts.fps, opts.cap, opts.showCursor, &parseErr, opts.maxSize)) return replyError(res, parseErr, 400);
+            if (!session->updateStream(opts.fps, opts.cap, opts.showCursor, &parseErr, opts.maxSize, opts.dataSaver)) return replyError(res, parseErr, 400);
             if (const auto paused = bodyDoc.root()["paused"]; paused.isBool()) session->setPaused(paused.boolean());
             auto doc = MutJsonDoc::object();
             if (opts.maxSize) doc.root().set("maxSizeApplied", true);
@@ -372,7 +385,7 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
             if (d == outputs.end()) return replyError(res, "Display unavailable", 404);
             Display targetDisplay = *d;
             targetDisplay.crop = area;
-            if (!session->switchDisplay(targetDisplay, opts.fps, opts.cap, opts.showCursor, std::nullopt, window)) {
+            if (!session->switchDisplay(targetDisplay, opts.fps, opts.cap, opts.showCursor, std::nullopt, opts.dataSaver, std::nullopt, window)) {
                 return replyError(res, session->expired() ? "Session closed" : "Could not switch display",
                                   session->expired() ? 404 : 500);
             }
@@ -441,6 +454,7 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
                   .set("totalEncodeTime", s.seconds)
                   .set("error", s.error);
         if (!s.errorCode.empty()) doc.root().set("errorCode", s.errorCode);
+        if (tailVisionEnabled()) doc.root().set("dataSaver", s.motionLimit.load() != 0);
         if (!networkPath.empty()) doc.root().set("networkPath", networkPath);
         reply(res, doc);
     };

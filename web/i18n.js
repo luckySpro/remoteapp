@@ -1,4 +1,4 @@
-export const I18N_VERSION = '9cedcfdde9c2';
+export const I18N_VERSION = '7408cd8b10f9';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -56,6 +56,9 @@ const EN_DICT = {
   "conn.diagIce": "Connecting to host…",
   "conn.diagNoVideo": "Connected · waiting for video…",
   "conn.diagDecode": "Connected · starting video…",
+  "conn.resumeTitle": "Video paused by browser",
+  "conn.resumeSub": "Tap anywhere to resume.",
+  "conn.resumeButton": "Resume video",
   "conn.addVirtual": "Add virtual display",
   "conn.sameDevice": "This is your own desktop. Choose another desktop from the RemoteApp menu.",
   "conn.displayGone": "This display is no longer connected.",
