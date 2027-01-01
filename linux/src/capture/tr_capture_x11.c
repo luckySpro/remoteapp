@@ -515,7 +515,7 @@ static void *x11_capture_thread_main(void *arg) {
         }
 
         bool emitted_content = false;
-        if (!has_prev || wake_immediate || now_us >= next_capture_us) {
+        if (!has_prev || wake_immediate || settle_req || now_us >= next_capture_us) {
             uint64_t packed = atomic_load(&cap->region);
             int reg_x = (int)((packed >> 48) & 0xFFFFu);
             int reg_y = (int)((packed >> 32) & 0xFFFFu);
