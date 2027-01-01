@@ -3,6 +3,7 @@
 #include "input/Stylus.h"
 #include "media/DesktopSync.h"
 #include "Service.h"
+#include "SettingsStore.h"
 #include "VirtualDisplay.h"
 #include "media/VirtualDisplayPolicy.h"
 #include "WakeOnLAN.h"
@@ -184,7 +185,7 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
     auto& lastSessionErrorAtMs = state.lastSessionErrorAtMs;
     auto& restorePending = state.restorePending;
     auto& idleSince = state.idleSince;
-    auto ownerOf = [isDirect](const Req& r) { return isDirect ? r.authorizationId : peerIP(r); };
+    auto ownerOf = [isDirect](const Req& r) { return isDirect ? directPeerIP(r) : peerIP(r); };
     auto writeLanList = [](MutJsonVal arr, const std::vector<LanInterface>& lans) {
         for (const auto& iface : lans) {
             auto row = arr.pushObj();
@@ -197,15 +198,14 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
     srv.Get("/api/device", [&, ownerOf, isDirect, writeLanList](const Req& r, Res& res){
         const std::string caller = ownerOf(r);
         bool viewing = false;
-        std::string devId;
-        {
+        if (!caller.empty()) {
             std::lock_guard lock(mutex);
-            devId = directCfg.deviceId;
             for (const auto& [sid, active] : sessions) {
-                if (!caller.empty() && active.owner == caller) { viewing = true; break; }
+                if (active.owner == caller) { viewing = true; break; }
             }
         }
         auto doc = MutJsonDoc::object();
+        const std::string devId = settings::loadOrCreateDeviceId();
         doc.root().set("service", "remoteapp");
         if (!devId.empty()) doc.root().set("deviceId", devId);
         doc.root().set("name", deviceName())
@@ -254,7 +254,6 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
             netError = net.error;
             sessionRows.reserve(sessions.size());
             for (const auto& [sid, active] : sessions) {
-                if (isDirect && active.owner != r.authorizationId) continue;
                 SessionRow row;
                 row.id = sid;
                 row.direct = active.direct;
@@ -284,8 +283,8 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
             }
         }
 
-        if (!directCfgSnap.deviceId.empty()) {
-            payload.set("deviceId", directCfgSnap.deviceId);
+        if (const std::string devId = settings::loadOrCreateDeviceId(); !devId.empty()) {
+            payload.set("deviceId", devId);
         }
         payload.set("name", deviceName())
                .set("platform", "windows")
@@ -723,7 +722,7 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
                 for (auto it = sessions.begin(); it != sessions.end(); ) {
                     if (it->second.session->currentDisplayId() == removedId) {
                         ended.push_back(std::move(it->second.session));
-                        it = state.endSession(it);
+                        it = sessions.erase(it);
                     } else {
                         ++it;
                     }
@@ -744,7 +743,14 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
         res.set_header("Cache-Control", "public, max-age=86400");
     });
     auto serveIndexHtml = [&, web, isDirect, buildStatusDoc](const Req& r, Res& res) {
-        const bool allowInline = !isDirect || !r.authorizationId.empty();
+        bool allowInline = !isDirect;
+        if (isDirect) {
+            std::string tok;
+            { std::lock_guard lock(mutex); tok = directCfg.token; }
+            auto sc = res.headers.find("Set-Cookie");
+            bool bootstrapped = (sc != res.headers.end() && sc->second.find("Max-Age=0") == std::string::npos);
+            allowInline = bootstrapped || isDirectCookieValid(r, tok);
+        }
         if (allowInline && r.method == "GET") {
             if (!test) updaterMgr.checkIfStale(resolvedLanguage(), skippedUpdateVersion());
             std::string html = readSmallFile(fs::join(web, L"index.html"));

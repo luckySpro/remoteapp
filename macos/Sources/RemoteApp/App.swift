@@ -102,7 +102,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         server = HostHTTPServer(
             webRoot: resources,
             port: serverPort,
-            handler: { [host] in await host.handle($0) },
+            handler: { [host] request in
+                await host.handle(request)
+            },
             createUpload: { filename, destination, relativePath, transferId, isDirectory, destinationPath in
                 try await HTTPFileIO.run {
                     try transfer.createUploadFileWithLease(
@@ -121,9 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     return (entry.url, entry.name)
                 }
             },
-            localKeyURL: localKeyURL, denied: host.directDenyList,
-            onDeny: { [host] in host.media.endDirectViewers(from: $0) },
-            onRevoke: { [host] in host.media.revoke($0) }
+            localKeyURL: localKeyURL
         )
         host.onDirectConfigChanged = { [server] config, done in
             guard let server else { done(nil); return }
@@ -374,7 +374,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if host.networkError != nil || (host.access == nil && host.directConfig.enabled) {
             menu.addItem(withTitle: AppLanguage.t("menu.connectTailscale"), action: #selector(connectAgain), keyEquivalent: "").target = self
         }
-        if let server { addTrustedDevices(to: menu, server: server) }
         let updateTitle: String?
         switch updater.state {
         case .available(let release):
@@ -406,6 +405,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             break
         }
     }
+
     func menuWillOpen(_ menu: NSMenu) {
         menuDiscoveryGen &+= 1
         openMenu = menu

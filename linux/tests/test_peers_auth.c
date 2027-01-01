@@ -51,7 +51,6 @@ bool tr_host_detach_session_locked(tr_host_t *host, tr_session_t *s) { (void)hos
 void tr_host_wake_reaper(tr_host_t *host) { (void)host; }
 bool tr_host_update_idle_state_locked(tr_host_t *host) { (void)host; return false; }
 void tr_host_reap_stale_sessions(tr_host_t *host) { (void)host; }
-void tr_host_reap_and_unlock(tr_host_t *host) { pthread_mutex_unlock(&host->mu); }
 void tr_host_teardown_session_resources(tr_session_t *s) { (void)s; }
 int tr_capture_list_displays_cached(tr_display_t *out, int max_out) { (void)out; (void)max_out; return 0; }
 tr_capture_backend_t tr_capture_detect_backend(void) { return TR_CAPTURE_BACKEND_NONE; }
@@ -112,7 +111,6 @@ typedef struct {
     int status;
     int discovery_complete;
     char body[4096];
-    char cookie[65];
 } http_reply_t;
 
 static http_reply_t send_http(uint16_t port, const char *raw_req) {
@@ -149,8 +147,6 @@ static http_reply_t send_http(uint16_t port, const char *raw_req) {
 
     rep.discovery_complete = strstr(buf, "X-Discovery-Complete: 1\r\n") ? 1 :
                              strstr(buf, "X-Discovery-Complete: 0\r\n") ? 0 : -1;
-    const char *set = strstr(buf, "Set-Cookie: tr_sess=");
-    if (set) assert(sscanf(set, "Set-Cookie: tr_sess=%64[0-9a-f]", rep.cookie) == 1);
     char *sp = strchr(buf, ' ');
     if (sp) rep.status = atoi(sp + 1);
     char *sep = strstr(buf, "\r\n\r\n");
@@ -224,8 +220,6 @@ static void *concurrent_peers(void *arg) {
 
 int main(void) {
     alarm(20);
-    unsetenv("DISPLAY");
-    unsetenv("WAYLAND_DISPLAY");
     char tmpl[] = "/tmp/tr-peers-auth-XXXXXX";
     char *dir = mkdtemp(tmpl);
     assert(dir != NULL);
@@ -376,12 +370,7 @@ int main(void) {
     printf("peer cache: cold=%.3f ms warm=%.3f ms, 8 cold callers=1 sweep, manual/stale refresh=1 sweep each\n",
            cold_ms, warm_ms);
 
-    snprintf(req, sizeof(req), "GET /t/%s HTTP/1.1\r\nHost: 127.0.0.1:%u\r\nConnection: close\r\n\r\n",
-             host->direct_token, (unsigned)direct_port);
-    http_reply_t auth = send_http(direct_port, req);
-    assert(auth.status == 302 && strlen(auth.cookie) == 64);
-
-    /* 1b. /api/status and /api/device return matching persistent deviceId */
+    /* 1b. /api/status and /api/device return matching persistent deviceId (and omit in --direct) */
     {
         char dev_req[512], st_req[512];
         snprintf(dev_req, sizeof(dev_req),
@@ -403,6 +392,31 @@ int main(void) {
         assert(strcmp(did_dev, did_st) == 0);
         tr_json_free(dev_jv);
         tr_json_free(st_jv);
+
+        char ephem_settings[512];
+        snprintf(ephem_settings, sizeof(ephem_settings), "%s/ephemeral-settings.json", dir);
+        snprintf(dev_req, sizeof(dev_req),
+                 "GET /api/device HTTP/1.1\r\nHost: 127.0.0.1:%u\r\n"
+                 "Cookie: ra_auth=%s\r\nConnection: close\r\n\r\n",
+                 (unsigned)main_port, host->direct_token);
+        snprintf(st_req, sizeof(st_req),
+                 "GET /api/status HTTP/1.1\r\nHost: 127.0.0.1:%u\r\n"
+                 "Cookie: ra_auth=%s\r\nConnection: close\r\n\r\n",
+                 (unsigned)main_port, host->direct_token);
+        assert(setenv("REMOTEAPP_SETTINGS_PATH", ephem_settings, 1) == 0);
+        host->cfg.direct_mode = true;
+        dev_rep = send_http(main_port, dev_req);
+        st_rep = send_http(main_port, st_req);
+        host->cfg.direct_mode = false;
+        assert(setenv("REMOTEAPP_SETTINGS_PATH", settings_path, 1) == 0);
+        assert(dev_rep.status == 200 && st_rep.status == 200);
+        dev_jv = tr_json_parse(dev_rep.body, strlen(dev_rep.body));
+        st_jv = tr_json_parse(st_rep.body, strlen(st_rep.body));
+        assert(tr_jv_get(dev_jv, "deviceId") == NULL);
+        assert(tr_jv_get(st_jv, "deviceId") == NULL);
+        assert(access(ephem_settings, F_OK) != 0);
+        tr_json_free(dev_jv);
+        tr_json_free(st_jv);
     }
 
     /* 2. Tailscale-authenticated remote request -> 200 */
@@ -422,22 +436,22 @@ int main(void) {
     assert(send_http(direct_port, req).status == 401);
     snprintf(req, sizeof(req), "POST /api/unlock HTTP/1.1\r\n"
              "Host: 127.0.0.1:%u\r\nOrigin: https://other.example\r\n"
-             "Cookie: tr_sess=%s\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
-             (unsigned)direct_port, auth.cookie);
+             "Cookie: ra_auth=%s\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+             (unsigned)direct_port, host->direct_token);
     assert(send_http(direct_port, req).status == 403);
     snprintf(req, sizeof(req), "POST /api/unlock HTTP/1.1\r\n"
              "Host: 127.0.0.1:%u\r\nOrigin: http://127.0.0.1:%u\r\n"
-             "Cookie: tr_sess=%s\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
-             (unsigned)direct_port, (unsigned)direct_port, auth.cookie);
+             "Cookie: ra_auth=%s\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+             (unsigned)direct_port, (unsigned)direct_port, host->direct_token);
     assert(send_http(direct_port, req).status == 200);
 
     /* 3. Direct Network authenticated remote request -> 403 */
     snprintf(req, sizeof(req),
              "GET /api/peers HTTP/1.1\r\n"
              "Host: 127.0.0.1:%u\r\n"
-             "Cookie: tr_sess=%s\r\n"
+             "Cookie: ra_auth=%s\r\n"
              "Connection: close\r\n\r\n",
-             (unsigned)direct_port, auth.cookie);
+             (unsigned)direct_port, host->direct_token);
     r = send_http(direct_port, req);
     assert(r.status == 403);
 
@@ -543,7 +557,7 @@ int main(void) {
         assert(dr.status == 200);
         tr_jv_t *st = tr_json_parse(dr.body, strlen(dr.body));
         assert(tr_jv_is_obj(st));
-        assert(!strcmp(tr_jv_str(tr_jv_get(st, "deviceId"), ""), host->device_id));
+        assert(tr_jv_get(st, "deviceId") == NULL);
         assert(tr_jv_bool(tr_jv_get(st, "localSettings"), false));
         const tr_jv_t *upd = tr_jv_get(st, "update");
         assert(strcmp(tr_jv_str(tr_jv_get(upd, "state"), ""), "available") == 0);
@@ -605,13 +619,10 @@ int main(void) {
             assert(send_http(dp, req).status == 401);
         }
 
-        snprintf(req, sizeof(req), "GET /T/%s HTTP/1.1\r\nHost: 127.0.0.1:%u\r\nConnection: close\r\n\r\n",
-                 dh->direct_token, (unsigned)dp);
-        auth = send_http(dp, req);
-        assert(auth.status == 302 && strlen(auth.cookie) == 64);
+        /* Valid ra_auth cookie still returns 200 without localSettings/direct */
         snprintf(req, sizeof(req),
-                 "GET /api/status HTTP/1.1\r\nHost: 127.0.0.1:%u\r\nCookie: tr_sess=%s\r\nConnection: close\r\n\r\n",
-                 (unsigned)dp, auth.cookie);
+                 "GET /api/status HTTP/1.1\r\nHost: 127.0.0.1:%u\r\nCookie: ra_auth=%s\r\nConnection: close\r\n\r\n",
+                 (unsigned)dp, dh->direct_token);
         dr = send_http(dp, req);
         assert(dr.status == 200);
         st = tr_json_parse(dr.body, strlen(dr.body));
@@ -626,7 +637,6 @@ int main(void) {
         pthread_mutex_destroy(&dh->reaper_mu);
         pthread_mutex_destroy(&dh->direct_ctrl_mu);
         pthread_mutex_destroy(&dh->mu);
-        tr_direct_destroy(dh);
         free(dh);
     }
 
@@ -669,7 +679,6 @@ int main(void) {
     pthread_mutex_destroy(&host->direct_ctrl_mu);
     pthread_mutex_destroy(&host->mu);
     tr_ts_status_free(&host->ts);
-    tr_direct_destroy(host);
     free(host);
     shutdown(slow, SHUT_RDWR);
     close(slow);
@@ -678,11 +687,6 @@ int main(void) {
     char wol_path[512];
     snprintf(wol_path, sizeof(wol_path), "%s/wol-cache.json", dir);
     (void)unlink(wol_path);
-    const char *files[] = { "direct.pem", "direct.pem.lock", "settings.json.lock" };
-    for (size_t i = 0; i < 3; i++) {
-        snprintf(wol_path, sizeof(wol_path), "%s/%s", dir, files[i]);
-        unlink(wol_path);
-    }
     (void)unlink(settings_path);
     (void)rmdir(dir);
     unsetenv("REMOTEAPP_SETTINGS_PATH");

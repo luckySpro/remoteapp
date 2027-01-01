@@ -24,7 +24,6 @@
   "conn.connecting": "Conectando ao seu computador…",
   "conn.connectingTo": "Conectando a {name}…",
   "conn.authPrompt": "Digite o código de acesso para conectar",
-  "conn.denied": "O acesso foi negado no computador remoto.",
   "conn.authPlaceholder": "Código de acesso",
   "conn.connect": "Conectar",
   "conn.badToken": "Token de acesso incorreto.",

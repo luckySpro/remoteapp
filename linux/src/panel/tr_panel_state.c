@@ -1,6 +1,5 @@
 #include "tr_panel_state.h"
 #include "host/tr_update.h"
-#include "host/tr_host.h"
 #include "tr_capture.h"
 #include "tr_json.h"
 #include "tr_proc.h"
@@ -42,6 +41,15 @@ static void update_qr_cache(tr_panel_state_t *st) {
     }
 }
 
+static bool is_short_direct_token(const char *tok) {
+    static const char alphabet[] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    if (!tok || strlen(tok) != 6) return false;
+    for (int i = 0; i < 6; ++i) {
+        if (!strchr(alphabet, tok[i])) return false;
+    }
+    return true;
+}
+
 void tr_panel_update_direct_url_and_qr(tr_panel_state_t *st) {
     if (st->direct_port == 0) st->direct_port = 7544;
 
@@ -55,9 +63,17 @@ void tr_panel_update_direct_url_and_qr(tr_panel_state_t *st) {
         st->direct_addr_index = 0;
     }
     const char *addr = st->direct_addrs[st->direct_addr_index];
-    tr_host_format_direct_share_url(addr, st->direct_port, st->direct_token,
-                                    st->direct_url, sizeof(st->direct_url));
-    const char *qr_target = st->direct_url;
+    char qr_target[300];
+    if (is_short_direct_token(st->direct_token)) {
+        snprintf(st->direct_url, sizeof(st->direct_url), "http://%s:%u/t/%s",
+                 addr, (unsigned)st->direct_port, st->direct_token);
+        snprintf(qr_target, sizeof(qr_target), "HTTP://%s:%u/T/%s",
+                 addr, (unsigned)st->direct_port, st->direct_token);
+    } else {
+        snprintf(st->direct_url, sizeof(st->direct_url), "http://%s:%u/?token=%s",
+                 addr, (unsigned)st->direct_port, st->direct_token);
+        snprintf(qr_target, sizeof(qr_target), "%s", st->direct_url);
+    }
 
     if (st->direct_qr_valid && strcmp(st->direct_qr_url, qr_target) == 0) {
         return;

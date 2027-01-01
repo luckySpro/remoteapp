@@ -386,7 +386,7 @@ function startViewer() {
     $('addVirtualButton').hidden = status.virtualDisplays === false;
   }
 
-  async function load(visit = false) {
+  async function load() {
     const generation = beginSelection();
     panels?.closePanel();
     session.stopSession();
@@ -431,7 +431,7 @@ function startViewer() {
     } catch (error) {
       if (!isSelectionCurrent(generation)) return;
       if (error.status === 401 || error.authRequired) {
-        overlay.showAuth(visit === true);
+        overlay.showAuth();
         return;
       }
       const isPrereq = error.message === t('conn.needScreenPerm') || error.message === t('conn.displayGone');
@@ -621,7 +621,7 @@ function startViewer() {
   };
   $('switchDirection').onclick = () => session.connect(true);
   $('keepDirection').onclick = () => overlay.showConnection(t('conn.kept'), true);
-  $('reconnect').onclick = () => load(true);
+  $('reconnect').onclick = load;
   $('dataSaverButton').onclick = () => {
     if (overlay.hostUpdating || !display || !prefs) return;
     session.resetStartupRecovery();
@@ -765,7 +765,7 @@ function startViewer() {
     session.retireOnPageHide();
   });
   window.addEventListener('pageshow', (event) => {
-    if (event.persisted) load(true);
+    if (event.persisted) load();
   });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') syncViewerRefresh();
@@ -783,5 +783,5 @@ function startViewer() {
     setLabel('full', activeFS ? t('toolbar.exitFullscreen') : t('toolbar.fullscreen'));
     if (panel.open) panels.closePanel();
   });
-  load(true);
+  load();
 }

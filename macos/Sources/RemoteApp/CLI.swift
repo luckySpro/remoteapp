@@ -78,8 +78,6 @@ enum RemoteAppCLI {
           remoteapp display remove          Remove the virtual display
           remoteapp direct on [--port N]    Enable Direct Network (LAN / VPN) listener
           remoteapp direct off              Disable Direct Network listener
-          remoteapp direct trusted          List trusted devices and IDs
-          remoteapp direct revoke ID        Revoke a trusted device
           remoteapp direct rotate-token     Generate a new Direct Network access token
           remoteapp wake <peer|mac>         Send Wake-on-LAN packet to an offline peer or MAC
           remoteapp --help                  Show this help message
@@ -284,7 +282,7 @@ enum RemoteAppCLI {
     @inline(never)
     private static func runDirect(args: [String]) -> Int32 {
         guard let action = args.first else {
-            return failC("Usage: remoteapp direct on [--port N] | off | rotate-token | trusted | revoke ID")
+            return failC("Usage: remoteapp direct on [--port N] | off | rotate-token")
         }
         var setEnabled: Bool?
         var setPort: Int?
@@ -302,24 +300,6 @@ enum RemoteAppCLI {
         case "off":
             setEnabled = false
             json = "{\"enabled\":false}"
-        case "trusted":
-            for device in DirectCredentials(settings: SettingsStore.defaultURL).devices {
-                out(["id", "name", "platform", "createdAt"].compactMap { device[$0] }.joined(separator: "  "))
-            }
-            return 0
-        case "revoke":
-            guard args.count == 2, let id = UUID(uuidString: args[1])?.uuidString.lowercased() else {
-                return failC("Usage: remoteapp direct revoke ID")
-            }
-            switch localRequest(method: "DELETE", path: "/api/direct/credentials/" + id, body: nil) {
-            case .notRunning:
-                do { try DirectCredentials(settings: SettingsStore.defaultURL).revoke(id) }
-                catch { return fail(error.localizedDescription) }
-            case .transportError(let message): return fail(message)
-            case .response(let code, let data):
-                guard code == 200 else { return fail(extractError(data) ?? "Could not revoke trust.") }
-            }
-            return 0
         case "rotate-token":
             rotateToken = true
             json = "{\"rotateToken\":true}"
@@ -338,7 +318,7 @@ enum RemoteAppCLI {
                 }
                 cfg.port = UInt16(port)
             }
-            if rotateToken || (cfg.enabled && !DirectNetworkConfig.isShortToken(cfg.token)) {
+            if rotateToken || (cfg.enabled && cfg.token.isEmpty) {
                 cfg.token = DirectNetworkConfig.generateToken()
             }
             do {

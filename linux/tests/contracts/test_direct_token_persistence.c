@@ -47,9 +47,7 @@ int tr_capture_remove_headless(const char *name) { (void)name; return 0; }
 static int g_start_http_rc = -1;
 void tr_host_lock_start(tr_host_t *host) { (void)host; }
 void tr_host_lock_stop(tr_host_t *host) { (void)host; }
-int tr_host_start_http(tr_host_t *host) {
-    return tr_direct_tls_init(host) ? g_start_http_rc : -1;
-}
+int tr_host_start_http(tr_host_t *host) { (void)host; return g_start_http_rc; }
 tailhttp_server_t *tr_host_start_direct_listener(tr_host_t *host, uint16_t port) {
     (void)host; (void)port; return NULL;
 }
@@ -79,10 +77,6 @@ static void cleanup_settings_dir(const char *dir, const char *cfg_dir, const cha
     snprintf(p, sizeof(p), "%s/local.key", cfg_dir);
     (void)unlink(p);
     snprintf(p, sizeof(p), "%s/local.key.lock", cfg_dir);
-    (void)unlink(p);
-    snprintf(p, sizeof(p), "%s/direct.pem", cfg_dir);
-    (void)unlink(p);
-    snprintf(p, sizeof(p), "%s/direct.pem.lock", cfg_dir);
     (void)unlink(p);
     (void)unlink(settings_path);
     (void)rmdir(cfg_dir);
@@ -200,6 +194,7 @@ static void test_preconfigured_token_and_ephemeral_fresh_setup(void) {
     snprintf(settings_path, sizeof(settings_path), "%s/settings.json", cfg_dir);
     assert(setenv("REMOTEAPP_SETTINGS_PATH", settings_path, 1) == 0);
 
+    /* Fresh --direct ephemeral mode must not create settings.json. */
     g_tailscale_installed = false;
     tr_host_config_t direct_cfg;
     memset(&direct_cfg, 0, sizeof(direct_cfg));
@@ -281,25 +276,24 @@ static void test_direct_mode_local_key_lifecycle(void) {
     cfg.https_port = TR_TS_DEFAULT_HTTPS_PORT;
     cfg.direct_mode = true;
 
+    /* Failed start creates neither local.key nor settings.json. */
     g_start_http_rc = -1;
     tr_host_t *h1 = tr_host_create(&cfg);
     assert(h1 != NULL);
     assert(tr_host_start(h1) == -1);
     struct stat st;
     assert(lstat(key_path, &st) != 0);
-    assert(lstat(settings_path, &st) == 0);
-    char device[64], key[44];
-    strcpy(device, h1->device_id);
-    strcpy(key, h1->host_key);
+    assert(lstat(settings_path, &st) != 0);
     tr_host_destroy(h1);
 
+    /* Successful start writes 0600 local.key (no settings.json); stop removes it. */
     g_start_http_rc = 0;
     tr_host_t *h2 = tr_host_create(&cfg);
     assert(h2 != NULL);
     assert(tr_host_start(h2) == 0);
     assert(lstat(key_path, &st) == 0);
     assert((st.st_mode & 0777) == 0600);
-    assert(!strcmp(device, h2->device_id) && !strcmp(key, h2->host_key));
+    assert(lstat(settings_path, &st) != 0);
     char disk_key[TR_LOCAL_KEY_HEX_LEN + 1] = {0};
     assert(tr_settings_read_local_key(disk_key, sizeof(disk_key)));
     assert(strcmp(disk_key, h2->local_key) == 0);

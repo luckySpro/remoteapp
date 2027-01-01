@@ -59,7 +59,7 @@ struct HubState: Equatable {
         Self.activeDirectIP(
             enabled: directEnabled, token: directToken,
             interfaces: directInterfaces, selectedAddress: selectedDirectAddress
-        ).flatMap { DirectNetwork.qrURL(ip: $0, port: directPort, token: directToken) }
+        ).map { DirectNetwork.qrURL(ip: $0, port: directPort, token: directToken) }
     }
 }
 
@@ -223,7 +223,7 @@ final class HubViewModel {
         HubState.activeDirectIP(
             enabled: directEnabled, token: directToken,
             interfaces: directInterfaces, selectedAddress: selectedDirectAddress
-        ).flatMap { DirectNetwork.qrURL(ip: $0, port: directPort, token: directToken) }
+        ).map { DirectNetwork.qrURL(ip: $0, port: directPort, token: directToken) }
     }
 
     var wantsTailscalePolling: Bool {

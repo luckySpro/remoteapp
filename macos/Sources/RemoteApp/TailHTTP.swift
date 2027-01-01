@@ -91,7 +91,6 @@ struct HTTPRequest: Sendable {
     let headers: [String: String]
     let clientIP: String
     let clientPort: UInt16
-    let isTLS: Bool
     let contentLength: Int?
     fileprivate let connection: TailHTTPConnection
 
@@ -193,7 +192,6 @@ actor TailHTTPServer {
     private let host: String
     private let port: UInt16
     private let reuse: Bool
-    private let identity: DirectIdentity?
     private let timeout: TimeInterval
     private let pacer: HTTPTransferPacer
     private var listener: NWListener?
@@ -206,8 +204,7 @@ actor TailHTTPServer {
     private var transfers: [UUID: Task<Void, Never>] = [:]
     private(set) var listeningPort: UInt16?
 
-    init(host: String, port: UInt16, reuse: Bool = false, timeout: TimeInterval = 300, pacer: HTTPTransferPacer = .shared, identity: DirectIdentity? = nil) {
-        self.identity = identity
+    init(host: String, port: UInt16, reuse: Bool = false, timeout: TimeInterval = 300, pacer: HTTPTransferPacer = .shared) {
         self.host = host; self.port = port; self.reuse = reuse; self.timeout = timeout; self.pacer = pacer
     }
     func waitUntilListening() async throws {
@@ -281,7 +278,7 @@ actor TailHTTPServer {
         connections[id] = connection
         let queue = DispatchQueue(label: "RemoteApp.TailHTTPConnection", qos: .userInitiated)
         let transfer = Task {
-            await TailHTTPConnection(connection, queue: queue, timeout: timeout, pacer: pacer, identity: identity).serve(handler)
+            await TailHTTPConnection(connection, queue: queue, timeout: timeout, pacer: pacer).serve(handler)
             self.finished(id)
         }
         transfers[id] = transfer
@@ -327,14 +324,11 @@ final class TailHTTPConnection: @unchecked Sendable {
     private static let continueResponse = "HTTP/1.1 100 Continue\r\n\r\n".data(using: .utf8)!
 
     private let connection: NWConnection
-    private let identity: DirectIdentity?
     private let timeout: TimeInterval
     private let pacer: HTTPTransferPacer
     private let timer: DispatchSourceTimer
     private var buffer = Data()
     private var eof = false
-    private var first = true
-    private var tls: DirectTLS?
     private var remaining = 0
     private var chunked = false
     private var chunkRemaining = 0
@@ -343,8 +337,7 @@ final class TailHTTPConnection: @unchecked Sendable {
     private var expectContinue = false
     struct FramingError: Error { let status: Int }
 
-    init(_ connection: NWConnection, queue: DispatchQueue, timeout: TimeInterval, pacer: HTTPTransferPacer = .shared, identity: DirectIdentity? = nil) {
-        self.identity = identity
+    init(_ connection: NWConnection, queue: DispatchQueue, timeout: TimeInterval, pacer: HTTPTransferPacer = .shared) {
         self.connection = connection
         self.timeout = timeout
         self.pacer = pacer
@@ -362,20 +355,10 @@ final class TailHTTPConnection: @unchecked Sendable {
                 else { continuation.resume(returning: (data, complete)) }
             }
         }
-        eof = complete
-        if var data, !data.isEmpty {
-            if first {
-                first = false
-                if let identity, data.first == 0x16 { tls = try DirectTLS(identity) }
-            }
-            if let tls {
-                let (plain, output, closed) = try tls.feed(data)
-                if !output.isEmpty { try await sendRaw(output) }
-                eof = complete || closed
-                data = plain
-            }
+        if let data, !data.isEmpty {
             if buffer.isEmpty { buffer = data } else { buffer.append(data) }
         }
+        eof = complete
         if buffer.isEmpty && eof { throw FramingError(status: 400) }
     }
     private func consume(_ count: Int) -> Data {
@@ -554,7 +537,6 @@ final class TailHTTPConnection: @unchecked Sendable {
             headers: headers,
             clientIP: ip,
             clientPort: clientPort,
-            isTLS: tls != nil,
             contentLength: chunked ? nil : remaining,
             connection: self
         )
@@ -618,9 +600,6 @@ final class TailHTTPConnection: @unchecked Sendable {
         } catch { bodyFailed = true; throw error }
     }
     private func send(_ data: Data) async throws {
-        try await sendRaw(tls?.encode(data) ?? data)
-    }
-    private func sendRaw(_ data: Data) async throws {
         if timeout > 0 { timer.schedule(deadline: .now() + timeout) }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             connection.send(content: data, completion: .contentProcessed { error in
@@ -699,12 +678,13 @@ final class TailHTTPConnection: @unchecked Sendable {
             do {
                 let rawHeader = try await block(until: Self.headerEnd, limit: 32768, status: 431)
                 request = try parseRequest(rawHeader)
-            } catch let error as FramingError {
+            } catch {
                 if !buffer.isEmpty || !eof {
-                    try? await send(.error("Invalid HTTP request.", status: error.status), head: false, close: true)
+                    let status = (error as? FramingError)?.status ?? 400
+                    try? await send(.error("Invalid HTTP request.", status: status), head: false, close: true)
                 }
                 return
-            } catch { return }
+            }
             let response = await handler(request)
             let close = !bodyComplete || bodyFailed || Self.wantsClose(request)
             let sent: Bool
@@ -718,7 +698,6 @@ final class TailHTTPConnection: @unchecked Sendable {
                 try? await HTTPFileIO.run { try file.handle.close() }
             }
             if close || !sent {
-                if sent, let tls { try? await sendRaw(tls.encode(nil)) }
                 if sent && !bodyComplete {
                     await lingerClose()
                 }

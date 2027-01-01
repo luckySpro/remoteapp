@@ -273,7 +273,7 @@ void Session::syncAudioLocked(bool wantAudio) {
 
 bool Session::answer(const std::string& offer, const std::vector<std::string>& hostIps, bool audio,
                      std::string& sdpOut, std::string& errOut,
-                     const std::string& codec, const std::string& preferredCodec, bool allowLan,
+                     const std::string& codec, const std::string& preferredCodec, bool direct,
                      int hevcLevel, int maxWidth, int maxHeight, bool hdr, bool dataSaver) {
     std::lock_guard lock(negotiation_);
     if (!transport_) {
@@ -291,7 +291,7 @@ bool Session::answer(const std::string& offer, const std::vector<std::string>& h
         }
     }
     if (ipCount == 0) {
-        errOut = allowLan ? "No local network interface IP available"
+        errOut = direct ? "No local network interface IP available"
                         : "No Tailscale IP address available";
         return false;
     }
@@ -334,7 +334,7 @@ bool Session::answer(const std::string& offer, const std::vector<std::string>& h
 
         tailrtc_set_preferred_codec(transport_, wantH265 ? "H265" : "H264");
         tailrtc_set_prefer_h265_main10(transport_, wantMain10 ? 1 : 0);
-        const bool tailscaleOnly = !allowLan && !allLoopback;
+        const bool tailscaleOnly = !direct && !allLoopback;
         tailrtc_set_tailscale_only(transport_, tailscaleOnly ? 1 : 0);
         tailrtc_set_bitrate_limits(transport_, 300000u, static_cast<uint32_t>(std::max(300000, maxBitrate_)));
 

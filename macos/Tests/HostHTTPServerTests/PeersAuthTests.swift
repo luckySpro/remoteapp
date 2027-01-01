@@ -208,11 +208,10 @@ final class PeersAuthTests: XCTestCase {
         try assertPeerPayload(tsResp.body)
 
         // 3. Direct Network authenticated remote request -> 403
-        let login = try request("/T/\(directToken)", hostHeader: "127.0.0.1:\(directPort)", on: directPort)
         let directAuthResp = try request(
             "/api/peers",
             hostHeader: "127.0.0.1:\(directPort)",
-            headers: ["Cookie": try login.sessionCookie()],
+            headers: ["Cookie": "ra_direct=\(directToken)"],
             on: directPort
         )
         XCTAssertEqual(directAuthResp.status, 403)

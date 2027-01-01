@@ -1,7 +1,6 @@
 import Darwin
 import Foundation
 import Security
-import Network
 
 struct DirectNetworkConfig: Equatable, Sendable {
     static let defaultPort: UInt16 = 7544
@@ -77,7 +76,10 @@ struct DirectNetworkConfig: Equatable, Sendable {
     }
 
     static func tokenMatches(_ candidate: String, expected: String) -> Bool {
-        isShortToken(expected) && constantTimeEqual(normalizeShortCandidate(candidate), expected)
+        if isShortToken(expected) {
+            return constantTimeEqual(normalizeShortCandidate(candidate), expected)
+        }
+        return constantTimeEqual(candidate, expected)
     }
 
     static func constantTimeEqual(_ a: String, _ b: String) -> Bool {
@@ -118,7 +120,13 @@ enum DirectNetwork {
         if value.hasPrefix("["), value.hasSuffix("]") {
             value = String(value.dropFirst().dropLast())
         }
-        if let ip = IPv6Address(value), ip.isIPv4Mapped, let v4 = ip.asIPv4 { return v4.debugDescription }
+        if value.lowercased().hasPrefix("::ffff:") {
+            let tail = String(value.dropFirst(7))
+            let parts = tail.split(separator: ".")
+            if parts.count == 4, parts.allSatisfy({ Int($0).map({ (0...255).contains($0) }) ?? false }) {
+                return tail
+            }
+        }
         return value
     }
 
@@ -222,12 +230,17 @@ enum DirectNetwork {
     }
 
     static func shareURL(ip: String, port: UInt16, token: String) -> String {
-        "http://\(ip):\(port)/t/\(token)"
+        if DirectNetworkConfig.isShortToken(token) {
+            return "http://\(ip):\(port)/t/\(token)"
+        }
+        return "http://\(ip):\(port)/?token=\(token)"
     }
 
-    static func qrURL(ip: String, port: UInt16, token: String) -> String? {
-        let path = token.isEmpty ? "pair" : token
-        return "http://\(ip):\(port)/T/\(path)"
+    static func qrURL(ip: String, port: UInt16, token: String) -> String {
+        if DirectNetworkConfig.isShortToken(token) {
+            return "HTTP://\(ip):\(port)/T/\(token)"
+        }
+        return shareURL(ip: ip, port: port, token: token)
     }
 
     static func baseURL(ip: String, port: UInt16) -> String {

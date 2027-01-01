@@ -1,4 +1,4 @@
-export const I18N_VERSION = '8a3b9477cd78';
+export const I18N_VERSION = 'f03870799269';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -43,7 +43,6 @@ const EN_DICT = {
   "conn.connecting": "Connecting to your desktop…",
   "conn.connectingTo": "Connecting to {name}…",
   "conn.authPrompt": "Enter access code to connect",
-  "conn.denied": "The host denied access.",
   "conn.authPlaceholder": "Access code",
   "conn.connect": "Connect",
   "conn.badToken": "Incorrect passcode.",

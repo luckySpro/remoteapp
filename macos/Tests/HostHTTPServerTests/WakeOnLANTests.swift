@@ -174,7 +174,7 @@ final class WakeOnLANTests: XCTestCase {
             body: Data("{\"mac\":\"AA:BB:CC:DD:EE:01\"}".utf8),
             local: false,
             direct: true,
-            authorization: DirectAuthorization(),
+            directToken: "tok",
             clientIP: "192.168.1.50",
             hostHeader: "192.168.1.10:7544"
         )
@@ -187,6 +187,7 @@ final class WakeOnLANTests: XCTestCase {
             body: Data("{\"mac\":\"AA-BB-CC-DD-EE-01\"}".utf8),
             local: true,
             direct: false,
+            directToken: nil,
             clientIP: nil,
             hostHeader: "127.0.0.1:17591"
         )
@@ -199,6 +200,7 @@ final class WakeOnLANTests: XCTestCase {
             body: Data("{\"mac\":\"AA:BB:CC:DD:EE:01\",\"broadcast\":\"127.0.0.1\"}".utf8),
             local: true,
             direct: false,
+            directToken: nil,
             clientIP: nil,
             hostHeader: "127.0.0.1:17591"
         )
@@ -212,6 +214,7 @@ final class WakeOnLANTests: XCTestCase {
             body: Data("{\"mac\":\"AA:BB:CC:DD:EE:01\",\"broadcast\":\"8.8.8.8\"}".utf8),
             local: false,
             direct: false,
+            directToken: nil,
             clientIP: "100.64.0.2",
             hostHeader: "host.ts.net:7543"
         )

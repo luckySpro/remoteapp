@@ -1,6 +1,5 @@
 #include "tailhttp_request_internal.h"
 #include <limits.h>
-#include <openssl/ssl.h>
 typedef struct {
     char *buf;
     size_t len;
@@ -63,7 +62,6 @@ static void *conn_worker(void *arg) {
     setsockopt(conn->fd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
 
     int req_count = 0;
-    if (srv->tls && !tailhttp_negotiate(conn)) goto finish;
     while (atomic_load_explicit(&srv->running, memory_order_relaxed)) {
         if (conn->rx_pos >= conn->rx_len) {
             int idle_ms = (req_count == 0) ? TAILHTTP_INITIAL_IDLE_MS : TAILHTTP_KEEPALIVE_IDLE_MS;
@@ -96,7 +94,6 @@ static void *conn_worker(void *arg) {
             break;
         }
 
-        req.is_tls = conn->ssl != NULL;
         req_count++;
         bool streaming = srv->is_streaming && srv->is_streaming(&req, srv->userdata);
         bool body_ok = true;
@@ -134,11 +131,7 @@ static void *conn_worker(void *arg) {
         }
     }
 
-finish:
-    if (conn->ssl) {
-        if (conn->response_sent && !conn->send_failed) SSL_shutdown(conn->ssl);
-        SSL_free(conn->ssl);
-    } else if (!conn->body_complete && conn->response_sent && !conn->send_failed) {
+    if (!conn->body_complete && conn->response_sent && !conn->send_failed) {
         shutdown(conn->fd, SHUT_WR);
     }
     close(conn->fd);
@@ -237,7 +230,6 @@ tailhttp_server_t *tailhttp_create(const tailhttp_config_t *cfg) {
     snprintf(srv->bind_addr, sizeof(srv->bind_addr), "%s",
              (cfg->bind_addr && cfg->bind_addr[0]) ? cfg->bind_addr : "127.0.0.1");
     srv->port = cfg->port;
-    srv->tls = cfg->tls;
     srv->listen_fd = -1;
     srv->wake_pipe[0] = -1;
     srv->wake_pipe[1] = -1;

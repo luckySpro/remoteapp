@@ -1,7 +1,6 @@
 #pragma once
 
 #include "tr_host.h"
-#include "direct/tr_direct.h"
 #include "tr_capture_fit.h"
 #include "../../../shared/video_budget.h"
 #include "../../../shared/wire_frames.h"
@@ -50,8 +49,6 @@ typedef struct tr_session {
     char id[40];
     char owner[64];
     char client_id[65];
-    char peer_ip[64];
-    bool tailscale_only;
     char display_id[64];
     char host_ips[8][64];
     size_t host_ip_count;
@@ -134,15 +131,6 @@ struct tr_host {
     char web_dir[PATH_MAX];
     char hostname[128];
     const char *device_type;
-    SSL_CTX *tls;
-    char device_id[64];
-    char host_key[44];
-    struct tr_grant *grants;
-    struct tr_pair *pair;
-    struct tr_pair *denied;
-    bool prompt_available;
-    bool prompt_locked;
-    bool session_inactive;
     char direct_token[65];
     char local_key[65];
     bool local_key_written;
@@ -197,6 +185,7 @@ struct tr_host {
 
 /* tr_host.c */
 uint64_t tr_host_now_ms(void);
+bool tr_host_generate_random_hex(char *out, size_t nbytes);
 int tr_host_generate_direct_token(char *out, size_t cap);
 bool tr_host_is_short_direct_token(const char *token);
 bool tr_host_direct_token_matches(const char *candidate, const char *expected);
@@ -209,11 +198,10 @@ bool tr_host_detach_session_locked(tr_host_t *host, tr_session_t *s);
 void tr_host_wake_reaper(tr_host_t *host);
 bool tr_host_update_idle_state_locked(tr_host_t *host);
 void tr_host_reap_stale_sessions(tr_host_t *host);
-void tr_host_reap_and_unlock(tr_host_t *host);
 
 /* tr_host_http.c */
-void tr_host_get_owner(const tr_host_t *host, const tailhttp_req_t *req, bool is_direct_req,
-                       char *out, size_t cap);
+void tr_host_get_caller_ip(const tr_host_t *host, const tailhttp_req_t *req, bool is_direct_req,
+                           char *out, size_t cap);
 bool tr_host_is_local_request(const tr_host_t *host, const tailhttp_req_t *req, bool is_direct_req);
 tailhttp_server_t *tr_host_start_direct_listener(tr_host_t *host, uint16_t port);
 void tr_host_sync_direct_mdns(tr_host_t *host);

@@ -1,5 +1,4 @@
 #include "TailHTTP.h"
-#include "direct/DirectTls.h"
 #include "WinFs.h"
 #include "../../shared/tailhttp_parse.h"
 #include <ws2tcpip.h>
@@ -37,9 +36,9 @@ bool decode(View input, std::string& out, bool query) {
     out.resize(n);
     return true;
 }
-bool writeAll(ServerStream& socket, View data) {
+bool writeAll(SOCKET socket, View data) {
     while (!data.empty()) {
-        int n = socket.write(data.data(), int(std::min<size_t>(65536, data.size())));
+        int n = send(socket, data.data(), int(std::min<size_t>(65536, data.size())), 0);
         if (n <= 0) return false;
         data.remove_prefix(n);
     }
@@ -48,12 +47,12 @@ bool writeAll(ServerStream& socket, View data) {
 
 // A connection owns its buffer across every header, body and subsequent request.
 struct Input {
-    ServerStream& socket;
+    SOCKET socket;
     std::array<char, 16384> buffer;
     View pending;
     ULONGLONG headerDeadline = 0;
     bool setRecvTimeout(DWORD ms) {
-        return setsockopt(socket.fd, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<char*>(&ms), sizeof(ms)) == 0;
+        return setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<char*>(&ms), sizeof(ms)) == 0;
     }
     bool refill() {
         if (!pending.empty()) return true;
@@ -64,7 +63,7 @@ struct Input {
             if (rem == 0) rem = 1;
             setRecvTimeout(rem);
         }
-        int n = socket.read(buffer.data(), int(buffer.size()));
+        int n = recv(socket, buffer.data(), int(buffer.size()), 0);
         if (n <= 0) return false;
         pending = View(buffer.data(), n);
         return true;
@@ -183,7 +182,7 @@ bool closeRequested(const Request& req) {
     while (!list.empty()) if (trim(take(list, ',')) == "close") return true;
     return false;
 }
-bool respond(ServerStream& s, Response& res, bool head, bool close) {
+bool respond(SOCKET s, Response& res, bool head, bool close) {
     bool hasCacheControl = false;
     for (const auto& [k, _] : res.headers) {
         if (lower(k) == "cache-control") { hasCacheControl = true; break; }
@@ -202,7 +201,7 @@ bool respond(ServerStream& s, Response& res, bool head, bool close) {
     }
     if (!writeAll(s, out)) return false;
     if (head) return true;
-    if (res.provider) return res.provider([&s](const char* p, size_t n){ return writeAll(s, {p, n}); });
+    if (res.provider) return res.provider([s](const char* p, size_t n){ return writeAll(s, {p, n}); });
     return writeAll(s, res.body);
 }
 void lingerClose(SOCKET s) {
@@ -376,17 +375,10 @@ bool Server::staticFile(const std::string& path, Response& res) const {
 }
 
 void Server::serve(SOCKET s, std::string peer, int port) {
-    ServerStream conn{s};
-    if (directTls) {
-        char b;
-        if (recv(s, &b, 1, MSG_PEEK) != 1) return;
-        if (b == 0x16 && !conn.handshake(*directTls)) return;
-    }
-    Input input{conn, {}, {}};
+    Input input{s, {}, {}};
     for (;;) {
         Request req;
         req.remote_addr = peer;
-        req.isTls = conn.secure();
         req.remote_port = port;
         Response res;
         res.stopFlag = &stopping_;
@@ -398,7 +390,7 @@ void Server::serve(SOCKET s, std::string peer, int port) {
         bool close = status != 200 || closeRequested(req);
         ContentReader read = [&](const Sink& sink) {
             if (consumed) return true;
-            if (!expect.empty() && !writeAll(conn, "HTTP/1.1 100 Continue\r\n\r\n")) return false;
+            if (!expect.empty() && !writeAll(s, "HTTP/1.1 100 Continue\r\n\r\n")) return false;
             consumed = chunked ? input.chunks(sink) : input.bytes(req.contentLength, sink);
             return consumed;
         };
@@ -427,8 +419,8 @@ void Server::serve(SOCKET s, std::string peer, int port) {
             }
         }
         close |= !consumed;
-        if (!respond(conn, res, req.method == "HEAD", close)) break;
-        if (close) { conn.closeNotify(); lingerClose(s); break; }
+        if (!respond(s, res, req.method == "HEAD", close)) break;
+        if (close) { lingerClose(s); break; }
     }
 }
 Server::Server() {

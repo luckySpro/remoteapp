@@ -424,7 +424,7 @@ bool Desktop::init(const Display& display, std::string* err, int targetWidth, in
     displayName_ = display.name;
     monitorCapture_ = !display.window;
     monitor_ = display.monitor;
-    if (!monitor_ && !display.name.empty()) {
+    if (!monitor_) {
         POINT center{(display.bounds.left + display.bounds.right) / 2,
                      (display.bounds.top + display.bounds.bottom) / 2};
         monitor_ = MonitorFromPoint(center, MONITOR_DEFAULTTONEAREST);

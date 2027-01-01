@@ -458,7 +458,7 @@ static int http_req(uint16_t port, const char *method, const char *path,
                      "Connection: close\r\n\r\n%s",
                      method, path, (unsigned)port,
                      origin ? "Origin: " : "", origin ? origin : "", origin ? "\r\n" : "",
-                     cookie ? "Cookie: tr_sess=" : "", cookie ? cookie : "", cookie ? "\r\n" : "",
+                     cookie ? "Cookie: ra_auth=" : "", cookie ? cookie : "", cookie ? "\r\n" : "",
                      body ? "Content-Type: application/json\r\nContent-Length: " : "Content-Length: ",
                      body ? strlen(body) : (size_t)0, body ? body : "");
     CHECK(n > 0 && (size_t)n < sizeof(req));
@@ -503,7 +503,7 @@ static void cleanup_http_contract(void) {
     }
     if (g_http_cleanup.tmpdir[0]) {
         static const char *const kFiles[] = {
-            "launched", "fail_term", "settings.json", "settings.json.lock", "direct.pem", "direct.pem.lock", "local.key", "local.key.lock",
+            "launched", "fail_term", "settings.json", "local.key", "local.key.lock",
             "bin/omarchy-launch-floating-terminal-with-presentation", "bin/curl",
             "web/index.html"
         };
@@ -600,18 +600,16 @@ static void test_http_update_contract(const char *host_bin) {
     }
     CHECK(st == 401);
 
+    /* Auth and Origin guards on POST /api/update/install */
     CHECK(http_req(host_port, "POST", "/api/update/install", "http://evil.example", NULL, NULL,
                    resp, sizeof(resp), &body) == 403);
     CHECK(http_req(host_port, "POST", "/api/update/install", origin, NULL, NULL,
                    resp, sizeof(resp), &body) == 401);
-    CHECK(http_req(host_port, "POST", "/api/auth", origin, NULL, "{\"method\":\"code\",\"code\":\"TEST12\"}",
+    CHECK(http_req(host_port, "POST", "/api/auth", origin, NULL, "{\"token\":\"TEST12\"}",
                    resp, sizeof(resp), &body) == 200);
 
-    char cookie[65];
-    const char *set = strstr(resp, "Set-Cookie: tr_sess=");
-    CHECK(set && sscanf(set, "Set-Cookie: tr_sess=%64[0-9a-f]", cookie) == 1 && strlen(cookie) == 64);
     /* Passive /api/status omits "available", /api/update/install returns 409, and neither triggers a fetch */
-    CHECK(http_req(host_port, "GET", "/api/status", NULL, cookie, NULL,
+    CHECK(http_req(host_port, "GET", "/api/status", NULL, "TEST12", NULL,
                    resp, sizeof(resp), &body) == 200);
     tr_jv_t *root = tr_json_parse(body, strlen(body));
     CHECK(root != NULL);
@@ -620,15 +618,15 @@ static void test_http_update_contract(const char *host_bin) {
     CHECK(tr_jv_get(upd, "available") == NULL);
     tr_json_free(root);
 
-    CHECK(http_req(host_port, "POST", "/api/update/install", origin, cookie, NULL,
+    CHECK(http_req(host_port, "POST", "/api/update/install", origin, "TEST12", NULL,
                    resp, sizeof(resp), &body) == 409);
     nap_ms(300);
     CHECK(atomic_load(&g_http_cleanup.mctx.req_count) == 0);
     atomic_store(&g_http_cleanup.mctx.allow_manifest, true);
-    CHECK(http_req(host_port, "GET", "/", NULL, cookie, NULL, resp, sizeof(resp), &body) == 200);
+    CHECK(http_req(host_port, "GET", "/", NULL, "TEST12", NULL, resp, sizeof(resp), &body) == 200);
     bool got_avail = false;
     for (int i = 0; i < 80; ++i) {
-        st = http_req(host_port, "GET", "/api/status", NULL, cookie, NULL,
+        st = http_req(host_port, "GET", "/api/status", NULL, "TEST12", NULL,
                       resp, sizeof(resp), &body);
         if (st == 200 && body) {
             root = tr_json_parse(body, strlen(body));
@@ -648,19 +646,21 @@ static void test_http_update_contract(const char *host_bin) {
     CHECK(got_avail);
     CHECK(atomic_load(&g_http_cleanup.mctx.req_count) == 1);
 
-    CHECK(http_req(host_port, "POST", "/api/update/install", "http://evil.example", cookie, NULL,
+    /* Wrong Origin is rejected even when authenticated */
+    CHECK(http_req(host_port, "POST", "/api/update/install", "http://evil.example", "TEST12", NULL,
                    resp, sizeof(resp), &body) == 403);
 
     /* Unsupported distro rejects /api/update/install with 409 without spawning a terminal */
     if (!tr_update_platform_key()) {
-        CHECK(http_req(host_port, "POST", "/api/update/install", origin, cookie, NULL,
+        CHECK(http_req(host_port, "POST", "/api/update/install", origin, "TEST12", NULL,
                        resp, sizeof(resp), &body) == 409);
         CHECK(access(marker_path, F_OK) != 0);
         cleanup_http_contract();
         return;
     }
 
-    CHECK(http_req(host_port, "POST", "/api/update/install", origin, cookie, NULL,
+    /* Terminal work is queued without blocking the HTTP handler. */
+    CHECK(http_req(host_port, "POST", "/api/update/install", origin, "TEST12", NULL,
                    resp, sizeof(resp), &body) == 200);
     root = tr_json_parse(body, strlen(body));
     CHECK(root != NULL);
@@ -670,7 +670,7 @@ static void test_http_update_contract(const char *host_bin) {
     tr_json_free(root);
     bool failed_launch = false;
     for (int i = 0; i < 100; ++i) {
-        CHECK(http_req(host_port, "GET", "/api/status", NULL, cookie, NULL,
+        CHECK(http_req(host_port, "GET", "/api/status", NULL, "TEST12", NULL,
                        resp, sizeof(resp), &body) == 200);
         root = tr_json_parse(body, strlen(body));
         upd = tr_jv_get(root, "update");
@@ -684,7 +684,7 @@ static void test_http_update_contract(const char *host_bin) {
 
     /* Terminal launch success returns 200 with state "available" */
     CHECK(unlink(fail_path) == 0);
-    CHECK(http_req(host_port, "POST", "/api/update/install", origin, cookie, NULL,
+    CHECK(http_req(host_port, "POST", "/api/update/install", origin, "TEST12", NULL,
                    resp, sizeof(resp), &body) == 200);
     root = tr_json_parse(body, strlen(body));
     CHECK(root != NULL);
@@ -711,7 +711,7 @@ static void test_http_update_contract(const char *host_bin) {
     off_t first_size = mst.st_size;
     bool ready = false;
     for (int i = 0; i < 100; ++i) {
-        CHECK(http_req(host_port, "GET", "/api/status", NULL, cookie, NULL,
+        CHECK(http_req(host_port, "GET", "/api/status", NULL, "TEST12", NULL,
                        resp, sizeof(resp), &body) == 200);
         root = tr_json_parse(body, strlen(body));
         upd = tr_jv_get(root, "update");
@@ -724,7 +724,7 @@ static void test_http_update_contract(const char *host_bin) {
     CHECK(ready);
 
     /* Repeated POST within cooldown returns 200 with launched:false and does not re-spawn */
-    CHECK(http_req(host_port, "POST", "/api/update/install", origin, cookie, NULL,
+    CHECK(http_req(host_port, "POST", "/api/update/install", origin, "TEST12", NULL,
                    resp, sizeof(resp), &body) == 200);
     root = tr_json_parse(body, strlen(body));
     CHECK(root != NULL);

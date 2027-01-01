@@ -101,9 +101,7 @@ target_compile_options(tailopus PRIVATE
   $<$<AND:$<CONFIG:Release>,$<C_COMPILER_ID:GNU>>:-flto=auto>
 )
 
-find_package(OpenSSL 3.0 REQUIRED)
 add_library(tailhttp STATIC
-  src/tailhttp/tailhttp_io.c
   src/tailhttp/tailhttp.c
   src/tailhttp/tailhttp_request.c
   src/tailhttp/tailhttp_response.c
@@ -122,7 +120,7 @@ target_compile_options(tailhttp PRIVATE
 target_link_options(tailhttp INTERFACE
   $<$<AND:$<CONFIG:Release>,$<C_COMPILER_ID:GNU>>:-flto=auto>
 )
-target_link_libraries(tailhttp PUBLIC OpenSSL::SSL OpenSSL::Crypto PRIVATE pthread)
+target_link_libraries(tailhttp PRIVATE pthread)
 
 set(TR_WOL_SOURCES
   src/wol/tr_wol.c
@@ -130,15 +128,7 @@ set(TR_WOL_SOURCES
   src/wol/tr_wol_relay.c
 )
 
-set(TR_DIRECT_SOURCES
-  src/host/direct/tr_direct_tls.c
-  src/host/direct/tr_direct_credentials.c
-  src/host/direct/tr_direct_auth.c
-  src/host/direct/tr_direct_prompt.c
-)
-
 set(TR_LINUX_SOURCES
-  ${TR_DIRECT_SOURCES}
   src/tr_json.c
   src/tr_proc.c
   src/util/tr_proc_spawn.c
@@ -237,14 +227,13 @@ set(TR_LINUX_SOURCES
   src/cli/tr_cli_service.c
   src/cli/tr_cli_direct_wake.c
   "${TR_SHARED_DIR}/MiniQr.c"
+  src/main.c
   ${TR_WL_GENERATED_SRCS}
   ${TR_WL_GENERATED_HDRS}
 )
 
-add_library(remoteapp_core STATIC ${TR_LINUX_SOURCES})
-add_executable(remoteapp src/main.c)
-target_link_libraries(remoteapp PRIVATE remoteapp_core)
-target_include_directories(remoteapp_core PUBLIC
+add_executable(remoteapp ${TR_LINUX_SOURCES})
+target_include_directories(remoteapp PRIVATE
   ${DRM_INCLUDE_DIRS}
   "${CMAKE_CURRENT_SOURCE_DIR}/include"
   "${CMAKE_CURRENT_SOURCE_DIR}/src"
@@ -254,12 +243,12 @@ target_include_directories(remoteapp_core PUBLIC
 if(NOT DEFINED REMOTEAPP_VERSION)
   set(REMOTEAPP_VERSION "2.0.0")
 endif()
-target_compile_definitions(remoteapp_core PUBLIC
+target_compile_definitions(remoteapp PRIVATE
   REMOTEAPP_VERSION="${REMOTEAPP_VERSION}"
   REMOTEAPP_HAS_VAAPI=1
   _GNU_SOURCE
 )
-target_compile_options(remoteapp_core PUBLIC
+target_compile_options(remoteapp PRIVATE
   -Wall -Wextra -Werror
   $<$<C_COMPILER_ID:GNU>:-Wno-format-truncation>
   $<$<CONFIG:Release>:${TR_RELEASE_OPT_FLAG} -ffunction-sections -fdata-sections -fvisibility=hidden -fno-exceptions -fno-unwind-tables -fno-asynchronous-unwind-tables -fomit-frame-pointer -fno-ident -fmerge-all-constants>
@@ -275,7 +264,7 @@ target_link_options(remoteapp PRIVATE
   $<$<AND:$<CONFIG:Release>,$<BOOL:${TR_HAVE_LD_PACK_REL}>>:-Wl,-z,pack-relative-relocs>
   $<$<AND:$<CONFIG:Release>,$<C_COMPILER_ID:GNU>>:-flto=auto>
 )
-target_link_libraries(remoteapp_core PUBLIC
+target_link_libraries(remoteapp PRIVATE
   tailvision
   tailrtc
   tailopus
@@ -286,18 +275,18 @@ target_link_libraries(remoteapp_core PUBLIC
   m
 )
 if(PIPEWIRE_FOUND)
-  target_compile_definitions(remoteapp_core PUBLIC REMOTEAPP_HAS_PIPEWIRE=1)
-  target_link_libraries(remoteapp_core PRIVATE PkgConfig::PIPEWIRE)
+  target_compile_definitions(remoteapp PRIVATE REMOTEAPP_HAS_PIPEWIRE=1)
+  target_link_libraries(remoteapp PRIVATE PkgConfig::PIPEWIRE)
 endif()
 if(SYSTEMD_FOUND)
-  target_compile_definitions(remoteapp_core PUBLIC REMOTEAPP_HAS_SDBUS=1)
-  target_link_libraries(remoteapp_core PRIVATE PkgConfig::SYSTEMD)
+  target_compile_definitions(remoteapp PRIVATE REMOTEAPP_HAS_SDBUS=1)
+  target_link_libraries(remoteapp PRIVATE PkgConfig::SYSTEMD)
 endif()
 if(TR_HAS_FRACTIONAL_SCALE)
-  target_compile_definitions(remoteapp_core PUBLIC REMOTEAPP_HAS_FRACTIONAL_SCALE=1)
+  target_compile_definitions(remoteapp PRIVATE REMOTEAPP_HAS_FRACTIONAL_SCALE=1)
 endif()
 if(TR_HAS_XDG_ACTIVATION)
-  target_compile_definitions(remoteapp_core PUBLIC REMOTEAPP_HAS_XDG_ACTIVATION=1)
+  target_compile_definitions(remoteapp PRIVATE REMOTEAPP_HAS_XDG_ACTIVATION=1)
 endif()
 
 include(CTest)
@@ -385,7 +374,62 @@ if(BUILD_TESTING)
   target_link_libraries(test_wol PRIVATE dl pthread)
   add_test(NAME test_wol COMMAND test_wol)
 
-  include(tests/direct.cmake)
+  add_executable(test_local_auth
+    tests/test_local_auth.c
+    src/tr_settings.c
+    src/tr_json.c
+    src/tailhttp/tailhttp_request.c
+  )
+  target_include_directories(test_local_auth PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${TR_SHARED_DIR}"
+  )
+  target_compile_definitions(test_local_auth PRIVATE _GNU_SOURCE)
+  target_compile_options(test_local_auth PRIVATE
+    -Wall -Wextra -Werror
+    $<$<C_COMPILER_ID:GNU>:-Wno-format-truncation>
+  )
+  add_test(NAME test_local_auth COMMAND test_local_auth)
+
+  add_executable(test_direct_token_persistence
+    tests/contracts/test_direct_token_persistence.c
+    src/host/tr_host.c
+    src/tr_settings.c
+    src/tr_json.c
+  )
+  target_include_directories(test_direct_token_persistence PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../tailrtc/include"
+  )
+  target_compile_definitions(test_direct_token_persistence PRIVATE
+    REMOTEAPP_VERSION="${REMOTEAPP_VERSION}"
+    _GNU_SOURCE
+  )
+  target_compile_options(test_direct_token_persistence PRIVATE
+    -Wall -Wextra -Werror
+    $<$<C_COMPILER_ID:GNU>:-Wno-format-truncation>
+  )
+  target_link_libraries(test_direct_token_persistence PRIVATE tailhttp pthread)
+  add_test(NAME test_direct_token_persistence COMMAND test_direct_token_persistence)
+
+  add_executable(test_cli_subcommands
+    tests/contracts/test_cli_subcommands.c
+    src/tr_settings.c
+    src/tr_json.c
+  )
+  target_include_directories(test_cli_subcommands PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+  )
+  target_compile_definitions(test_cli_subcommands PRIVATE _GNU_SOURCE)
+  target_compile_options(test_cli_subcommands PRIVATE
+    -Wall -Wextra -Werror
+    $<$<C_COMPILER_ID:GNU>:-Wno-format-truncation>
+  )
+  target_link_libraries(test_cli_subcommands PRIVATE pthread)
+  add_test(NAME test_cli_subcommands COMMAND test_cli_subcommands $<TARGET_FILE:remoteapp>)
 
   add_executable(test_vaapi_hevc_geom
     tests/test_vaapi_hevc_geom.c
@@ -625,7 +669,6 @@ if(BUILD_TESTING)
 
   add_executable(test_peers_auth
     tests/test_peers_auth.c
-    ${TR_DIRECT_SOURCES}
     src/host/tr_host_http.c
     src/host/tr_host_peers.c
     src/host/tr_host_status.c
@@ -746,7 +789,7 @@ if(BUILD_TESTING)
 endif()
 
 if(LIBEI_FOUND AND SYSTEMD_FOUND)
-  foreach(target remoteapp_core test_portal_pipewire)
+  foreach(target remoteapp test_portal_pipewire)
     if(TARGET ${target})
       target_compile_definitions(${target} PRIVATE REMOTEAPP_HAS_LIBEI=1)
       target_link_libraries(${target} PRIVATE PkgConfig::LIBEI)

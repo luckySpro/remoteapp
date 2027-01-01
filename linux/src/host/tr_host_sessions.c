@@ -56,7 +56,7 @@ static void set_budget(tr_session_t *s, tr_video_budget_t budget) {
 void tr_host_handle_control_state(tr_host_t *host, tailhttp_conn_t *conn,
                                   const tailhttp_req_t *req, bool is_direct_req) {
     char caller[64];
-    tr_host_get_owner(host, req, is_direct_req, caller, sizeof(caller));
+    tr_host_get_caller_ip(host, req, is_direct_req, caller, sizeof(caller));
     bool active = false;
     bool need_wake = false;
     tr_session_t *to_close[TR_MAX_SESSIONS];
@@ -156,7 +156,7 @@ void tr_host_handle_session_routes(tr_host_t *host, tailhttp_conn_t *conn,
     }
 
     char owner[64];
-    tr_host_get_owner(host, req, is_direct_req, owner, sizeof(owner));
+    tr_host_get_caller_ip(host, req, is_direct_req, owner, sizeof(owner));
 
     if (strcmp(req->method, "DELETE") == 0 && sub[0] == '\0') {
         bool need_wake = false;

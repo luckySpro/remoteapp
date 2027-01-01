@@ -132,8 +132,6 @@ add_library(host STATIC
   host/transfer/DropTargetProbe.cpp
   host/Host.cpp
   host/HostAuth.cpp
-  host/direct/DirectTls.cpp
-  host/direct/DirectAuth.cpp
   host/HostRoutes.cpp
   host/HostSessionRoutes.cpp
   host/TailHTTP.cpp
@@ -159,13 +157,10 @@ add_library(host STATIC
   host/VirtualDisplay.cpp
   host/VirtualDisplayPackage.cpp
 )
-target_include_directories(host PRIVATE ${MBEDTLS_INCLUDE_DIR})
-target_compile_definitions(host PRIVATE TAILRTC_DTLS_SERVER_ONLY=1)
 target_link_libraries(host PUBLIC rtc winhttp wtsapi32 userenv wintrust version setupapi cfgmgr32 newdev windowscodecs powrprof)
 
 add_executable(RemoteApp WIN32
   host/Main.cpp
-  host/direct/PairTray.cpp
   Packaging/Icon.rc
   panel/Panel.cpp
   panel/PanelMessages.cpp
@@ -214,8 +209,6 @@ option(REMOTEAPP_HTTP_TESTS "Build isolated raw TCP HTTP contract fixture" OFF)
 if(REMOTEAPP_HTTP_TESTS)
   add_executable(remoteapp-http-test ../tests/windows/http-test-host.cpp Packaging/Icon.rc)
   target_link_libraries(remoteapp-http-test PRIVATE host)
-  add_executable(remoteapp-pair-tray tests/pair_tray.cpp host/direct/PairTray.cpp panel/app.manifest)
-  target_link_libraries(remoteapp-pair-tray PRIVATE host comctl32)
 endif()
 
 option(REMOTEAPP_BUILD_TESTS "Build Windows unit tests" OFF)
@@ -331,10 +324,6 @@ if(REMOTEAPP_BUILD_TESTS)
   target_link_libraries(test_firewall_sync PRIVATE host)
   add_test(NAME test_firewall_sync COMMAND test_firewall_sync)
 
-  add_executable(test_direct_auth tests/test_direct_auth.cpp)
-  target_link_libraries(test_direct_auth PRIVATE host)
-  add_test(NAME test_direct_auth COMMAND test_direct_auth)
-
   add_executable(test_peers_auth tests/test_peers_auth.cpp)
   target_link_libraries(test_peers_auth PRIVATE host)
   add_test(NAME test_peers_auth COMMAND test_peers_auth)
@@ -360,7 +349,7 @@ if(REMOTEAPP_BUILD_TESTS)
   add_test(NAME test_desktop_rotation COMMAND test_desktop_rotation)
 
   if(MSVC)
-    foreach(_tv_test test_json test_capture_fit test_software_pipeline test_hevc_vui test_encoder_async test_transfer_path test_miniqr test_tailopus test_lzma_bcj test_tar_unpack test_wake_on_lan test_direct_network test_input test_stylus test_wheel test_tailnet_serve test_session_bitrate test_transfer_download test_privileged_boundaries test_firewall_sync test_direct_auth test_peers_auth test_peer_discovery test_wgc_seh test_wgc_bridge test_desktop_rotation)
+    foreach(_tv_test test_json test_capture_fit test_software_pipeline test_hevc_vui test_encoder_async test_transfer_path test_miniqr test_tailopus test_lzma_bcj test_tar_unpack test_wake_on_lan test_direct_network test_input test_stylus test_wheel test_tailnet_serve test_session_bitrate test_transfer_download test_privileged_boundaries test_firewall_sync test_peers_auth test_peer_discovery test_wgc_seh test_wgc_bridge test_desktop_rotation)
       target_compile_options(${_tv_test} PRIVATE /utf-8)
     endforeach()
   endif()

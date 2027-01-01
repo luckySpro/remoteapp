@@ -18,7 +18,6 @@ extension AppLanguage {
                     table[key] = value
                 }
             }
-            for (key, value) in zip(pairKeys, pairStrings[code] ?? []) { table[key] = value }
             result[code] = table
         }
         return result

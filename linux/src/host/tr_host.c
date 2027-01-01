@@ -4,7 +4,11 @@
 #include "wol/tr_wol.h"
 
 #include <dirent.h>
-#include <openssl/rand.h>
+#include <errno.h>
+#include <fcntl.h>
+#ifdef __linux__
+#include <sys/random.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -61,13 +65,44 @@ uint64_t tr_host_now_ms(void) {
 static const char TR_CROCKFORD_ALPHABET[] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 #define TR_SHORT_DIRECT_TOKEN_LEN 6
 
+static int read_csprng_bytes(uint8_t *buf, size_t len) {
+    size_t got = 0;
+#ifdef __linux__
+    while (got < len) {
+        ssize_t r = getrandom(buf + got, len - got, 0);
+        if (r > 0) {
+            got += (size_t)r;
+            continue;
+        }
+        if (r < 0 && errno == EINTR) continue;
+        if (r < 0 && errno == ENOSYS) break;
+        return -1;
+    }
+    if (got == len) return 0;
+#endif
+    int fd = open("/dev/urandom", O_RDONLY);
+    if (fd < 0) return -1;
+    while (got < len) {
+        ssize_t r = read(fd, buf + got, len - got);
+        if (r > 0) {
+            got += (size_t)r;
+            continue;
+        }
+        if (r < 0 && errno == EINTR) continue;
+        close(fd);
+        return -1;
+    }
+    close(fd);
+    return 0;
+}
+
 int tr_host_generate_direct_token(char *out, size_t cap) {
     if (!out || cap < TR_SHORT_DIRECT_TOKEN_LEN + 1) {
         if (out && cap > 0) memset(out, 0, cap);
         return -1;
     }
     uint8_t raw[TR_SHORT_DIRECT_TOKEN_LEN];
-    if (RAND_bytes(raw, sizeof(raw)) != 1) {
+    if (read_csprng_bytes(raw, sizeof(raw)) != 0) {
         memset(out, 0, cap);
         return -1;
     }
@@ -111,8 +146,30 @@ bool tr_host_direct_token_matches(const char *candidate, const char *expected) {
 void tr_host_format_direct_share_url(const char *ip, uint16_t port, const char *token,
                                      char *out, size_t cap) {
     if (!out || cap == 0) return;
-    snprintf(out, cap, "http://%s:%u/T/%s", ip, (unsigned)port,
-             tr_host_is_short_direct_token(token) ? token : "pair");
+    if (tr_host_is_short_direct_token(token)) {
+        snprintf(out, cap, "http://%s:%u/t/%s", ip, (unsigned)port, token);
+    } else {
+        snprintf(out, cap, "http://%s:%u/?token=%s", ip, (unsigned)port, token);
+    }
+}
+
+bool tr_host_generate_random_hex(char *out, size_t nbytes) {
+    if (!out || nbytes == 0 || nbytes > 32) {
+        if (out) out[0] = '\0';
+        return false;
+    }
+    uint8_t raw[32];
+    if (read_csprng_bytes(raw, nbytes) != 0) {
+        out[0] = '\0';
+        return false;
+    }
+    static const char hex[] = "0123456789abcdef";
+    for (size_t i = 0; i < nbytes; ++i) {
+        out[i * 2]     = hex[raw[i] >> 4];
+        out[i * 2 + 1] = hex[raw[i] & 0xF];
+    }
+    out[nbytes * 2] = '\0';
+    return true;
 }
 
 static bool host_any_session_connected_locked(const tr_host_t *host) {
@@ -147,7 +204,6 @@ bool tr_host_detach_session_locked(tr_host_t *host, tr_session_t *s) {
     if (!host || !s) return false;
     for (int i = 0; i < TR_MAX_SESSIONS; ++i) {
         if (host->sessions[i] == s) {
-            if (s->direct) tr_direct_end_locked(host, s->owner, s->id);
             host->sessions[i] = NULL;
             atomic_store(&s->tearing_down, true);
             atomic_store(&s->connected, false);
@@ -181,17 +237,12 @@ bool tr_host_update_idle_state_locked(tr_host_t *host) {
 
 void tr_host_reap_stale_sessions(tr_host_t *host) {
     if (!host) return;
-    pthread_mutex_lock(&host->mu);
-    tr_direct_poll_locked(host);
-    tr_host_reap_and_unlock(host);
-}
-
-void tr_host_reap_and_unlock(tr_host_t *host) {
     uint64_t now = tr_host_now_ms();
     tr_session_t *dead[TR_MAX_SESSIONS];
     int dead_count = 0;
     bool need_wake = false;
 
+    pthread_mutex_lock(&host->mu);
     for (int i = 0; i < TR_MAX_SESSIONS; ++i) {
         tr_session_t *s = host->sessions[i];
         if (!s) continue;
@@ -201,8 +252,7 @@ void tr_host_reap_and_unlock(tr_host_t *host) {
             atomic_store(&s->startup_failed, true);
         }
         pthread_mutex_unlock(&s->media_mu);
-        bool revoked = s->direct && !tr_direct_valid_locked(host, s->owner, s->peer_ip);
-        if (!revoked && atomic_load(&s->connected) && !atomic_load(&s->startup_failed)) continue;
+        if (atomic_load(&s->connected) && !atomic_load(&s->startup_failed)) continue;
         uint64_t disc = atomic_load(&s->disconnected_ms);
         bool expired = false;
         if (disc > 0) {
@@ -216,8 +266,10 @@ void tr_host_reap_and_unlock(tr_host_t *host) {
             pthread_mutex_unlock(&s->media_mu);
             expired = true;
         }
-        if (expired || revoked) {
-            tr_host_detach_session_locked(host, s);
+        if (expired) {
+            host->sessions[i] = NULL;
+            atomic_store(&s->tearing_down, true);
+            atomic_store(&s->connected, false);
             dead[dead_count++] = s;
         }
     }
@@ -374,7 +426,7 @@ tr_host_t *tr_host_create(const tr_host_config_t *cfg) {
     const char *vision = getenv("REMOTEAPP_TAILVISION");
     host->tailvision = !vision || strcmp(vision, "0") != 0;
     if (host->cfg.https_port == 0) host->cfg.https_port = TR_TS_DEFAULT_HTTPS_PORT;
-    if (host->cfg.port == 0) host->cfg.port = cfg->direct_mode ? TR_DIRECT_DEFAULT_PORT : 7542;
+    if (host->cfg.port == 0) host->cfg.port = 7542;
 
     if (cfg->web_dir && cfg->web_dir[0]) {
         snprintf(host->web_dir, sizeof(host->web_dir), "%s", cfg->web_dir);
@@ -388,7 +440,6 @@ tr_host_t *tr_host_create(const tr_host_config_t *cfg) {
     host->device_type = detect_device_type();
 
     host->direct_port = TR_DIRECT_DEFAULT_PORT;
-    bool replace_token = false;
     if (!cfg->direct_mode) {
         tr_direct_settings_t ds;
         tr_settings_load_direct(&ds);
@@ -396,10 +447,8 @@ tr_host_t *tr_host_create(const tr_host_config_t *cfg) {
         if (tr_settings_is_valid_direct_port((int)ds.port, cfg->port)) {
             host->direct_port = ds.port;
         }
-        if (tr_host_is_short_direct_token(ds.token)) {
+        if (ds.token[0]) {
             snprintf(host->direct_token, sizeof(host->direct_token), "%s", ds.token);
-        } else {
-            replace_token = ds.token[0] != '\0';
         }
     }
     if (cfg->direct_token && cfg->direct_token[0]) {
@@ -409,10 +458,10 @@ tr_host_t *tr_host_create(const tr_host_config_t *cfg) {
             free(host);
             return NULL;
         }
-        if (host->direct_want_enabled || replace_token) {
+        if (!cfg->direct_mode && host->direct_want_enabled) {
             tr_direct_settings_t save_ds;
             memset(&save_ds, 0, sizeof(save_ds));
-            save_ds.enabled = host->direct_want_enabled;
+            save_ds.enabled = true;
             save_ds.port = host->direct_port;
             snprintf(save_ds.token, sizeof(save_ds.token), "%s", host->direct_token);
             (void)tr_settings_save_direct(&save_ds);
@@ -605,7 +654,6 @@ void tr_host_stop(tr_host_t *host) {
 void tr_host_destroy(tr_host_t *host) {
     if (!host) return;
     tr_host_stop(host);
-    tr_direct_destroy(host);
     if (host->input) tr_input_destroy(host->input);
     if (host->transfer) tr_transfer_destroy(host->transfer);
     pthread_cond_destroy(&host->reaper_cv);
@@ -685,8 +733,9 @@ void tr_host_sync_direct_mdns(tr_host_t *host) {
     tr_mdns_config_t cfg;
     memset(&cfg, 0, sizeof(cfg));
     snprintf(cfg.display_name, sizeof(cfg.display_name), "%s", hostname);
-    snprintf(cfg.device_id, sizeof(cfg.device_id), "%s", host->device_id);
-    snprintf(cfg.host_key, sizeof(cfg.host_key), "%s", host->host_key);
+    if (!host->cfg.direct_mode) {
+        (void)tr_settings_load_or_create_device_id(cfg.device_id, sizeof(cfg.device_id));
+    }
     cfg.port = port;
     if (ts_url[0]) snprintf(cfg.url, sizeof(cfg.url), "%s", ts_url);
     if (advertise_direct) {

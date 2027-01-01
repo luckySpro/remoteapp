@@ -151,7 +151,6 @@ static void sanitize_host_label(const char *raw, char *out, size_t cap) {
 typedef struct {
     char display_name[128];
     char device_id[128];
-    char host_key[44];
     char instance_fqdn[192];
     char host_fqdn[128];
     char host_ip[64];
@@ -187,7 +186,6 @@ static void prepare_names(const tr_mdns_config_t *cfg, mdns_names_t *out) {
 
     snprintf(out->display_name, sizeof(out->display_name), "%s",
              cfg->display_name[0] ? cfg->display_name : "Linux");
-    trim_ascii_copy(cfg->host_key, out->host_key, sizeof(out->host_key));
     trim_ascii_copy(cfg->device_id, out->device_id, sizeof(out->device_id));
     snprintf(out->instance_fqdn, sizeof(out->instance_fqdn), "%s.%s", inst_label, TR_MDNS_SVC_TYPE);
     snprintf(out->host_fqdn, sizeof(out->host_fqdn), "%s.local", host_label);
@@ -281,7 +279,6 @@ static void w_rr_txt(dns_writer_t *w, const mdns_names_t *n, uint32_t ttl) {
 
     w_txt_kv(w, "name", n->display_name);
     w_txt_kv(w, "os", "Linux");
-    if (n->host_key[0]) w_txt_kv(w, "k", n->host_key);
     if (n->device_id[0]) {
         w_txt_kv(w, "id", n->device_id);
     }
@@ -692,7 +689,6 @@ bool tr_mdns_matches(const tr_mdns_t *mdns, const tr_mdns_config_t *cfg) {
     if (!mdns || !cfg) return false;
     return mdns->cfg.port == cfg->port &&
            strcmp(mdns->cfg.display_name, cfg->display_name) == 0 &&
-           strcmp(mdns->cfg.host_key, cfg->host_key) == 0 &&
            strcmp(mdns->cfg.device_id, cfg->device_id) == 0 &&
            strcmp(mdns->cfg.host_ip, cfg->host_ip) == 0 &&
            strcmp(mdns->cfg.scheme, cfg->scheme) == 0 &&

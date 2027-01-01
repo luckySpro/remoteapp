@@ -24,7 +24,6 @@
   "conn.connecting": "Verbindung zum Desktop wird hergestellt…",
   "conn.connectingTo": "Verbindung zu {name}…",
   "conn.authPrompt": "Zugriffscode zum Verbinden eingeben",
-  "conn.denied": "Der Zugriff wurde abgelehnt.",
   "conn.authPlaceholder": "Zugriffscode",
   "conn.connect": "Verbinden",
   "conn.badToken": "Ungültiges Token.",

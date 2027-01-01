@@ -11,7 +11,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-static void handle(tailhttp_conn_t *conn, tailhttp_req_t *req, void *ctx) {
+static void handle(tailhttp_conn_t *conn, const tailhttp_req_t *req, void *ctx) {
     tr_transfer_download(ctx, conn, req);
 }
 static void request(uint16_t port, const char *token, int status, const char *body) {
