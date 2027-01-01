@@ -22,6 +22,7 @@ typedef struct tr_input_x11 {
     double   wheel_acc_y;
     bool     magnify_synth_ctrl;
     bool     active;
+    int      rr_event_base; /* -1 when RandR is unavailable */
 } tr_input_x11_t;
 
 void tr_input_x11_init(tr_input_x11_t *x11);
@@ -41,6 +42,9 @@ void tr_input_x11_release_all(tr_input_x11_t *x11);
 
 /* Map DOM mouse button index (0..4) to X11 button number (1..9), or 0 if invalid. */
 unsigned int tr_input_x11_dom_button_to_x11(uint32_t button_index);
+
+/* Add a pixel delta to the accumulator and return the signed number of whole wheel clicks. */
+int tr_input_x11_wheel_steps(double *acc, double delta);
 
 #ifdef __cplusplus
 }

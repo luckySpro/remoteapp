@@ -449,6 +449,15 @@ static void *x11_capture_thread_main(void *arg) {
         return NULL;
     }
 
+    /* Subscribe before reading the geometry, so that no change is missed in between. */
+    int rr_ev = 0, rr_err = 0;
+    bool has_rr = XRRQueryExtension(dpy, &rr_ev, &rr_err) != 0;
+    if (has_rr) {
+        XRRSelectInput(dpy, DefaultRootWindow(dpy),
+                       RRScreenChangeNotifyMask | RRCrtcChangeNotifyMask);
+        XSync(dpy, False);
+    }
+
     tr_display_t disp;
     if (!resolve_target_display(cap->display_id, &disp)) {
         snprintf(cap->startup_error, sizeof(cap->startup_error), "No active X11 displays found");
@@ -487,6 +496,25 @@ static void *x11_capture_thread_main(void *arg) {
     int64_t next_capture_us = x11_mono_us();
 
     while (!atomic_load(&cap->stop_req)) {
+        bool geometry_changed = false;
+        while (XPending(dpy) > 0) {
+            XEvent ev;
+            XNextEvent(dpy, &ev);
+            if (has_rr && (ev.type == rr_ev + RRScreenChangeNotify || ev.type == rr_ev + RRNotify)) {
+                XRRUpdateConfiguration(&ev);
+                geometry_changed = true;
+            }
+        }
+        if (geometry_changed) {
+            tr_display_t now;
+            if (resolve_target_display(cap->display_id, &now)) {
+                disp = now;
+                cap->monitor_hz = disp.refresh_hz > 0 ? disp.refresh_hz : 60;
+            }
+            screen_w = DisplayWidth(dpy, scr);
+            screen_h = DisplayHeight(dpy, scr);
+        }
+
         int fps = atomic_load(&cap->target_fps);
         if (fps <= 0) fps = 60;
         if (fps > 120) fps = 120;

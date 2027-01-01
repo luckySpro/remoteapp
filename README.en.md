@@ -79,7 +79,8 @@ It is fast because the connection is made in the background when you open the ap
 | Windows 10 / 11 | Yes | Yes | Starting Notepad, opening its window and typing were tested on GitHub's Windows machines. |
 | macOS 14 or later | Yes | Yes | Starting TextEdit, opening its window and typing were tested on GitHub's Macs. The window picture does not include the menu bar at the top of the screen. |
 | Linux: Sway, Hyprland | Yes | Yes | Tested on Sway. Not tested on Hyprland. |
-| Linux: GNOME, KDE | No | Yes | Wayland sessions on these two desktops do not give apps a list of windows. |
+| Linux: X11 desktops | Yes | Yes | Tested on a virtual desktop with Openbox. Not tested on a real X11 computer. |
+| Linux: GNOME, KDE (Wayland) | No | Yes | Wayland sessions on these two desktops do not give apps a list of windows. |
 
 Known limitations:
 
@@ -102,7 +103,7 @@ You can also build it yourself:
 # Windows (CMake 3.24 or later, Visual Studio 2022 Build Tools)
 .\windows\build.ps1 -Architecture x64
 
-# Linux (CMake, Ninja, Wayland, PipeWire, OpenSSL)
+# Linux (CMake, Ninja, Wayland, X11, PipeWire, OpenSSL)
 cmake -S linux -B linux/build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build linux/build
 ```

@@ -77,7 +77,8 @@ RemoteApp 基于 [TailRemote](https://github.com/LewisOrton/tailremote)（作者
 | Windows 10 / 11 | 支持 | 支持 | 在 GitHub 的 Windows 机器上实测过启动记事本、打开窗口和打字。 |
 | macOS 14 以上 | 支持 | 支持 | 在 GitHub 的 Mac 上实测过启动文本编辑、打开窗口和打字。窗口画面不含屏幕顶部的菜单栏。 |
 | Linux：Sway、Hyprland | 支持 | 支持 | 在 Sway 上实测过；Hyprland 没有实测。 |
-| Linux：GNOME、KDE | 不支持 | 支持 | 这两个桌面的 Wayland 会话不向程序提供窗口列表。 |
+| Linux：X11 桌面 | 支持 | 支持 | 在 Openbox 的虚拟桌面上测过，没有用真实的 X11 电脑测过。 |
+| Linux：GNOME、KDE（Wayland） | 不支持 | 支持 | 这两个桌面的 Wayland 会话不向程序提供窗口列表。 |
 
 已知限制：
 
@@ -100,7 +101,7 @@ RemoteApp 基于 [TailRemote](https://github.com/LewisOrton/tailremote)（作者
 # Windows（CMake 3.24 以上，Visual Studio 2022 生成工具）
 .\windows\build.ps1 -Architecture x64
 
-# Linux（CMake、Ninja、Wayland、PipeWire、OpenSSL）
+# Linux（CMake、Ninja、Wayland、X11、PipeWire、OpenSSL）
 cmake -S linux -B linux/build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build linux/build
 ```

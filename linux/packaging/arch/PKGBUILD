@@ -1,11 +1,12 @@
 pkgname=remoteapp
 pkgver=2.4.0
 pkgrel=1
-pkgdesc="Pure-C11 remote desktop host for Hyprland, Omarchy & Wayland over Tailscale"
+pkgdesc="Pure-C11 remote desktop host for Hyprland, Omarchy, Wayland & X11 over Tailscale"
 arch=('x86_64' 'aarch64')
 url="https://github.com/luckySpro/remoteapp"
 license=('AGPL-3.0-only')
-depends=('wayland' 'libpipewire' 'libei' 'wl-clipboard' 'curl' 'openssl')
+depends=('wayland' 'libpipewire' 'libei' 'wl-clipboard' 'curl' 'openssl'
+         'libx11' 'libxext' 'libxrandr' 'libxtst' 'libxfixes')
 makedepends=('cmake' 'ninja' 'gcc' 'pkgconf' 'wayland-protocols' 'libdrm' 'python' 'nodejs')
 checkdepends=('x264')
 optdepends=(
@@ -13,6 +14,7 @@ optdepends=(
     'libnotify: desktop notifications via notify-send'
     'waybar: Omarchy status bar module'
     'tailscale: Tailnet HTTPS access'
+    'xclip: clipboard sync in X11 sessions'
     'x264: software H.264 encoder fallback'
 )
 install=remoteapp.install
@@ -27,6 +29,7 @@ build() {
     export CFLAGS CXXFLAGS
     cmake -S "${root}/linux" -B "${srcdir}/build" -G Ninja \
         -DCMAKE_BUILD_TYPE=Release \
+        -DREMOTEAPP_REQUIRE_X11=ON \
         -DREMOTEAPP_VERSION="${pkgver}"
     cmake --build "${srcdir}/build"
 }

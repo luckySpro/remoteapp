@@ -71,6 +71,19 @@ int main(void) {
     strided[20 + 4] ^= 0xFF;
     CHECK(tr_x11_frame_changed(frame_a, 4, 2, 16, strided, 4, 2, 20));
 
+    /* 6. Small touchpad deltas add up to clicks instead of each becoming one */
+    double acc = 0.0;
+    int clicks = 0;
+    for (int i = 0; i < 40; ++i) clicks += tr_input_x11_wheel_steps(&acc, 2.0);
+    CHECK(clicks == 2);
+    acc = 0.0;
+    CHECK(tr_input_x11_wheel_steps(&acc, 120.0) == 3);
+    CHECK(tr_input_x11_wheel_steps(&acc, -120.0) == -3);
+    /* Turning around starts from zero */
+    CHECK(tr_input_x11_wheel_steps(&acc, 39.0) == 0);
+    CHECK(tr_input_x11_wheel_steps(&acc, -39.0) == 0);
+    CHECK(tr_input_x11_wheel_steps(&acc, -1.0) == -1);
+
     printf("test_x11 passed\n");
     return 0;
 }
