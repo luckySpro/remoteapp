@@ -292,12 +292,13 @@ private enum CurtainPen {
 
 /// Hides the arrow on the screens of this Mac. The system draws it above every window, so it would show what the viewer
 /// does. The viewer draws an arrow of its own and still learns its shape. macOS brings the arrow back when this process ends.
-private final class HiddenPointer: @unchecked Sendable {
+/// Everything happens on the main thread, so that hiding and showing always belong to the same connection.
+@MainActor
+private final class HiddenPointer {
     private typealias Connection = @convention(c) () -> Int32
     private typealias SetProperty = @convention(c) (Int32, Int32, CFString, CFTypeRef) -> Int32
     private typealias IsVisible = @convention(c) () -> UInt32
 
-    private let queue = DispatchQueue(label: "RemoteApp.privacy-pointer", qos: .userInteractive)
     private let timer: DispatchSourceTimer
     private let isVisible: IsVisible
 
@@ -314,7 +315,7 @@ private final class HiddenPointer: @unchecked Sendable {
             return nil
         }
         self.isVisible = isVisible
-        timer = DispatchSource.makeTimerSource(queue: queue)
+        timer = DispatchSource.makeTimerSource(queue: .main)
         CGDisplayHideCursor(CGMainDisplayID())
         timer.schedule(deadline: .now(), repeating: .milliseconds(15), leeway: .milliseconds(3))
         timer.setEventHandler {
@@ -327,7 +328,7 @@ private final class HiddenPointer: @unchecked Sendable {
     }
 
     func stop() {
-        queue.sync { timer.cancel() }
+        timer.cancel()
         for _ in 0..<5 {
             CGDisplayShowCursor(CGMainDisplayID())
             if isVisible() != 0 { return }

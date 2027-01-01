@@ -229,6 +229,13 @@ for app in NSWorkspace.shared.runningApplications where app.executableURL?.lastP
   await page.waitForFunction(() => !document.getElementById('raFit').disabled, null, { timeout: 90000 });
   await sleep(4000);
   covered('without it again');
+  if (mac) {
+    // An application that comes to the front brings the pointer back.
+    spawnSync('open', ['-a', 'Calculator']);
+    await sleep(3000);
+    covered('with another application in front');
+    spawnSync('pkill', ['-x', 'Calculator']);
+  }
 
   await press(false);
   await sleep(500);

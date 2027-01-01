@@ -128,7 +128,8 @@ int pointerShown() {
         }
         return found;
     }();
-    int shown = -1;
+    // A hidden pointer that moves is no news to Windows, so the last answer holds until another one comes.
+    static int shown = -1;
     for (int i = 0; screen && i < 15; ++i) {
         SetCursorPos(300 + i % 2 * 20, 300);
         Sleep(30);
@@ -139,6 +140,7 @@ int pointerShown() {
         if (picture) picture->Release();
         screen->ReleaseFrame();
     }
+    std::printf("the pointer: %d\n", shown);
     return shown;
 }
 
