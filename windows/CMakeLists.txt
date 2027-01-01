@@ -352,7 +352,7 @@ if(REMOTEAPP_BUILD_TESTS)
 
   # Needs a desktop, so the workflow runs it beside the other tests on a real session.
   add_executable(test_privacy tests/test_privacy.cpp)
-  target_link_libraries(test_privacy PRIVATE host)
+  target_link_libraries(test_privacy PRIVATE host d3d11 dxgi)
 
   add_executable(test_wgc_seh tests/test_wgc_seh.cpp)
   target_link_libraries(test_wgc_seh PRIVATE media)

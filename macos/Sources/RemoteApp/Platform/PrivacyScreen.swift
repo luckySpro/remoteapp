@@ -24,6 +24,7 @@ final class PrivacyScreen {
     /// window on the level of ordinary ones keeps RemoteApp listed, as its main window does when that is open.
     private var anchor: NSWindow?
     private var lock: LocalInputLock?
+    private var pointer: HiddenPointer?
     private var timer: Timer?
     private var screenObserver: NSObjectProtocol?
     private var words = ra_curtain_words()
@@ -68,6 +69,7 @@ final class PrivacyScreen {
 
     func reveal() {
         for window in windows { window.alphaValue = 1 }
+        if pointer == nil { pointer = HiddenPointer() }
     }
 
     func turnOff() {
@@ -80,6 +82,8 @@ final class PrivacyScreen {
         screenObserver = nil
         lock?.stop()
         lock = nil
+        pointer?.stop()
+        pointer = nil
         for window in windows { window.orderOut(nil) }
         windows = []
         anchor?.orderOut(nil)
@@ -283,6 +287,52 @@ private enum CurtainPen {
             },
             measure: { _, text, size, bold in CurtainPen.styled(text, size, bold).size().width }
         )
+    }
+}
+
+/// Hides the arrow on the screens of this Mac. The system draws it above every window, so it would show what the viewer
+/// does. The viewer draws an arrow of its own and still learns its shape. macOS brings the arrow back when this process ends.
+/// Everything happens on the main thread, so that hiding and showing always belong to the same connection.
+@MainActor
+private final class HiddenPointer {
+    private typealias Connection = @convention(c) () -> Int32
+    private typealias SetProperty = @convention(c) (Int32, Int32, CFString, CFTypeRef) -> Int32
+    private typealias IsVisible = @convention(c) () -> UInt32
+
+    private let timer: DispatchSourceTimer
+    private let isVisible: IsVisible
+
+    init?() {
+        func symbol<T>(_ name: String, _ type: T.Type) -> T? {
+            dlsym(UnsafeMutableRawPointer(bitPattern: -2), name).map { unsafeBitCast($0, to: type) } // RTLD_DEFAULT
+        }
+        // Only the application in front may hide the arrow, unless its connection to the window server says otherwise.
+        guard let connection = symbol("_CGSDefaultConnection", Connection.self) ?? symbol("CGSMainConnectionID", Connection.self),
+              let setProperty = symbol("CGSSetConnectionProperty", SetProperty.self),
+              let isVisible = symbol("CGCursorIsVisible", IsVisible.self),
+              setProperty(connection(), connection(), "SetsCursorInBackground" as CFString, kCFBooleanTrue) == 0 else {
+            NSLog("RemoteApp: the pointer cannot be hidden for the privacy screen on this macOS")
+            return nil
+        }
+        self.isVisible = isVisible
+        timer = DispatchSource.makeTimerSource(queue: .main)
+        CGDisplayHideCursor(CGMainDisplayID())
+        timer.schedule(deadline: .now(), repeating: .milliseconds(15), leeway: .milliseconds(3))
+        timer.setEventHandler {
+            // Another application that comes to the front brings the arrow back.
+            guard isVisible() != 0 else { return }
+            CGDisplayShowCursor(CGMainDisplayID())
+            CGDisplayHideCursor(CGMainDisplayID())
+        }
+        timer.resume()
+    }
+
+    func stop() {
+        timer.cancel()
+        for _ in 0..<5 {
+            CGDisplayShowCursor(CGMainDisplayID())
+            if isVisible() != 0 { return }
+        }
     }
 }
 

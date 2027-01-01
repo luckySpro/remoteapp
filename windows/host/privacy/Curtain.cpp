@@ -85,6 +85,40 @@ struct Hooks {
     }
 };
 
+// ---------- the pointer ----------
+
+// Windows draws it above every window, so it would show what the viewer does. The viewer draws a pointer of its own, and
+// GetCursorInfo still tells its shape. Windows brings the pointer back when this process ends.
+class HiddenPointer {
+    using Call = BOOL(WINAPI*)();
+    using Show = BOOL(WINAPI*)(BOOL);
+    HMODULE library_ = LoadLibraryExW(L"Magnification.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    Show show_ = nullptr;
+    Call end_ = nullptr;
+
+public:
+    HiddenPointer() {
+        if (!library_) return;
+        const auto find = [&](const char* name) { return reinterpret_cast<void*>(GetProcAddress(library_, name)); };
+        const auto start = reinterpret_cast<Call>(find("MagInitialize"));
+        const auto show = reinterpret_cast<Show>(find("MagShowSystemCursor"));
+        end_ = reinterpret_cast<Call>(find("MagUninitialize"));
+        if (!start || !show || !end_ || !start()) return;
+        show_ = show;
+        keep();
+    }
+    HiddenPointer(const HiddenPointer&) = delete;
+    HiddenPointer& operator=(const HiddenPointer&) = delete;
+    void keep() const { if (show_) show_(FALSE); }
+    ~HiddenPointer() {
+        if (show_) {
+            show_(TRUE);
+            end_();
+        }
+        if (library_) FreeLibrary(library_);
+    }
+};
+
 // ---------- the picture ----------
 
 Gdiplus::Color solid(uint32_t colour) { return Gdiplus::Color(255, BYTE(colour >> 16), BYTE(colour >> 8), BYTE(colour)); }
@@ -287,6 +321,7 @@ struct Curtain {
         SetEvent(ready);
         if (state.window) {
             up = true;
+            const HiddenPointer pointer; // used on this thread only
             uint64_t changed = awakeMs();
             while (WaitForSingleObject(stop, 0) == WAIT_TIMEOUT) {
                 MsgWaitForMultipleObjects(1, &stop, FALSE, INFINITE, QS_ALLINPUT);
@@ -295,6 +330,7 @@ struct Curtain {
                     if (message.message == WM_TIMER && message.hwnd == state.window) {
                         const uint64_t now = awakeMs();
                         if (now > heard + kLeaseMs) SetEvent(stop);
+                        pointer.keep();
                         // Other windows that stay on top may have come later.
                         SetWindowPos(state.window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                         if (state.picture.empty() && now > changed + kPictureMs) {

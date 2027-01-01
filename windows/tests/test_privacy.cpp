@@ -2,6 +2,8 @@
 // Run as an administrator it starts itself again with the rights the service gives, to test the start menu too.
 #include "input/OwnInput.h"
 #include "privacy/Curtain.h"
+#include <d3d11.h>
+#include <dxgi1_2.h>
 #include <tlhelp32.h>
 #include <cstdint>
 #include <cstdio>
@@ -105,6 +107,43 @@ bool holdsKey(bool own) {
     return down;
 }
 
+// What the first screen really shows, which GetCursorInfo does not tell: 1 or 0, or -1 if it cannot be found out.
+int pointerShown() {
+    static IDXGIOutputDuplication* screen = [] {
+        IDXGIOutputDuplication* found = nullptr;
+        IDXGIFactory1* factory = nullptr;
+        if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) return found;
+        IDXGIAdapter1* adapter = nullptr;
+        for (UINT i = 0; !found && factory->EnumAdapters1(i, &adapter) == S_OK; ++i) {
+            ID3D11Device* device = nullptr;
+            IDXGIOutput* output = nullptr;
+            D3D11CreateDevice(adapter, D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, nullptr);
+            for (UINT j = 0; device && !found && adapter->EnumOutputs(j, &output) == S_OK; ++j) {
+                DXGI_OUTPUT_DESC about{};
+                IDXGIOutput1* modern = nullptr;
+                output->GetDesc(&about);
+                if (about.DesktopCoordinates.left || about.DesktopCoordinates.top || FAILED(output->QueryInterface(&modern))) continue;
+                if (FAILED(modern->DuplicateOutput(device, &found))) found = nullptr;
+            }
+        }
+        return found;
+    }();
+    // A hidden pointer that moves is no news to Windows, so the last answer holds until another one comes.
+    static int shown = -1;
+    for (int i = 0; screen && i < 15; ++i) {
+        SetCursorPos(300 + i % 2 * 20, 300);
+        Sleep(30);
+        DXGI_OUTDUPL_FRAME_INFO frame{};
+        IDXGIResource* picture = nullptr;
+        if (FAILED(screen->AcquireNextFrame(100, &frame, &picture))) continue;
+        if (frame.LastMouseUpdateTime.QuadPart) shown = frame.PointerPosition.Visible ? 1 : 0;
+        if (picture) picture->Release();
+        screen->ReleaseFrame();
+    }
+    std::printf("the pointer: %d\n", shown);
+    return shown;
+}
+
 // Displays that just came or went keep moving windows and wallpaper for a while.
 void waitForStillDesktop() {
     auto last = photograph(L"");
@@ -126,6 +165,7 @@ int run(bool service) {
     waitForStillDesktop();
     const auto before = photograph(folder + (service ? L"desktop-service" : L"desktop"));
     check(moves(false) && holdsKey(false), "input works before");
+    check(pointerShown() == 1, "the pointer shows before");
 
     std::string err;
     check(privacy::turnOn(&err) == privacy::Result::Ok, "turns on");
@@ -142,6 +182,9 @@ int run(bool service) {
     int changed = difference(before, photograph(folder + (service ? L"capture-service" : L"capture")));
     std::printf("a capture changed by %d%%\n", changed);
     check(changed <= 3, "a capture does not see it");
+    check(pointerShown() == 0, "the pointer is hidden");
+    CURSORINFO pointer{sizeof(pointer)};
+    check(GetCursorInfo(&pointer) && (pointer.flags & CURSOR_SHOWING) && pointer.hCursor, "the viewer still learns its shape");
     check(!moves(false), "the mouse beside the computer is blocked");
     check(moves(true), "the viewer's mouse works");
     check(!holdsKey(false), "the keyboard beside the computer is blocked");
@@ -160,12 +203,14 @@ int run(bool service) {
     changed = difference(covered, photograph(folder + (service ? L"start-service" : L"start")));
     std::printf("the start menu changed %d%%\n", changed);
     if (service) check(changed <= 1, "the start menu stays below it");
+    check(pointerShown() == 0, "the pointer stays hidden over the start menu");
     press(VK_ESCAPE, true);
     Sleep(700);
 
     privacy::turnOff();
     check(!cover() && !privacy::active(), "turns off");
     check(moves(false) && holdsKey(false), "input works again");
+    check(pointerShown() == 1, "the pointer shows again");
 
     check(privacy::turnOn() == privacy::Result::Ok, "turns on again");
     Sleep(8000);
@@ -174,6 +219,7 @@ int run(bool service) {
     check(!cover() && !privacy::active(), "goes away when nobody keeps it up");
     // The lock ends with it.
     check(moves(false) && holdsKey(false), "input works after that");
+    check(pointerShown() == 1, "the pointer shows after that");
     check(privacy::turnOn() == privacy::Result::Ok, "turns on after that");
     privacy::turnOff();
     return failures;
