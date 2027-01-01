@@ -296,11 +296,15 @@ tr_input_t *tr_input_create_for_display(const char *display_id) {
         return NULL;
     }
 
+    /* tr_input_destroy closes every part, whichever display was used, so all of them start out valid. */
+    tr_xkb_init(&in->xkb);
+    tr_input_hypr_init(&in->hypr);
+    tr_input_portal_init(&in->portal);
+    tr_input_x11_init(&in->x11);
+    tr_input_state_init(&in->wire_state, TR_INPUT_NO_CTRL_KEY);
+
     in->display = wl_display_connect(NULL);
     if (!in->display) {
-        tr_input_x11_init(&in->x11);
-        tr_input_portal_init(&in->portal);
-        tr_input_state_init(&in->wire_state, TR_INPUT_NO_CTRL_KEY);
         if (tr_input_x11_open(&in->x11, display_id)) {
             return in;
         }
@@ -316,12 +320,6 @@ tr_input_t *tr_input_create_for_display(const char *display_id) {
         free(in);
         return NULL;
     }
-
-    tr_xkb_init(&in->xkb);
-    tr_input_hypr_init(&in->hypr);
-    tr_input_portal_init(&in->portal);
-    tr_input_x11_init(&in->x11);
-    tr_input_state_init(&in->wire_state, TR_INPUT_NO_CTRL_KEY);
 
     wl_registry_add_listener(in->registry, &k_registry_listener, in);
     tr_input_sync_events_locked(in, true, false);
