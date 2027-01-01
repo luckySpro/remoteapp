@@ -405,9 +405,11 @@ def run_unavailable_storage_check(
                 if cdp.evaluate(home, session) != "/":
                     raise RuntimeError(f"{mode_name}: the app list did not appear")
 
+                # The app list prepares a paused connection, whose offer can arrive after this page was left.
                 offers_before = len(offer_requests)
+                started = lambda: any(not offer.get("paused") for offer in offer_requests[offers_before:])
                 cdp.call("Page.navigate", {"url": url + "display/disp-1"}, session_id=session)
-                _wait_next(offer_requests, offers_before, f"{mode_name}: unavailable-storage startup did not reach /api/offer", 10)
+                _wait_until(started, f"{mode_name}: unavailable-storage startup did not reach /api/offer", 10)
 
                 initial_path = cdp.evaluate("location.pathname", session)
                 if initial_path != "/display/disp-1":
