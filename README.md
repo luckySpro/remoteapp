@@ -8,6 +8,8 @@
 
 被控端支持 Windows、macOS 和 Linux；在任何地方用浏览器就能打开和操作，不用装客户端。
 
+**简体中文** · [English](README.en.md)
+
 </div>
 
 <img src="docs/screenshots/home-light.png" alt="应用列表：正在运行的窗口和整个桌面" />
