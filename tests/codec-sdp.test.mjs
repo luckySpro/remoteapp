@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hasMain10HEVC, probeHEVCLevel, setAudioOffer, setViewerOffer } from '../web/codec.js';
+import { hasMain10HEVC, probeHEVCLevel, setAudioOffer, setViewerOffer, shouldPreferHdr } from '../web/codec.js';
 
 function makePc(offerSdp, failPredicate = null) {
   const calls = [];
@@ -232,6 +232,13 @@ test('WebRTC HDR requires an explicit HEVC Main10 receiver profile', () => {
   assert.equal(hasMain10HEVC([{ ...bare, sdpFmtpLine: '' }]), false);
   assert.equal(hasMain10HEVC([{ ...bare, sdpFmtpLine: 'profile-id=1' }, bare]), false);
   assert.equal(hasMain10HEVC([{ ...bare, sdpFmtpLine: 'profile-id=2' }]), true);
+});
+
+test('switching to an SDR display or Data Saver disables HDR before the offer', () => {
+  const preferHdr = (hdr, dataSaver) => shouldPreferHdr(dataSaver, { hdr }, ['H265'], 'auto', true, true);
+  assert.equal(preferHdr(true, false), true);
+  assert.equal(preferHdr(false, false), false);
+  assert.equal(preferHdr(true, true), false);
 });
 
 test('rejected Main10 level upgrade preserves the verified SDR HEVC level', async () => {

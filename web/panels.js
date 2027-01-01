@@ -46,6 +46,7 @@ export function installPanels({
   getCurrent,
   save,
   streamMode,
+  enqueueStreamUpdate,
   selectDisplay,
   beginSelection,
   getSelectionGeneration,
@@ -57,7 +58,9 @@ export function installPanels({
   load,
   refreshBadges,
   refreshHud,
+  onDataSaverDisabled,
   subscribeRtcStats,
+  copyQuality,
   getLatestRtcStats,
   scheduleHide,
   clearHideTimer,
@@ -68,7 +71,6 @@ export function installPanels({
   const content = $('panelContent');
   let activeTrigger = null;
   let disposeStream = null;
-  let streamUpdates = Promise.resolve();
   let disposeModes = () => {};
   let syncDataSaverUi = null;
   let syncOpenDisplayPanel = null;
@@ -375,7 +377,7 @@ export function installPanels({
       if (hostData.platform === 'windows') {
         disposeModes = windowsDisplayModes(modeHost, getDisplay(), modeChanged, () => getCurrent()?.id, onModeBusy);
       } else {
-        disposeModes = displayModeControls(modeHost, getDisplay().id, modeChanged, hostData, onModeBusy);
+        disposeModes = displayModeControls(modeHost, getDisplay().id, modeChanged, hostData, () => getCurrent()?.id, onModeBusy);
       }
     };
     syncOpenDisplayPanel = (updated) => {
@@ -459,9 +461,20 @@ export function installPanels({
 
   function updateLiveStream(payload, onSuccess) {
     const session = getCurrent();
-    streamUpdates = streamUpdates.then(async () => {
-      if (getCurrent() !== session) return;
-      await applyLiveStream(payload, onSuccess);
+    if (session) session.pendingFps = payload.fps;
+    enqueueStreamUpdate(session, async () => {
+      try {
+        while (session?.switching) {
+          await session.switching;
+          if (getCurrent() !== session) return;
+        }
+        await applyLiveStream(payload, (cur) => {
+          if (cur.pendingFps === payload.fps) cur.pendingFps = null;
+          onSuccess?.(cur);
+        });
+      } finally {
+        if (session && session.pendingFps === payload.fps) session.pendingFps = null;
+      }
     });
   }
 
@@ -496,15 +509,14 @@ export function installPanels({
     if (hdrChanged()) return connect();
     const nextMaxSize = resolveOfferMaxSize(touchViewer, getDisplay(), currentPrefs.dataSaver);
     updateLiveStream({
-      fps: mode.fps,
-      updateBitrate: true,
-      maxBitrateMbps: mode.maxBitrateMbps,
+      ...mode,
       updateMaxSize: true,
       maxWidth: nextMaxSize?.maxWidth ?? 0,
       maxHeight: nextMaxSize?.maxHeight ?? 0,
     }, (session) => {
       session.offerMaxSize = nextMaxSize;
       session.fps = mode.fps;
+      if (!enabled && !getPrefs()?.dataSaver) onDataSaverDisabled?.();
     });
   }
 
@@ -524,6 +536,7 @@ export function installPanels({
       setDataSaver,
       refreshHud,
       subscribeRtcStats,
+      copyQuality,
       getLatestRtcStats,
       closePanel,
     });

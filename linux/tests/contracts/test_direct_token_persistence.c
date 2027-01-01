@@ -45,9 +45,10 @@ int tr_capture_ensure_headless(int w, int h, int fps, float sc, char *n, size_t 
 }
 int tr_capture_remove_headless(const char *name) { (void)name; return 0; }
 
+static int g_start_http_rc = -1;
 void tr_host_lock_start(tr_host_t *host) { (void)host; }
 void tr_host_lock_stop(tr_host_t *host) { (void)host; }
-int tr_host_start_http(tr_host_t *host) { (void)host; return -1; }
+int tr_host_start_http(tr_host_t *host) { (void)host; return g_start_http_rc; }
 tailhttp_server_t *tr_host_start_direct_listener(tr_host_t *host, uint16_t port) {
     (void)host; (void)port; return NULL;
 }
@@ -72,10 +73,14 @@ void tr_mdns_stop(tr_mdns_t *mdns) { (void)mdns; }
 bool tr_mdns_matches(const tr_mdns_t *mdns, const tr_mdns_config_t *cfg) { (void)mdns; (void)cfg; return false; }
 
 static void cleanup_settings_dir(const char *dir, const char *cfg_dir, const char *settings_path) {
-    char lock_path[PATH_MAX];
-    snprintf(lock_path, sizeof(lock_path), "%s.lock", settings_path);
+    char p[PATH_MAX];
+    snprintf(p, sizeof(p), "%s.lock", settings_path);
+    (void)unlink(p);
+    snprintf(p, sizeof(p), "%s/local.key", cfg_dir);
+    (void)unlink(p);
+    snprintf(p, sizeof(p), "%s/local.key.lock", cfg_dir);
+    (void)unlink(p);
     (void)unlink(settings_path);
-    (void)unlink(lock_path);
     (void)rmdir(cfg_dir);
     (void)rmdir(dir);
 }
@@ -254,10 +259,60 @@ static void test_preconfigured_token_and_ephemeral_fresh_setup(void) {
     cleanup_settings_dir(dir, cfg_dir, settings_path);
 }
 
+static void test_direct_mode_local_key_lifecycle(void) {
+    char tmpl[] = "/tmp/tr-direct-lkey-XXXXXX";
+    char *dir = mkdtemp(tmpl);
+    assert(dir != NULL);
+
+    char cfg_dir[PATH_MAX];
+    char settings_path[PATH_MAX];
+    char key_path[PATH_MAX];
+    snprintf(cfg_dir, sizeof(cfg_dir), "%s/cfg", dir);
+    snprintf(settings_path, sizeof(settings_path), "%s/settings.json", cfg_dir);
+    snprintf(key_path, sizeof(key_path), "%s/local.key", cfg_dir);
+    assert(setenv("REMOTEAPP_SETTINGS_PATH", settings_path, 1) == 0);
+
+    tr_host_config_t cfg;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.port = 7542;
+    cfg.https_port = TR_TS_DEFAULT_HTTPS_PORT;
+    cfg.direct_mode = true;
+
+    /* Failed start creates neither local.key nor settings.json. */
+    g_start_http_rc = -1;
+    tr_host_t *h1 = tr_host_create(&cfg);
+    assert(h1 != NULL);
+    assert(tr_host_start(h1) == -1);
+    struct stat st;
+    assert(lstat(key_path, &st) != 0);
+    assert(lstat(settings_path, &st) != 0);
+    tr_host_destroy(h1);
+
+    /* Successful start writes 0600 local.key (no settings.json); stop removes it. */
+    g_start_http_rc = 0;
+    tr_host_t *h2 = tr_host_create(&cfg);
+    assert(h2 != NULL);
+    assert(tr_host_start(h2) == 0);
+    assert(lstat(key_path, &st) == 0);
+    assert((st.st_mode & 0777) == 0600);
+    assert(lstat(settings_path, &st) != 0);
+    char disk_key[TR_LOCAL_KEY_HEX_LEN + 1] = {0};
+    assert(tr_settings_read_local_key(disk_key, sizeof(disk_key)));
+    assert(strcmp(disk_key, h2->local_key) == 0);
+    tr_host_stop(h2);
+    assert(lstat(key_path, &st) != 0);
+    tr_host_destroy(h2);
+    g_start_http_rc = -1;
+
+    unsetenv("REMOTEAPP_SETTINGS_PATH");
+    cleanup_settings_dir(dir, cfg_dir, settings_path);
+}
+
 int main(void) {
     test_fresh_normal_mode_persists_token_across_restarts();
     test_enabled_without_token_preserves_port_and_persists_token();
     test_preconfigured_token_and_ephemeral_fresh_setup();
+    test_direct_mode_local_key_lifecycle();
     printf("test_direct_token_persistence: PASS\n");
     return 0;
 }

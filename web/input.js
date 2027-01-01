@@ -1,5 +1,5 @@
 import { setReliableChannelCloseHandler } from './input-sender.js';
-import { canSwapCtrlCmd, createKeyCodeResolver, isAndroidTouchDevice, isClipboardShortcut, isMetaCode, modifierBits, swapCodes, swapModBits } from './input-soft-keyboard.js';
+import { canSwapCtrlCmd, createKeyCodeResolver, isAndroidTouchDevice, isClipboardShortcut, isMetaCode, isZenkakuHankaku, modifierBits, swapCodes, swapModBits } from './input-soft-keyboard.js';
 import { installTouchInput } from './input-touch.js';
 import { extractClipboardData } from './transfer-clipboard.js';
 
@@ -195,6 +195,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   });
   const physicalToWire = new Map();
   const metaChordKeys = new Set();
+  let flushedBackquote = false;
   const pendingModReleases = new Map();
   const { latched } = state;
   const lockedMods = new Set(); // stay down until tapped again
@@ -211,6 +212,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     metaChordKeys.clear();
     for (const code of codes) {
       held.delete(code);
+      if (code === 'Backquote') flushedBackquote = true;
       key('up', code, mods, false);
     }
   }
@@ -225,8 +227,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     const bit = modifierBits[code] || 0;
     const caps = flags & 16;
     if (action === 'up') {
-      if (!wireHeld.has(code)) return false;
-      wireHeld.delete(code);
+      if (!wireHeld.delete(code) && code !== 'Backquote') return false;
       const outMods = wireModMask() | caps;
       const ok = transmit({ type: 'key', action: 'up', code, modifiers: outMods, repeat: false });
       if (ok === false) {
@@ -311,11 +312,12 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   }
   function toggleModifier(code) {
     if (!modifierBits[code]) return;
-    if (latched.has(code)) {
-      latched.delete(code);
+    const wasLatched = latched.has(code);
+    resetSoftKeyboardBuffer({ flushComposition: !wasLatched && Boolean(modifierBits[code] & 14) });
+    if (wasLatched) {
       lockedMods.delete(code);
-      if (!held.has(code)) key('up', code, 0);
-    } else {
+      if (latched.delete(code) && !held.has(code)) key('up', code, 0);
+    } else if (!latched.has(code)) {
       latched.add(code);
       key('down', code, 0);
     }
@@ -341,8 +343,9 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       y = (clientY - frame.top) / Math.max(1, frame.height - 1);
     return { x: clamp(x), y: clamp(y) };
   }
-  function pointer(action, button, flags = 0, detail = 0, direct = false) {
+  function pointer(action, button, flags = 0, detail = 0, direct = false, resetBuffer = !direct) {
     if (action === 'down') {
+      if (resetBuffer) resetSoftKeyboardBuffer();
       const now = performance.now();
       const frame = zoom.frame;
       const adjacent =
@@ -489,6 +492,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
 
   function hardwareKey(event) {
     const down = event.type === 'keydown';
+    if (down) flushedBackquote = false;
     const code = keyResolver.resolveEvent(event, (prev) => {
       if (held.delete(prev)) {
         const prevWire = physicalToWire.get(prev) || prev;
@@ -558,11 +562,16 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     event.preventDefault();
     let wireCode;
     if (down) {
+      if (code === 'Backquote') flushedBackquote = false;
       held.add(code);
       wireCode = mapWireCode(code);
       if (wireCode !== code) physicalToWire.set(code, wireCode);
     } else {
-      held.delete(code);
+      if (code === 'Backquote' && flushedBackquote) {
+        flushedBackquote = false;
+        return;
+      }
+      const wasHeld = held.delete(code);
       wireCode = physicalToWire.get(code) || code;
       physicalToWire.delete(code);
       if (metaChordKeys.size) {
@@ -574,6 +583,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       }
       lockedMods.delete(code);
       if (latched.delete(code)) onModifiersChange?.();
+      if (!wasHeld && isZenkakuHankaku(event.key)) key('down', wireCode, mods, false);
     }
     key(down ? 'down' : 'up', wireCode, mods, event.repeat);
   }
@@ -613,6 +623,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     flushPendingTap,
     cancelGesture,
     cancelSoftKeyboard,
+    resetSoftKeyboardBuffer,
     isTouchGestureActive,
     openSoftKeyboard,
     closeSoftKeyboard,
@@ -672,6 +683,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     keyResolver.clear();
     physicalToWire.clear();
     metaChordKeys.clear();
+    flushedBackquote = false;
     latched.clear();
     lockedMods.clear();
     pendingModReleases.clear();
@@ -717,9 +729,13 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       const anchorY = lastClick.button >= 0 ? lastClick.y : state.pos.y;
       return frame.top + anchorY * frame.height;
     },
-    keyTap,
+    keyTap(code, shift = false) {
+      resetSoftKeyboardBuffer();
+      keyTap(code, shift);
+    },
     /** Presses a key together with one modifier or a list of them. */
     keyCombo(modCodes, keyCode) {
+      resetSoftKeyboardBuffer();
       const mods = [].concat(modCodes);
       const bit = mods.reduce((bits, code) => bits | (modifierBits[code] || 0), 0);
       const consumed = consumeLatched();

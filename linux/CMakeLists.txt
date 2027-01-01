@@ -24,6 +24,8 @@ set(TAILRTC_CRYPTO_BACKEND "openssl" CACHE STRING "" FORCE)
 set(TAILRTC_DTLS_SERVER_ONLY ON CACHE BOOL "" FORCE)
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../tailrtc" "${CMAKE_CURRENT_BINARY_DIR}/tailrtc")
 
+add_subdirectory("../tailvision" "${CMAKE_CURRENT_BINARY_DIR}/tailvision")
+
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(WAYLAND_CLIENT REQUIRED IMPORTED_TARGET wayland-client)
 pkg_check_modules(DRM REQUIRED libdrm)
@@ -75,6 +77,12 @@ if(EXISTS "${TR_WL_FRACTIONAL_XML}" AND EXISTS "${TR_WL_VIEWPORTER_XML}")
   tr_add_wayland_protocol("${TR_WL_FRACTIONAL_XML}" "fractional-scale-v1")
   tr_add_wayland_protocol("${TR_WL_VIEWPORTER_XML}" "viewporter")
   set(TR_HAS_FRACTIONAL_SCALE 1)
+endif()
+set(TR_WL_XDG_ACTIVATION_XML "${WAYLAND_PROTOCOLS_DIR}/staging/xdg-activation/xdg-activation-v1.xml")
+set(TR_HAS_XDG_ACTIVATION 0)
+if(EXISTS "${TR_WL_XDG_ACTIVATION_XML}")
+  tr_add_wayland_protocol("${TR_WL_XDG_ACTIVATION_XML}" "xdg-activation-v1")
+  set(TR_HAS_XDG_ACTIVATION 1)
 endif()
 
 set(TR_SHARED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../shared")
@@ -162,6 +170,8 @@ set(TR_LINUX_SOURCES
   src/capture/tr_capture_wayland.c
   src/capture/tr_capture_wayland_dmabuf.c
   src/capture/tr_portal_session.c
+  src/capture/portal/tr_portal_clipboard.c
+  src/capture/portal/tr_portal_clipboard_io.c
   src/capture/portal/tr_portal_gnome.c
   src/capture/portal/tr_portal_stream_parse.c
   src/capture/portal/tr_portal_streams.c
@@ -169,6 +179,7 @@ set(TR_LINUX_SOURCES
   src/capture/tr_portal_monitor.c
   src/capture/tr_portal_eis.c
   src/capture/tr_portal_dbus_input.c
+  src/capture/pipewire/tr_capture_refresh.c
   src/capture/pipewire/tr_capture_hdr.c
   src/capture/pipewire/tr_capture_hdr_cursor.c
   src/capture/tr_capture_pipewire.c
@@ -246,6 +257,7 @@ target_link_options(remoteapp PRIVATE
   $<$<AND:$<CONFIG:Release>,$<C_COMPILER_ID:GNU>>:-flto=auto>
 )
 target_link_libraries(remoteapp PRIVATE
+  tailvision
   tailrtc
   tailopus
   tailhttp
@@ -264,6 +276,9 @@ if(SYSTEMD_FOUND)
 endif()
 if(TR_HAS_FRACTIONAL_SCALE)
   target_compile_definitions(remoteapp PRIVATE REMOTEAPP_HAS_FRACTIONAL_SCALE=1)
+endif()
+if(TR_HAS_XDG_ACTIVATION)
+  target_compile_definitions(remoteapp PRIVATE REMOTEAPP_HAS_XDG_ACTIVATION=1)
 endif()
 
 include(CTest)
@@ -378,6 +393,7 @@ if(BUILD_TESTING)
   target_include_directories(test_local_auth PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${TR_SHARED_DIR}"
   )
   target_compile_definitions(test_local_auth PRIVATE _GNU_SOURCE)
   target_compile_options(test_local_auth PRIVATE
@@ -573,7 +589,13 @@ if(BUILD_TESTING)
     tests/contracts/test_hdr_cursor.c
     tests/contracts/test_portal_streams.c
     tests/contracts/test_portal_gnome.c
+    tests/contracts/test_portal_clipboard.c
+    src/transfer/tr_transfer.c
+    src/transfer/tr_transfer_clipboard.c
+    src/transfer/tr_transfer_export.c
     src/capture/tr_portal_session.c
+    src/capture/portal/tr_portal_clipboard.c
+    src/capture/portal/tr_portal_clipboard_io.c
     src/capture/portal/tr_portal_gnome.c
     src/capture/portal/tr_portal_stream_parse.c
     src/capture/portal/tr_portal_streams.c
@@ -581,6 +603,7 @@ if(BUILD_TESTING)
     src/capture/tr_portal_monitor.c
     src/capture/tr_portal_eis.c
     src/capture/tr_portal_dbus_input.c
+    src/capture/pipewire/tr_capture_refresh.c
     src/capture/pipewire/tr_capture_hdr.c
     src/capture/pipewire/tr_capture_hdr_cursor.c
     src/capture/tr_capture_pipewire.c
@@ -590,6 +613,7 @@ if(BUILD_TESTING)
     src/capture/cursor/tr_cursor_theme.c
     src/input/tr_input_portal.c
     src/input/tr_input_xkb.c
+    src/tr_clipboard_wayland.c
     src/tr_settings.c
     src/tr_json.c
     src/tr_proc.c
@@ -609,6 +633,7 @@ if(BUILD_TESTING)
     $<$<C_COMPILER_ID:GNU>:-Wno-format-truncation>
   )
   target_link_libraries(test_portal_pipewire PRIVATE
+    tailhttp
     PkgConfig::WAYLAND_CLIENT
     dl
     pthread
@@ -625,6 +650,10 @@ if(BUILD_TESTING)
       "--config-file=${CMAKE_CURRENT_SOURCE_DIR}/tests/contracts/portal-bus.conf"
       -- $<TARGET_FILE:test_portal_pipewire> --gnome)
     set_tests_properties(test_portal_gnome PROPERTIES TIMEOUT 20)
+    add_test(NAME test_portal_clipboard COMMAND dbus-run-session
+      "--config-file=${CMAKE_CURRENT_SOURCE_DIR}/tests/contracts/portal-bus.conf"
+      -- $<TARGET_FILE:test_portal_pipewire> --clipboard)
+    set_tests_properties(test_portal_clipboard PROPERTIES TIMEOUT 20)
   endif()
   add_test(NAME test_portal_pipewire COMMAND test_portal_pipewire)
 
@@ -735,7 +764,7 @@ if(BUILD_TESTING)
     -Wall -Wextra -Werror
     $<$<C_COMPILER_ID:GNU>:-Wno-format-truncation>
   )
-  target_link_libraries(test_host_media_wire PRIVATE pthread m)
+  target_link_libraries(test_host_media_wire PRIVATE tailvision pthread m)
   add_test(NAME test_host_media_wire COMMAND test_host_media_wire)
 
   add_executable(test_stylus_wire
@@ -756,7 +785,7 @@ if(BUILD_TESTING)
     -Wall -Wextra -Werror
     $<$<C_COMPILER_ID:GNU>:-Wno-format-truncation>
   )
-  target_link_libraries(test_stylus_wire PRIVATE pthread m)
+  target_link_libraries(test_stylus_wire PRIVATE tailvision pthread m)
   add_test(NAME test_stylus_wire COMMAND test_stylus_wire)
 
   add_executable(test_encoder_color
@@ -773,6 +802,8 @@ if(BUILD_TESTING)
   endif()
   find_package(Python3 COMPONENTS Interpreter QUIET)
   if(Python3_Interpreter_FOUND)
+    add_test(NAME test_local_key_bind COMMAND ${Python3_EXECUTABLE}
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/contracts/test_local_key_bind.py" $<TARGET_FILE:remoteapp>)
     add_test(NAME test_encoder_color COMMAND ${Python3_EXECUTABLE}
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/hardware/encoder_contract.py" $<TARGET_FILE:test_encoder_color>)
     set_tests_properties(test_encoder_color PROPERTIES SKIP_RETURN_CODE 77)
@@ -813,6 +844,20 @@ if(BUILD_TESTING)
     target_sources(test_transfer_export PRIVATE tests/contracts/test_clipboard_poll.c)
     target_link_libraries(test_transfer_export PRIVATE PkgConfig::WAYLAND_SERVER)
     target_compile_definitions(test_transfer_export PRIVATE TR_TEST_CLIPBOARD_POLL=1)
+    set(_vptr_srv_hdr "${CMAKE_CURRENT_BINARY_DIR}/wlr-virtual-pointer-unstable-v1-server-protocol.h")
+    add_custom_command(OUTPUT "${_vptr_srv_hdr}"
+      COMMAND ${WAYLAND_SCANNER} server-header "${CMAKE_CURRENT_SOURCE_DIR}/protocols/wlr-virtual-pointer-unstable-v1.xml" "${_vptr_srv_hdr}"
+      DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/protocols/wlr-virtual-pointer-unstable-v1.xml")
+    add_executable(test_wayland_wheel tests/contracts/test_wayland_wheel.c
+      src/tr_input_wayland.c src/tr_input_keyboard.c src/input/tr_input_outputs.c
+      src/input/tr_input_portal.c src/input/tr_input_xkb.c src/input/tr_input_hypr.c
+      src/util/tr_hypr.c src/tr_proc.c src/tr_json.c
+      "${_vptr_srv_hdr}" ${TR_WL_GENERATED_HDRS} ${TR_WL_GENERATED_SRCS})
+    target_include_directories(test_wayland_wheel PRIVATE include src "${CMAKE_CURRENT_BINARY_DIR}")
+    target_compile_definitions(test_wayland_wheel PRIVATE _GNU_SOURCE)
+    target_compile_options(test_wayland_wheel PRIVATE -Wall -Wextra -Werror $<$<C_COMPILER_ID:GNU>:-Wno-format-truncation>)
+    target_link_libraries(test_wayland_wheel PRIVATE PkgConfig::WAYLAND_CLIENT PkgConfig::WAYLAND_SERVER dl pthread m)
+    add_test(NAME test_wayland_wheel COMMAND test_wayland_wheel)
   endif()
   add_test(NAME test_transfer_export COMMAND test_transfer_export)
 

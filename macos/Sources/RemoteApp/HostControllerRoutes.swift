@@ -82,6 +82,7 @@ extension HostController {
             "direct": directStatusPayload(includeToken: req.local),
             "lan": localLANs.map(\.dictionary)
         ]
+        if TailRTCSession.tailVisionEnabled { status["supportsQualityMode"] = true }
         if let deviceId = Self.localDeviceID {
             status["deviceId"] = deviceId
         }
@@ -159,6 +160,7 @@ extension HostController {
         let display: CGDirectDisplayID
         let fps: Int
         let audio: Bool
+        let dataSaver: Bool
         let maxBitrateMbps: Int?
         let showCursor: Bool
         let codec: String?
@@ -209,6 +211,7 @@ extension HostController {
         let clientID: String? = rawClientID.flatMap { $0.isEmpty ? nil : String($0.prefix(64)) }
         return ParsedOffer(
             sdp: sdp, display: display, fps: fps, audio: audio,
+            dataSaver: TailRTCSession.tailVisionEnabled ? try JSONObject.optBool(o, "dataSaver") ?? false : false,
             maxBitrateMbps: maxBitrateMbps, showCursor: showCursor,
             codec: codec, preferredCodec: preferredCodec, hdr: hdr, hevcLevel: hevcLevel,
             maxCaptureSize: maxCaptureSize, trace: trace, switchDirection: switchDirection,
@@ -250,7 +253,7 @@ extension HostController {
             }
             let result = try await media.answer(
                 sdp: parsed.sdp, displayID: parsed.display, fps: parsed.fps,
-                maxBitrateMbps: parsed.maxBitrateMbps, showCursor: parsed.showCursor,
+                dataSaver: parsed.dataSaver, maxBitrateMbps: parsed.maxBitrateMbps, showCursor: parsed.showCursor,
                 codec: parsed.codec, preferredCodec: parsed.preferredCodec, hdr: parsed.hdr, hevcLevel: parsed.hevcLevel,
                 maxCaptureSize: parsed.maxCaptureSize, audio: parsed.audio,
                 hostIPs: hostIPs, viewer: viewer, direct: req.direct,
@@ -306,6 +309,7 @@ extension HostController {
             } else {
                 targetDisplay = nil
             }
+            let dataSaver = TailRTCSession.tailVisionEnabled ? try JSONObject.optBool(body, "dataSaver") : nil
             let maxBitrateMbps = try JSONObject.optInt(body, "maxBitrateMbps")
             let updateBitrate = try JSONObject.optBool(body, "updateBitrate") == true
             let fps = try JSONObject.optInt(body, "fps")
@@ -324,12 +328,12 @@ extension HostController {
             if let targetDisplay {
                 ok = try await media.switchDisplay(
                     sessionID: sessionID, displayID: targetDisplay,
-                    maxBitrateMbps: maxBitrateMbps, updateBitrate: updateBitrate,
+                    dataSaver: dataSaver, maxBitrateMbps: maxBitrateMbps, updateBitrate: updateBitrate,
                     fps: fps, showCursor: showCursor, crop: crop
                 )
             } else {
                 ok = try await media.updateStream(
-                    sessionID: sessionID, maxBitrateMbps: maxBitrateMbps,
+                    sessionID: sessionID, dataSaver: dataSaver, maxBitrateMbps: maxBitrateMbps,
                     updateBitrate: updateBitrate, fps: fps, showCursor: showCursor,
                     updateMaxSize: updateMaxSize, maxSize: maxWidth > 0 ? (maxWidth, maxHeight) : nil
                 )
@@ -458,6 +462,8 @@ extension HostController {
             throw PlatformError("This display is unavailable.", status: 404)
         }
         let mode = try JSONObject.decode(req.body)
+        let sessionID = try JSONObject.optString(mode, "sessionID")
+        if let sessionID { try authorizeSessionAccess(req, sessionID: sessionID) }
         let isRestore = try JSONObject.optBool(mode, "restore") == true
         let refreshRate = try JSONObject.optDouble(mode, "refreshRate")
         if let refreshRate, refreshRate <= 0 {
@@ -479,7 +485,11 @@ extension HostController {
         } else {
             throw PlatformError("Supply width, height and hiDPI, or request restore.", status: 400)
         }
+        var previousPixels: Int?
         try await runDisplayMutation {
+            if sessionID != nil, let previous = CGDisplayCopyDisplayMode(id) {
+                previousPixels = previous.pixelWidth * previous.pixelHeight
+            }
             if let target {
                 try await displays.match(
                     id,
@@ -493,7 +503,11 @@ extension HostController {
             }
         }
         await media.refreshDisplayGeometry(displayID: id)
-        guard let row = displays.row(id) else { throw PlatformError("This display is unavailable.", status: 404) }
+        guard var row = displays.row(id) else { throw PlatformError("This display is unavailable.", status: 404) }
+        if let sessionID, let previousPixels, let w = row["pixelWidth"] as? Int, let h = row["pixelHeight"] as? Int,
+           w * h > previousPixels, media.modeNeedsReconnect(sessionID: sessionID, displayID: id, width: w, height: h) {
+            row["reconnectRequired"] = true
+        }
         return row
     }
 }

@@ -197,7 +197,7 @@ body.ra-full:has(#toolbar.collapsed) .ra #raBar{translate:-50% -80px;opacity:0;p
 #connection :is(.connectionBrand,.connectionSub){color:var(--text2)}
 #connection #connectionTitle{color:inherit;font-size:17px;font-weight:600}
 #connection .connectionCard button{min-height:40px;padding:0 18px;border:0;border-radius:var(--r-btn);background:var(--inset);color:var(--text);font-size:13px;font-weight:600;box-shadow:none}
-#connection .connectionCard :is(#reconnect,#dataSaverButton,#fallbackH264Button,#switchDirection){background:var(--btn);color:var(--on-btn)}
+#connection .connectionCard :is(#resumeVideo,#reconnect,#dataSaverButton,#fallbackH264Button,#switchDirection){background:var(--btn);color:var(--on-btn)}
 
 @media(max-width:1180px){
 .ra #toolbar button:not(#updateButton,#qualityButton) .btnLabel,.ra :is(#raFit,#raPrivacy) span{display:none}

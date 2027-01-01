@@ -250,7 +250,7 @@ class HTTPContract(unittest.TestCase):
             r = self.request(path); self.assertEqual(r[0], 200); self.assertEqual(r[2], self.index)
             self.assertEqual(r[1]['content-type'], 'text/html; charset=utf-8')
             self.assertEqual(r[1]['x-frame-options'], 'DENY'); self.assertEqual(r[1]['x-content-type-options'], 'nosniff')
-        for file, mime in [('app.js', 'text/javascript'), ('style.css','text/css'), ('image.webp','image/webp'), ('icon.png','image/png'), ('icon.svg','image/svg+xml'), ('app.webmanifest','application/octet-stream')]:
+        for file, mime in [('app.js', 'text/javascript'), ('style.css','text/css'), ('image.webp','image/webp'), ('icon.png','image/png'), ('icon.svg','image/svg+xml'), ('app.webmanifest','application/manifest+json')]:
             with self.subTest(file=file):
                 r = self.request('/'+file); self.assertEqual(r[0], 200); self.assertEqual(r[1]['content-type'], mime)
                 self.assertEqual(r[2], ('fixture:'+file).encode()); head=self.request('/'+file, 'HEAD'); self.assertEqual(head[0],200); self.assertEqual(head[2], b''); self.assertEqual(int(head[1]['content-length']),len(r[2]))
@@ -313,6 +313,31 @@ class HTTPContract(unittest.TestCase):
         self.direct(enabled=False)
         with self.assertRaises(OSError): socket.create_connection(('127.0.0.1',q),timeout=1)
         self.assertEqual(self.request()[0],200)
+    def test_direct_first_enable_bind_failure_status(self):
+        with socket.socket() as held:
+            held.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            held.bind(('0.0.0.0',0)); held.listen(); occupied=held.getsockname()[1]
+            r=self.post('/api/direct',json.dumps({'enabled':True,'port':occupied}).encode())
+            self.assertEqual(r[0],500)
+            expected=f'Could not bind Direct Network port {occupied}'
+            self.assertEqual(json.loads(r[2]).get('error'),expected)
+            st=self.request('/api/status')
+            self.assertEqual(st[0],200)
+            direct=json.loads(st[2])['direct']
+            self.assertFalse(direct['enabled'])
+            self.assertEqual(direct.get('error'),expected)
+            self.direct(enabled=False)
+            direct=json.loads(self.request('/api/status')[2])['direct']
+            self.assertNotIn('error',direct)
+            r=self.post('/api/direct',json.dumps({'enabled':True,'port':occupied}).encode())
+            self.assertEqual(r[0],500)
+            free_port=unused_port()
+            self.direct(free_port)
+            direct=json.loads(self.request('/api/status')[2])['direct']
+            self.assertTrue(direct['enabled'])
+            self.assertEqual(direct['port'],free_port)
+            self.assertNotIn('error',direct)
+        self.direct(enabled=False)
     def test_api_body_limits(self):
         # /api/settings is forbidden in test mode after body parsing; no settings are written.
         for path,limit,accepted in [('/api/settings',512*1024,403),('/api/clipboard',4*1024*1024,400)]:

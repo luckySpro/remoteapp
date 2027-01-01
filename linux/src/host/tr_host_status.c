@@ -162,12 +162,13 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
     tr_jb_str(&jb, "H264");
     tr_jb_arr_end(&jb);
 
+    if (host->tailvision) tr_jb_kv_bool(&jb, "supportsQualityMode", true);
     tr_jb_kv_bool(&jb, "sameDevice", local && !host->cfg.allow_local_offer);
     tr_jb_kv_bool(&jb, "localSettings", local);
 
     tr_jb_kv_arr_begin(&jb, "displays");
     for (int i = 0; i < disp_count; ++i) {
-        tr_host_write_display_json(&jb, &displays[i], display_hdr[i], backend);
+        tr_host_write_display_json(&jb, &displays[i], display_hdr[i], backend, false);
     }
     tr_jb_arr_end(&jb);
 
@@ -195,6 +196,9 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
         if (s->rtc) tailrtc_get_stats(s->rtc, &rstats);
 
         pthread_mutex_lock(&s->media_mu);
+        char display_id[sizeof(s->display_id)];
+        memcpy(display_id, s->display_id, sizeof(display_id));
+        uint32_t target = rstats.target_bitrate_bps ? rstats.target_bitrate_bps : s->target_bitrate_bps;
         uint32_t frame_w = s->frame_width;
         uint32_t frame_h = s->frame_height;
         char backend[sizeof(s->backend)];
@@ -203,6 +207,22 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
 
         tr_jb_obj_begin(&jb);
         tr_jb_kv_str(&jb, "id", s->id);
+        tr_jb_kv_str(&jb, "displayId", display_id);
+        for (int j = 0; j < disp_count; ++j) {
+            if (strcmp(displays[j].id, display_id)) continue;
+            tr_jb_kv_int(&jb, "sourceWidth", displays[j].width);
+            tr_jb_kv_int(&jb, "sourceHeight", displays[j].height);
+            break;
+        }
+        if (rstats.negotiated_video_pt) {
+            tr_jb_kv_str(&jb, "codec", rstats.negotiated_codec == TAILRTC_CODEC_H265 ? "H265" : "H264");
+            if (rstats.negotiated_fmtp[0]) tr_jb_kv_str(&jb, "codecParameters", rstats.negotiated_fmtp);
+        }
+        if (target) tr_jb_kv_uint(&jb, "targetBitrateBps", target);
+        if (backend[0]) {
+            tr_jb_kv_str(&jb, "tailVisionMode", s->budget.data_saver ? "bitrate" : "passthrough");
+            if (!host->tailvision) tr_jb_kv_str(&jb, "fallbackReason", "disabled");
+        }
         if (s->owner[0]) tr_jb_kv_str(&jb, "clientIp", s->owner);
         tr_jb_kv_bool(&jb, "direct", s->direct);
         tr_jb_kv_str(&jb, "connectionState", rstats.connected ? "connected" : "connecting");
@@ -210,6 +230,7 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
         tr_jb_kv_uint(&jb, "width", frame_w);
         tr_jb_kv_uint(&jb, "height", frame_h);
         tr_jb_kv_int(&jb, "fps", s->fps);
+        if (host->tailvision) tr_jb_kv_bool(&jb, "dataSaver", s->budget.data_saver);
         tr_jb_kv_uint(&jb, "framesEncoded", atomic_load(&s->frames_encoded));
         if (backend[0]) tr_jb_kv_str(&jb, "encoder", backend);
         tr_jb_kv_str(&jb, "capture", atomic_load(&s->capture_dmabuf) ? "dmabuf" : "shm");
@@ -376,22 +397,25 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
     return tr_jb_take(&jb, out_len);
 }
 
-static void request_update_refresh(tr_host_t *host) {
+void tr_host_request_update_refresh(tr_host_t *host) {
     pthread_mutex_lock(&host->mu);
     uint64_t now = tr_host_now_ms();
-    bool stale = !host->update_checked_ms || now - host->update_checked_ms >= 300000ULL;
+    bool stale = !host->update_check_in_flight &&
+                 !host->update_refresh_requested &&
+                 (!host->update_checked_ms || now - host->update_checked_ms >= 300000ULL);
     if (stale) host->update_refresh_requested = true;
     pthread_mutex_unlock(&host->mu);
-    if (stale) {
-        pthread_mutex_lock(&host->reaper_mu);
-        pthread_cond_signal(&host->reaper_cv);
-        pthread_mutex_unlock(&host->reaper_mu);
-    }
+    if (stale) tr_host_wake_reaper(host);
 }
 
 void tr_host_handle_status(tr_host_t *host, tailhttp_conn_t *conn,
                            const tailhttp_req_t *req, bool is_direct_req) {
-    request_update_refresh(host);
+    char check_upd[8] = {0};
+    if (req && tr_host_is_local_request(host, req, is_direct_req) &&
+        tailhttp_query_param(req, "checkUpdate", check_upd, sizeof(check_upd)) &&
+        strcmp(check_upd, "1") == 0) {
+        tr_host_request_update_refresh(host);
+    }
     tr_host_reap_stale_sessions(host);
     size_t jlen = 0;
     char *json = build_status_json(host, req, is_direct_req, &jlen);
@@ -437,11 +461,7 @@ void tr_host_handle_update_install(tr_host_t *host, tailhttp_conn_t *conn) {
         return;
     }
 
-    if (!already_launched) {
-        pthread_mutex_lock(&host->reaper_mu);
-        pthread_cond_signal(&host->reaper_cv);
-        pthread_mutex_unlock(&host->reaper_mu);
-    }
+    if (!already_launched) tr_host_wake_reaper(host);
 
     tr_jb_t jb;
     tr_jb_init(&jb, 512);
@@ -464,7 +484,9 @@ void tr_host_handle_update_install(tr_host_t *host, tailhttp_conn_t *conn) {
 
 void tr_host_handle_index_html(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req,
                                bool is_direct_req, bool inline_status, const char *extra_headers) {
-    request_update_refresh(host);
+    if (inline_status && strcmp(req->method, "GET") == 0) {
+        tr_host_request_update_refresh(host);
+    }
     static const char kFrameHeaders[] =
         "X-Frame-Options: DENY\r\n"
         "Content-Security-Policy: frame-ancestors 'none'\r\n";

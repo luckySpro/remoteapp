@@ -157,10 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private var logTailnetErrors = false
     private lazy var tailnetRecovery = TailnetRecoveryController(
-        sync: { [weak self] in
-            guard let self else { return true }
-            return await self.executeTailnetSync(logErrors: self.logTailnetErrors)
-        }
+        sync: { [weak self] in guard let self else { return true }; return await self.executeTailnetSync(logErrors: self.logTailnetErrors) }
     )
     private var wakeObserver: NSObjectProtocol?
     private var pathMonitor: NWPathMonitor?
@@ -229,23 +226,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         do {
             let access = try await TSAccess.connectWithGrace(wasConnected: wasConnected)
             guard !Task.isCancelled else { return isTailnetOnline }
-            await server.setRemoteURL(access.url)
-            host.access = access
-            host.networkError = access.online ? nil : TSAccess.AccessError.reconnecting.errorDescription
+            await host.applyTailnetResult(.success(access), server: server)
         } catch is CancellationError {
             return isTailnetOnline
         } catch {
             guard !Task.isCancelled else { return isTailnetOnline }
-            if TSAccess.preservesRemoteOriginOnError(error) {
-                await server.markRemoteUnavailable()
-            } else {
-                await server.setRemoteURL(nil)
-            }
-            host.access = nil
-            host.networkError = error.localizedDescription
-            if logErrors {
-                NSLog("RemoteApp Tailscale: %@", error.localizedDescription)
-            }
+            await host.applyTailnetResult(.failure(error), server: server)
+            if logErrors { NSLog("RemoteApp Tailscale: %@", error.localizedDescription) }
         }
         return isTailnetOnline
     }

@@ -26,6 +26,27 @@ final class HostController {
     }
     var deviceName: String { Host.current().localizedName ?? "Mac" }
     var access: TSAccess?
+    private(set) var retainsRemoteOrigin = false
+
+    func applyTailnetResult(_ result: Result<TSAccess, Error>, server: HostHTTPServer) async {
+        switch result {
+        case .success(let access):
+            await server.setRemoteURL(access.url)
+            retainsRemoteOrigin = true
+            self.access = access
+            networkError = access.online ? nil : TSAccess.AccessError.reconnecting.errorDescription
+        case .failure(let error):
+            if TSAccess.preservesRemoteOriginOnError(error) {
+                await server.markRemoteUnavailable()
+            } else {
+                await server.setRemoteURL(nil)
+                retainsRemoteOrigin = false
+            }
+            access = nil
+            networkError = error.localizedDescription
+        }
+    }
+
     var peersDiscoverer: (@Sendable ([TSAccess.Node], Bool) async throws -> [[String: Any]])?
     /// Asks Tailscale which computers are there now. `access` keeps the answer from the last sync, which can be days old.
     /// Set only by tests, in place of the search on the EasyTier network.
@@ -275,7 +296,7 @@ final class HostController {
             case ("GET", "/api/status"):
                 AppUpdater.shared.checkIfStale()
                 let system = await PlatformStatusCache.shared.snapshot()
-                let sessions = await media.sessionSummaries()
+                let sessions = await media.sessionSummaries(displayKey: displays.stableID)
                 response = buildStatusPayload(req, sessions: sessions, system: system)
             case ("GET", "/api/peers"):
                 guard !req.direct else { throw PlatformError("Tailnet access required.", status: 403) }
