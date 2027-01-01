@@ -246,6 +246,7 @@ async function scan() {
   try {
     camera = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } } });
   } catch (error) {
+    if (run !== looking) return;
     const denied = error.name === 'NotAllowedError';
     show(el('h2', '', T('打不开相机', 'Can’t open the camera')),
       el('p', '', denied ? T('请在设置里允许 RemoteApp 使用相机，或者改为输入地址。', 'Allow the camera for RemoteApp in the settings, or enter the address.') : T('相机不可用，请改为输入地址。', 'The camera is not available. Enter the address instead.')),
