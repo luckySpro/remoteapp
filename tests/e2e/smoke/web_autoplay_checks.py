@@ -282,7 +282,7 @@ def run_autoplay_resume_check(ws_url: str, url: str, status_state: dict) -> None
                             lambda s: not s["overlayHidden"] and s["failed"] and not s["resumeNeeded"] and s["btnHidden"],
                             label + "_cleared",
                         )
-                        _click_point(cdp, session, 40.0, 40.0)
+                        _click_point(cdp, session, 40.0, 140.0)  # below the title bar
                         time.sleep(0.15)
                         after_click = _wait_for_snapshot(cdp, session, lambda s: True, label + "_after_click", timeout=2.0)
                         if after_click["gesturePlayCalls"] != cleared["gesturePlayCalls"]:
@@ -298,7 +298,7 @@ def run_autoplay_resume_check(ws_url: str, url: str, status_state: dict) -> None
                             cy = blocked["btnRect"]["y"] + blocked["btnRect"]["h"] / 2.0
                             _click_point(cdp, session, cx, cy)
                         else:
-                            _click_point(cdp, session, 40.0, 40.0)
+                            _click_point(cdp, session, 40.0, 140.0)  # below the title bar
 
                         resumed = _wait_for_snapshot(
                             cdp,

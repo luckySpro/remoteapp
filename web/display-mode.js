@@ -261,7 +261,7 @@ export function displayModeControls(content, id, onChange, initialHost, sessionI
           : action === 'scale'
             ? { width: display.width, height: display.height, hiDPI: nextScale === '2' }
             : target();
-      display = await api(path, 'POST', { ...body, sessionID: sessionID() });
+      display = await api(path, 'POST', { ...body, sessionID: sessionID() || undefined });
       bumpDisplayModeVersion();
       if (active()) {
         if (action === 'scale') customScale = nextScale;
@@ -355,7 +355,7 @@ export function windowsDisplayModes(content, display, onChange, sessionID, onBus
     message.hidden = true;
     try {
       const prevId = display.id;
-      display = await api(displayBase() + '/mode','POST',{...body,sessionID:sessionID()});
+      display = await api(displayBase() + '/mode','POST',{...body,sessionID:sessionID() || undefined});
       bumpDisplayModeVersion();
       if (display.isVirtual) {
         winModesCache.delete(prevId);

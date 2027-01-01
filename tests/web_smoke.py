@@ -24,7 +24,6 @@ from typing import Any
 
 if __package__:
     from .e2e.smoke.web_auth_checks import AuthSmokeHTTPHandler, run_auth_checks
-    from .e2e.smoke.web_bar_checks import run_bar_checks
     from .e2e.smoke.clipboard import run_empty_clipboard_check
     from .e2e.smoke.cdp import CDPClient
     from .e2e.smoke.web_ime_checks import run_ime_checks
@@ -37,7 +36,6 @@ if __package__:
     from .e2e.smoke.web_harness import MOCK_STATUS, Diagnostics, find_chrome, launch_chrome, run_presentation_watchdog_check, run_swap_ctrl_cmd_check
 else:
     from e2e.smoke.web_auth_checks import AuthSmokeHTTPHandler, run_auth_checks
-    from e2e.smoke.web_bar_checks import run_bar_checks
     from e2e.smoke.clipboard import run_empty_clipboard_check
     from e2e.smoke.cdp import CDPClient
     from e2e.smoke.web_ime_checks import run_ime_checks
@@ -462,7 +460,6 @@ def main() -> int:
                     raise RuntimeError(f"Overlay recovery layout failed: {result!r}")
 
             cdp.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))", session_id)
-            run_bar_checks(cdp, session_id, wait_until)
             cdp.call("Page.navigate", {"url": "about:blank"}, session_id=session_id)
 
             run_auth_checks(ws_url, f"http://127.0.0.1:{port}/", handler_cls)

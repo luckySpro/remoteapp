@@ -409,7 +409,7 @@ def run_ime_checks(cdp, session_id, status_state, wait_until):
             cdp.evaluate("window.__androidFrames.length = 0", android_sid)
             cdp.call("Input.insertText", {"text": "teh"}, session_id=android_sid)
             cdp.call("Input.imeSetComposition", {"text": "the", "selectionStart": 3, "selectionEnd": 3}, session_id=android_sid)
-            cdp.evaluate("window.__androidFrames.length = 0; [...document.querySelectorAll('#keyBar button')].find(b => b.textContent === '◀').click()", android_sid)
+            cdp.evaluate("window.__androidFrames.length = 0; [...document.querySelectorAll('#keyBar button')].find(b => b.textContent === '←').click()", android_sid)
             cdp.call("Input.imeSetComposition", {"text": "", "selectionStart": 0, "selectionEnd": 0}, session_id=android_sid)
             cdp.call("Input.insertText", {"text": "x"}, session_id=android_sid)
             left_frames = cdp.evaluate("window.__androidFrames.slice()", android_sid)
@@ -694,6 +694,12 @@ def run_ime_checks(cdp, session_id, status_state, wait_until):
                   const field = document.getElementById('softKeyboard');
                   const keyBtn = (label) => [...document.querySelectorAll('#keyBar button')].find(b => b.textContent === label);
                   const shiftBtn = keyBtn('Shift');
+                  // Two quick taps lock a modifier, so a tap that ends it must come later than the first one.
+                  const lateClick = (button) => {
+                    const event = new MouseEvent('click', {bubbles: true, cancelable: true});
+                    Object.defineProperty(event, 'timeStamp', {value: event.timeStamp + 1000});
+                    button.dispatchEvent(event);
+                  };
                   const settle = () => new Promise(resolve => setTimeout(resolve, 15));
                   const failures = [];
                   const check = (name, expected, button) => {
@@ -718,7 +724,7 @@ def run_ime_checks(cdp, session_id, status_state, wait_until):
                   field.dispatchEvent(new CompositionEvent('compositionend', {data: 'b', bubbles: true}));
                   field.dispatchEvent(new InputEvent('input', {inputType: 'insertFromComposition', data: 'b', bubbles: true}));
                   await settle();
-                  shiftBtn.click();
+                  lateClick(shiftBtn);
                   check('compositionend->compositionstart->Shift', [
                     {op: 7, text: 'a'},
                     {op: 5, mods: 1, code: 'ShiftLeft'},
@@ -760,7 +766,7 @@ def run_ime_checks(cdp, session_id, status_state, wait_until):
                     shift.click();
                     preedit('a');
                     field.dispatchEvent(new CompositionEvent('compositionend', {data: 'a', bubbles: true}));
-                    finish.click();
+                    lateClick(finish);
                     await settle();
                     check(finish === dock ? 'Shift + A on close' : 'Shift unlatch', [
                       {op: 5, mods: 1, code: 'ShiftLeft'},
