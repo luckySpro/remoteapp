@@ -852,7 +852,7 @@ function startViewer() {
   });
 
   $('revealBar').onclick = (e) => {
-    reveal();
+    reveal(touchViewer ? 6000 : undefined);
     if (e?.detail > 0) restoreStageFocus($('revealBar'));
   };
   $('switchDirection').onclick = () => session.connect(true);
@@ -901,7 +901,7 @@ function startViewer() {
   };
   $('revealBar').onpointerleave = () => clearTimeout(hoverTimer);
   $('raBar').onpointerenter = () => clearTimeout(hideTimer);
-  $('raBar').onpointerleave = () => scheduleHide(900);
+  $('raBar').onpointerleave = (event) => scheduleHide(event.pointerType === 'mouse' ? 900 : 4000);
   toolbar.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     e.preventDefault();

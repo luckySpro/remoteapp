@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(sys.argv[1] if len(sys.argv) > 1 else '.').resolve()
-KEEP = {'LICENSE', 'THIRD_PARTY_LICENSES.md', 'CHANGELOG.md', 'README.md', 'scripts/rename-from-upstream.py'}
+KEEP = {'LICENSE', 'THIRD_PARTY_LICENSES.md', 'CHANGELOG.md', 'README.md', 'README.en.md', 'scripts/rename-from-upstream.py'}
 KEEP_DIRS = ('docs/', '.git/')
 REPO = 'https://github.com/luckySpro/remoteapp'
 PORTS = {'7442': '7542', '7443': '7543', '7444': '7544', '7445': '7545', '7446': '7546', '7455': '7555',

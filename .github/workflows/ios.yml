@@ -1,0 +1,142 @@
+name: iOS App
+
+on:
+  push:
+    branches:
+      - 'claude/**'
+    paths:
+      - 'ios/**'
+      - 'mobile/**'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    name: Build and use the app
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, xcode-27] # iOS 26 and iOS 27
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Build for a phone, without a signature
+        run: |
+          xcodebuild -version
+          xcodebuild build -quiet -project ios/RemoteApp.xcodeproj -scheme RemoteApp -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath ios/build CODE_SIGNING_ALLOWED=NO
+          app=ios/build/Build/Products/Release-iphoneos/RemoteApp.app
+          ls "$app" "$app/app"; du -sh "$app"
+
+      - name: Start this Mac as the computer, with the released RemoteApp
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p shots
+          gh release download --pattern '*macos-arm64.zip' --dir "$RUNNER_TEMP"
+          ditto -x -k "$RUNNER_TEMP"/RemoteApp-*.zip "$RUNNER_TEMP/host"
+          host=$RUNNER_TEMP/host/RemoteApp.app/Contents/MacOS/RemoteApp
+          # Runner only: let the app record the screen and send input.
+          for service in kTCCServiceScreenCapture kTCCServiceAccessibility kTCCServicePostEvent; do
+            for client in "com.mjgroup.remoteapp|0" "$host|1"; do
+              sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" \
+                "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, flags) VALUES ('$service', '${client%|*}', ${client#*|}, 2, 4, 1, 0);"
+            done
+          done
+          echo 'Hello from the computer' > "$RUNNER_TEMP/note.txt"
+          open -a TextEdit "$RUNNER_TEMP/note.txt"
+          "$host" direct on --port 7544 | tee "$RUNNER_TEMP/direct"
+          grep -oE 'https?://[^/ ]+/(t/|\?token=)[A-Za-z0-9]+' "$RUNNER_TEMP/direct" | head -1 > "$RUNNER_TEMP/link"
+          test -s "$RUNNER_TEMP/link"
+          nohup "$host" --headless > shots/host.log 2>&1 &
+          for _ in $(seq 60); do curl -s -o /dev/null "$(cut -d/ -f1-3 "$RUNNER_TEMP/link")/" && break; sleep 1; done
+          # The first answers of a fresh computer are slow, and a phone gives up after 15 seconds.
+          link=$(cat "$RUNNER_TEMP/link"); origin=$(cut -d/ -f1-3 "$RUNNER_TEMP/link")
+          for round in 1 2; do
+            for path in "${link#"$origin"}" / /api/status /api/apps; do
+              curl -s -o /dev/null -m 90 -c "$RUNNER_TEMP/jar" -b "$RUNNER_TEMP/jar" -w "$round ${path:0:4} %{http_code} %{time_total} s\n" "$origin$path" || true
+            done
+          done
+
+      - name: Use the app in the simulator
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          # "[only testConnect testFullScreen]" in a commit message runs just these.
+          read -ra only <<< "$(grep -oE '\[only( test[A-Za-z]+)+\]' <<< "$MESSAGE" | head -1 | tr -d '[]' | sed 's/^only //')" || true
+          # How long the computer itself takes meanwhile, to tell a slow computer from a slow app.
+          origin=$(cut -d/ -f1-3 "$RUNNER_TEMP/link")
+          echo "Screen recording: $(curl -s -b "$RUNNER_TEMP/jar" "$origin/api/status" | grep -oE '"screenRecording": ?[a-z]+')"
+          while sleep 3; do
+            for path in / /icon.svg; do
+              curl -s -o /dev/null -m 60 -b "$RUNNER_TEMP/jar" -w "HOST $(date +%T) $path %{http_code} %{time_starttransfer}\n" "$origin$path" || true
+            done
+          done > shots/host-times.log &
+          watcher=$!
+          trap 'kill $watcher; echo "Slow answers of the computer:"; awk "\$5 > 1" shots/host-times.log | tail -60; echo "of $(wc -l < shots/host-times.log)"' EXIT
+          ios/test.sh "$(cat "$RUNNER_TEMP/link")" shots ${only[@]+"${only[@]}"} > shots/test.log 2>&1 && exit 0
+          grep -E 'STEP|error:|says|RemoteApp: ' shots/test.log | tail -80
+          grep -v Checking shots/test.log | tail -150
+          tail -40 shots/host.log
+          exit 1
+
+      - name: What was tested
+        if: always()
+        run: |
+          grep -E 'STEP|iPhone [0-9]|Load: |Test Case' shots/test.log | head -60
+          # Small copies in the log, for looking at them without downloading anything.
+          for file in shots/*.png; do
+            sips -s format jpeg -s formatOptions 50 -Z 900 "$file" --out "$RUNNER_TEMP/small.jpg" > /dev/null &&
+              echo "PICTURE $(basename "$file") $(base64 -i "$RUNNER_TEMP/small.jpg" | tr -d '\n')"
+          done || true
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: pictures-${{ matrix.runner }}
+          path: shots
+
+  testflight:
+    name: Send to TestFlight
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[testflight]')
+    needs: ios
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Sign and upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          KEY: ${{ secrets.ASC_KEY }}
+        run: |
+          for name in TEAM KEY_ID ISSUER KEY; do
+            [[ -n ${!name} ]] || { echo "::error::The secret for $name is missing, see ios/README.md"; exit 1; }
+          done
+          key=$RUNNER_TEMP/AuthKey_$KEY_ID.p8
+          trap 'rm -f "$key"' EXIT
+          (umask 077; printf '%s\n' "$KEY" > "$key")
+          version=$(gh release view --json tagName -q .tagName)
+          account=(-allowProvisioningUpdates -authenticationKeyPath "$key" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER")
+          xcodebuild archive -quiet -project ios/RemoteApp.xcodeproj -scheme RemoteApp -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/RemoteApp.xcarchive" "${account[@]}" \
+            DEVELOPMENT_TEAM="$TEAM" MARKETING_VERSION="${version#v}" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER"
+          options=$RUNNER_TEMP/options.plist
+          plutil -create xml1 "$options"
+          plutil -insert method -string app-store-connect "$options"
+          plutil -insert destination -string upload "$options"
+          plutil -insert teamID -string "$TEAM" "$options"
+          plutil -insert manageAppVersionAndBuildNumber -bool false "$options"
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/RemoteApp.xcarchive" -exportOptionsPlist "$options" \
+            -exportPath "$RUNNER_TEMP/export" "${account[@]}"

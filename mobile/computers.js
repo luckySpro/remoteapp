@@ -1,8 +1,11 @@
 /** The computers saved on this phone, and the links that lead to them. No page elements here, so tests can load it. */
 import { isPrivateHost, nameFromAddress, parseDeviceAddress, readDevices } from './address.js';
 
-/** What a scanned code says: { origin, path }. `path` signs this phone in and is never saved. Null for any other code. */
-export function readCode(text) {
+/**
+ * What a scanned code says: { origin, path }. `path` signs this phone in and is never saved. Null for any other code.
+ * A code must lead to the local network or a VPN. A link that somebody types may also be a public name.
+ */
+export function readCode(text, typed = false) {
   let url;
   try {
     url = new URL(String(text || '').trim());
@@ -10,7 +13,7 @@ export function readCode(text) {
     return null;
   }
   const origin = parseDeviceAddress(url.href);
-  if (!origin || !isPrivateHost(url.hostname)) return null;
+  if (!origin || (!typed && !isPrivateHost(url.hostname))) return null;
   const token = /^\/t\/\w+$/i.test(url.pathname) || url.searchParams.has('token');
   if (!token && url.pathname !== '/') return null;
   return { origin, path: token ? url.pathname + url.search : '/' };

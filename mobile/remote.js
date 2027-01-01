@@ -33,6 +33,27 @@
     } });
   }
 
+  // Computers up to version 0.3.14 draw their dialogs half outside a phone.
+  document.head.append(Object.assign(document.createElement('style'), { textContent: '.ra dialog{transform:none}' }));
+
+  // Their field for the name of a hotkey refuses every key but Enter, so nothing could be deleted.
+  window.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.target.matches?.('.kbDraft input')) event.stopImmediatePropagation();
+  }, true);
+
+  // Without a touch screen in front, one click only selects there. In the app one press opens, with a finger or a mouse.
+  for (const type of ['click', 'dblclick']) window.addEventListener(type, (event) => {
+    const item = event.target.closest?.('[data-key]');
+    if (!item?.raOpen) return;
+    event.stopPropagation();
+    if (type === 'click' && event.detail < 2) item.raOpen(); // who still double-clicks must not start an app twice
+  }, true);
+
+  // The size of the picture may become known, or change, only in full screen. Then the app asks wide() again.
+  document.addEventListener('resize', (event) => {
+    if (document.fullscreenElement && event.target === $('screen')) post('turn');
+  }, true);
+
   let told = '';
   function tell() {
     const probe = document.createElement('span');
@@ -74,6 +95,13 @@
       const dialog = [...document.querySelectorAll('dialog[open]')].pop();
       if (dialog) {
         if (dialog.dispatchEvent(new Event('cancel', { cancelable: true }))) dialog.close();
+        return true;
+      }
+      if (document.fullscreenElement) {
+        // A swipe from the edge is the step back of the phone. The first one brings the hidden bar, the next one leaves full screen.
+        const handle = $('revealBar');
+        if (!handle?.classList.contains('visible')) return false;
+        handle.click();
         return true;
       }
       if (!document.body.classList.contains('ra-open')) return false;

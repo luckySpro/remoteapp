@@ -1,4 +1,4 @@
-import { measure, parseDeviceAddress } from './address.js';
+import { measure, parseDeviceAddress, plainAddress } from './address.js';
 import { computersIn, linkTo, readCode, readComputers, withComputer } from './computers.js';
 import jsQR from './jsqr.js';
 import { ICON } from './launcher-icons.js';
@@ -99,18 +99,23 @@ function render() {
 
 /* ---------- connecting ---------- */
 let answerNetwork = () => {};
-/** The phone asks once. Later calls get the saved answer. */
-const network = () => new Promise((resolve) => {
+let asking;
+/** The phone asks once. Later calls get the saved answer, and calls during the question wait for the same answer. */
+const network = () => asking ??= new Promise((resolve) => {
   if (!window.RemoteAppShell) return resolve(true);
   answerNetwork = resolve;
   post('network');
-}).then((answer) => { allowed = answer; });
+}).then((answer) => {
+  allowed = answer;
+  asking = null;
+});
 
 let checkedAt = 0;
 async function check(now = false) {
   if (document.hidden || !computers.length || (!now && Date.now() - checkedAt < 20000)) return;
   checkedAt = Date.now();
-  await network();
+  // Whoever said no is asked again only when they open a computer.
+  if (allowed) await network();
   for (const { url } of computers) {
     measure(url).then((answer) => {
       if (answers.get(url) === answer) return;
@@ -146,7 +151,8 @@ function add(origin, path) {
 /* ---------- dialogs ---------- */
 const sheet = $('sheet');
 const close = () => sheet.close();
-sheet.onclick = (event) => event.target === sheet && close();
+// A handler that returns false stops what the key or the tap does, so these return nothing.
+sheet.onclick = (event) => { if (event.target === sheet) close(); };
 
 function show(...nodes) {
   sheet.replaceChildren(...nodes);
@@ -171,8 +177,8 @@ function typeAddress() {
   input.inputMode = 'url';
   const error = el('p', 'err');
   const submit = () => {
-    const code = readCode(input.value);
-    const text = input.value.trim();
+    const text = plainAddress(input.value);
+    const code = readCode(text, true);
     const origin = code?.origin || (/\s/.test(text) ? null : parseDeviceAddress(text)); // Chrome accepts a space in a name
     if (!origin) {
       error.textContent = T('这不是有效的地址。', 'This is not a valid address.');
@@ -181,7 +187,7 @@ function typeAddress() {
     close();
     add(origin, code?.path);
   };
-  input.onkeydown = (event) => event.key === 'Enter' && submit();
+  input.onkeydown = (event) => { if (event.key === 'Enter') submit(); };
   show(el('h2', '', T('输入地址', 'Enter an address')),
     el('p', '', T('地址显示在那台电脑的 RemoteApp 窗口里。可以填 IP、电脑名，或粘贴复制的链接。', 'The RemoteApp window on that computer shows it. Enter an IP address or a computer name, or paste the copied link.')),
     label, error, acts(button('btn quiet', T('取消', 'Cancel'), close), button('btn', T('连接', 'Connect'), submit)));
@@ -196,7 +202,7 @@ function edit(item) {
     close();
     if (name && name !== item.name) save(computers.map((other) => (other.url === item.url ? { ...other, name, named: true } : other)));
   };
-  input.onkeydown = (event) => event.key === 'Enter' && done();
+  input.onkeydown = (event) => { if (event.key === 'Enter') done(); };
   show(el('h2', '', item.name), el('p', '', new URL(item.url).host), label,
     acts(button('btn bad', T('从列表移除', 'Remove'), () => {
       close();
@@ -240,6 +246,7 @@ async function scan() {
   try {
     camera = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } } });
   } catch (error) {
+    if (run !== looking) return;
     const denied = error.name === 'NotAllowedError';
     show(el('h2', '', T('打不开相机', 'Can’t open the camera')),
       el('p', '', denied ? T('请在设置里允许 RemoteApp 使用相机，或者改为输入地址。', 'Allow the camera for RemoteApp in the settings, or enter the address.') : T('相机不可用，请改为输入地址。', 'The camera is not available. Enter the address instead.')),
@@ -337,8 +344,9 @@ source.append(document.querySelector('header img'));
 document.querySelector('header').prepend(source);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applySkin);
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) stopCamera();
-  else check();
+  // The question about the camera may hide the page before there is a picture.
+  if (document.hidden && stream) stopCamera();
+  else if (!document.hidden) check();
 });
 setInterval(check, 30000);
 applySkin();

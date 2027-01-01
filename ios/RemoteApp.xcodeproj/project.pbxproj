@@ -1,0 +1,286 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+		52A000000000000000000001 /* RemoteApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = RemoteApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		52A000000000000000000002 /* RemoteAppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RemoteAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		52A000000000000000000003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		52A000000000000000000004 /* App.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = App.xcconfig; sourceTree = "<group>"; };
+		52A000000000000000000005 /* RemoteApp */ = {isa = PBXFileSystemSynchronizedRootGroup; path = RemoteApp; sourceTree = "<group>"; };
+		52A000000000000000000006 /* Tests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Tests; sourceTree = "<group>"; };
+		52A000000000000000000007 = {
+			isa = PBXGroup;
+			children = (
+				52A000000000000000000005 /* RemoteApp */,
+				52A000000000000000000006 /* Tests */,
+				52A000000000000000000003 /* Info.plist */,
+				52A000000000000000000004 /* App.xcconfig */,
+				52A000000000000000000008 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		52A000000000000000000008 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				52A000000000000000000001 /* RemoteApp.app */,
+				52A000000000000000000002 /* RemoteAppTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		52A000000000000000000009 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		52A00000000000000000000A = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		52A00000000000000000000B = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		52A00000000000000000000C = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		52A00000000000000000000D = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		52A00000000000000000000E = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		52A00000000000000000000F /* Copy the pages */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			name = "Copy the pages";
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -e\nto=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/app\"\nrm -rf \"$to\" && mkdir -p \"$to\"\ncd \"$SRCROOT/..\"\ncp mobile/*.* web/address.js web/launcher-icons.js web/skins.css web/icon.svg LICENSE THIRD_PARTY_LICENSES.md \"$to\"\n";
+		};
+		52A000000000000000000010 /* RemoteApp */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 52A000000000000000000011;
+			buildPhases = (
+				52A000000000000000000009,
+				52A00000000000000000000A,
+				52A00000000000000000000B,
+				52A00000000000000000000F /* Copy the pages */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				52A000000000000000000005 /* RemoteApp */,
+			);
+			name = RemoteApp;
+			productName = RemoteApp;
+			productReference = 52A000000000000000000001 /* RemoteApp.app */;
+			productType = "com.apple.product-type.application";
+		};
+		52A000000000000000000012 /* RemoteAppTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 52A000000000000000000013;
+			buildPhases = (
+				52A00000000000000000000C,
+				52A00000000000000000000D,
+				52A00000000000000000000E,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				52A000000000000000000014,
+			);
+			fileSystemSynchronizedGroups = (
+				52A000000000000000000006 /* Tests */,
+			);
+			name = RemoteAppTests;
+			productName = RemoteAppTests;
+			productReference = 52A000000000000000000002 /* RemoteAppTests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		52A000000000000000000015 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 52A000000000000000000016 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 52A000000000000000000010;
+			remoteInfo = RemoteApp;
+		};
+		52A000000000000000000014 = {
+			isa = PBXTargetDependency;
+			target = 52A000000000000000000010 /* RemoteApp */;
+			targetProxy = 52A000000000000000000015;
+		};
+		52A000000000000000000016 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 2600;
+				TargetAttributes = {
+					52A000000000000000000012 = {
+						TestTargetID = 52A000000000000000000010;
+					};
+				};
+			};
+			buildConfigurationList = 52A000000000000000000017;
+			compatibilityVersion = "Xcode 16.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+				"zh-Hans",
+			);
+			mainGroup = 52A000000000000000000007;
+			productRefGroup = 52A000000000000000000008 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				52A000000000000000000010 /* RemoteApp */,
+				52A000000000000000000012 /* RemoteAppTests */,
+			);
+		};
+		52A000000000000000000018 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				SDKROOT = iphoneos;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.4;
+				SWIFT_VERSION = 5.0;
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				MARKETING_VERSION = 0.0.1;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				ONLY_ACTIVE_ARCH = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		52A000000000000000000019 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				SDKROOT = iphoneos;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.4;
+				SWIFT_VERSION = 5.0;
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				MARKETING_VERSION = 0.0.1;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-Osize";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		52A00000000000000000001A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 52A000000000000000000004 /* App.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Debug;
+		};
+		52A00000000000000000001B /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 52A000000000000000000004 /* App.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Release;
+		};
+		52A00000000000000000001C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.mjgroup.remoteapp.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = RemoteApp;
+			};
+			name = Debug;
+		};
+		52A00000000000000000001D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.mjgroup.remoteapp.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = RemoteApp;
+			};
+			name = Release;
+		};
+		52A000000000000000000017 /* project */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				52A000000000000000000018 /* Debug */,
+				52A000000000000000000019 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		52A000000000000000000011 /* RemoteApp */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				52A00000000000000000001A /* Debug */,
+				52A00000000000000000001B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		52A000000000000000000013 /* RemoteAppTests */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				52A00000000000000000001C /* Debug */,
+				52A00000000000000000001D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+	};
+	rootObject = 52A000000000000000000016 /* Project object */;
+}

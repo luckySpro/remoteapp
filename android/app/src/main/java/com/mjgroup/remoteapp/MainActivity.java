@@ -17,13 +17,17 @@ import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.FileUtils;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
@@ -77,6 +81,12 @@ public final class MainActivity extends Activity {
     private String origin;
     private boolean loading;
     private boolean pictureOpen;
+    private int color;
+    private boolean justAllowed;
+    private String wanted;
+    private final Runnable again = () -> remote.loadUrl(wanted);
+    private OnBackInvokedCallback backInFull; // Android 13
+    private final Runnable hideBars = this::fit;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -86,7 +96,13 @@ public final class MainActivity extends Activity {
         root = new FrameLayout(this);
         setContentView(root);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
-            Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+            // Bars that somebody pulls in over a picture lie on it for a moment, so the picture does not change its size.
+            int system = WindowInsets.Type.systemBars();
+            boolean over = onlyPicture();
+            Insets bars = insets.getInsets((over ? 0 : system) | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+            main.removeCallbacks(hideBars);
+            boolean shown = insets.isVisible(WindowInsets.Type.statusBars()) || insets.isVisible(WindowInsets.Type.navigationBars());
+            if (over && shown) main.postDelayed(hideBars, 3000);
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
             return WindowInsets.CONSUMED;
         });
@@ -99,7 +115,10 @@ public final class MainActivity extends Activity {
         });
         remote.setVisibility(View.GONE);
         home.loadUrl(HOME + "/index.html");
-        if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::back);
+        if (Build.VERSION.SDK_INT >= 33) {
+            backInFull = this::back;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::back);
+        }
     }
 
     private WebView page(WebViewClient client, WebChromeClient chrome) {
@@ -129,12 +148,14 @@ public final class MainActivity extends Activity {
         origin = next;
         loading = true;
         main.removeCallbacks(tooLong);
+        main.removeCallbacks(again);
         main.postDelayed(tooLong, PATIENCE_MS);
+        wanted = url;
         remote.loadUrl(url);
     }
 
     private void arrived() {
-        loading = false;
+        loading = justAllowed = false;
         main.removeCallbacks(tooLong);
         home.setVisibility(View.GONE);
         remote.setVisibility(View.VISIBLE);
@@ -155,8 +176,9 @@ public final class MainActivity extends Activity {
     /** A computer shows its picture to one device at a time, so leaving the page also lets go of the computer. */
     private void showHome() {
         main.removeCallbacks(tooLong);
+        main.removeCallbacks(again);
         origin = null;
-        loading = false;
+        loading = justAllowed = false;
         if (leaveFull != null) leaveFull.onCustomViewHidden();
         pictureOpen = false;
         fit();
@@ -174,16 +196,29 @@ public final class MainActivity extends Activity {
     }
 
     private void back() {
-        if (full != null) {
-            leaveFull.onCustomViewHidden();
+        WindowInsets insets = root.getRootWindowInsets();
+        if (full != null && insets != null && insets.isVisible(WindowInsets.Type.ime())) {
+            root.getWindowInsetsController().hide(WindowInsets.Type.ime());
             return;
         }
         boolean away = remote.getVisibility() == View.VISIBLE;
+        View before = full;
         (away ? remote : home).evaluateJavascript("Boolean(window.raShell?.back())", used -> {
-            if ("true".equals(used)) return;
-            if (away) showHome();
+            // Of two quick steps the first may have left full screen or the computer already.
+            if ("true".equals(used) || before != full || away != (remote.getVisibility() == View.VISIBLE)) return;
+            if (full != null) leaveFull.onCustomViewHidden();
+            else if (away) showHome();
             else moveTaskToBack(true);
         });
+    }
+
+    /** The same as in onShowCustomView, for a key and for Android 11 and 12. */
+    @Override
+    @SuppressWarnings("GestureBackNavigation") // the callback in onCreate serves the gesture
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (full == null || event.getKeyCode() != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event);
+        if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) back();
+        return true;
     }
 
     @Override
@@ -194,17 +229,30 @@ public final class MainActivity extends Activity {
 
     /* ---------- screen ---------- */
 
+    private boolean onlyPicture() {
+        return full != null || (pictureOpen && getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE);
+    }
+
     /** On its side the phone has no room to spare, so an open picture gets the whole screen. */
     private void fit() {
-        boolean wide = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        root.setBackgroundColor(full == null ? color : Color.BLACK);
         WindowInsetsController bars = root.getWindowInsetsController();
         if (bars != null) {
-            bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-            if (full != null || (pictureOpen && wide)) bars.hide(WindowInsets.Type.systemBars());
+            // With transient bars the first swipe from the edge would only show the bars of the system. This way it is the step back.
+            bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_DEFAULT); // on Android 11 the same number means the same
+            if (onlyPicture()) bars.hide(WindowInsets.Type.systemBars());
             else bars.show(WindowInsets.Type.systemBars());
         }
+        root.requestApplyInsets(); // the space around the page also depends on onlyPicture()
         if (pictureOpen) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    private void turnForPicture() {
+        if (full == null) return;
+        remote.evaluateJavascript("Boolean(window.raShell?.wide())", wide -> {
+            if (full != null && "true".equals(wide)) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        });
     }
 
     @Override
@@ -217,8 +265,8 @@ public final class MainActivity extends Activity {
     private void tint(String css) {
         Matcher rgb = Pattern.compile("^rgba?\\((\\d+), (\\d+), (\\d+)").matcher(css);
         if (!rgb.find()) return;
-        int color = Color.rgb(Integer.parseInt(rgb.group(1)), Integer.parseInt(rgb.group(2)), Integer.parseInt(rgb.group(3)));
-        root.setBackgroundColor(color);
+        color = Color.rgb(Integer.parseInt(rgb.group(1)), Integer.parseInt(rgb.group(2)), Integer.parseInt(rgb.group(3)));
+        if (full == null) root.setBackgroundColor(color);
         int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
         WindowInsetsController bars = root.getWindowInsetsController();
         if (bars != null) bars.setSystemBarsAppearance(Color.luminance(color) > 0.5f ? light : 0, light);
@@ -233,7 +281,10 @@ public final class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         boolean granted = results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED;
-        if (code == ASK_NETWORK) tellHome("network", granted);
+        if (code == ASK_NETWORK) {
+            justAllowed = granted;
+            tellHome("network", granted);
+        }
         if (code == ASK_CAMERA && camera != null) {
             if (granted) camera.grant(new String[] {PermissionRequest.RESOURCE_VIDEO_CAPTURE});
             else camera.deny();
@@ -277,7 +328,9 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        main.removeCallbacks(hideBars);
         main.removeCallbacks(tooLong);
+        main.removeCallbacks(again);
         home.destroy();
         remote.destroy();
         super.onDestroy();
@@ -292,7 +345,7 @@ public final class MainActivity extends Activity {
 
     private byte[] asset(String name) throws IOException {
         try (InputStream in = getAssets().open("app/" + name); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            in.transferTo(out);
+            FileUtils.copy(in, out);
             return out.toByteArray();
         }
     }
@@ -408,6 +461,7 @@ public final class MainActivity extends Activity {
                     tint(message.getString("color"));
                     tellHome("info", message.put("url", origin));
                 }
+                case "turn" -> turnForPicture();
                 case "home" -> showHome();
                 case "add" -> {
                     showHome();
@@ -462,6 +516,12 @@ public final class MainActivity extends Activity {
         public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
             if (!request.isForMainFrame() || origin == null || !origin.equals(originOf(request.getUrl().toString()))) return;
             broken = true;
+            if (justAllowed && loading) {
+                // The answer can reach the app a moment before the system lets it through.
+                justAllowed = false;
+                main.postDelayed(again, 1000);
+                return;
+            }
             fail("unreachable");
         }
 
@@ -488,13 +548,13 @@ public final class MainActivity extends Activity {
                 return;
             }
             full = view;
+            // WebView takes the step back for itself and always leaves full screen, unless somebody stands in front of it.
+            if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_OVERLAY, backInFull);
             leaveFull = callback;
             root.addView(view, new FrameLayout.LayoutParams(-1, -1));
             view.requestFocus();
             fit();
-            remote.evaluateJavascript("Boolean(window.raShell?.wide())", wide -> {
-                if (full != null && "true".equals(wide)) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-            });
+            turnForPicture();
         }
 
         @Override
@@ -502,6 +562,7 @@ public final class MainActivity extends Activity {
             if (full == null) return;
             root.removeView(full);
             full = null;
+            if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backInFull);
             leaveFull = null;
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
             fit();
