@@ -591,8 +591,8 @@ export function installLauncher({ setPrivacy, isPrivate, fitScreen, unfitScreen,
   function hold(item, src) {
     const generation = ++reveal;
     posterPicture.hidden = true; // until it is loaded: a missing picture leaves the plain cover, not a broken image
+    posterPicture.removeAttribute('src'); // so that the same picture loads again everywhere
     if (src) posterPicture.src = src;
-    else posterPicture.removeAttribute('src');
     poster.hidden = false;
     document.body.classList.add('ra-wait');
     $('raStat').textContent = '';
