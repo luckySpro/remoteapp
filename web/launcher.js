@@ -815,10 +815,9 @@ export function installLauncher({ setPrivacy, isPrivate, fitScreen, unfitScreen,
 
   /** On a phone one button leads to everything the bar has no room for. */
   function showActions() {
-    const tile = (icon, text, onclick, pressed) => {
+    const tile = (icon, text, onclick) => {
       const node = el('button', 'act');
       node.type = 'button';
-      if (pressed != null) node.setAttribute('aria-pressed', String(pressed));
       node.append(ico(icon), el('span', '', text));
       node.onclick = () => {
         dialog.close();
@@ -827,13 +826,17 @@ export function installLauncher({ setPrivacy, isPrivate, fitScreen, unfitScreen,
       };
       return node;
     };
-    /** The buttons of the bar keep their own state, so the tiles only press them. */
-    const press = (id, icon, text, pressed) => {
+    /** The buttons of the bar keep their own state, so the tiles press them and look the same. */
+    const press = (id, icon, text) => {
       if ($(id).hidden) return null;
-      const node = tile(icon, text, () => $(id).click(), pressed);
-      const sync = () => { node.disabled = $(id).disabled; };
+      const node = tile(icon, text, () => $(id).click());
+      const sync = () => {
+        node.disabled = $(id).disabled;
+        const pressed = $(id).getAttribute('aria-pressed');
+        if (pressed) node.setAttribute('aria-pressed', pressed);
+      };
       const watch = new MutationObserver(sync);
-      watch.observe($(id), { attributes: true, attributeFilter: ['disabled'] });
+      watch.observe($(id), { attributes: true, attributeFilter: ['disabled', 'aria-pressed'] });
       dialog.addEventListener('close', () => watch.disconnect(), { once: true });
       sync();
       return node;
@@ -859,8 +862,8 @@ export function installLauncher({ setPrivacy, isPrivate, fitScreen, unfitScreen,
     nodes.push(touch, group(
       press('qualityButton', 'gauge', tr('actPicture')),
       press('displayButton', 'pc', tr('actDisplay')),
-      press('sound', 'sound', tr('actSound'), $('sound').getAttribute('aria-pressed') === 'true'),
-      press('raPrivacy', 'hidden', tr('privacy'), isPrivate()),
+      press('sound', 'sound', tr('actSound')),
+      press('raPrivacy', 'hidden', tr('privacy')),
       press('raFull', full() ? 'unfull' : 'full', tr(full() ? 'unfull' : 'full')),
       press('updateButton', 'down', tr('actUpdate')),
     ));
