@@ -115,12 +115,21 @@ static bool paste_supports(struct clipboard_globals globals) {
     return match;
 }
 
+static bool use_xclip_fallback(void) {
+    const char *wl = getenv("WAYLAND_DISPLAY");
+    if (wl && wl[0]) return false;
+    const char *disp = getenv("DISPLAY");
+    if (!disp || !disp[0]) return false;
+    char path[PATH_MAX];
+    return tr_proc_resolve_in_path("xclip", path, sizeof(path));
+}
+
 bool tr_clipboard_can_poll(void) {
     static const struct wl_registry_listener listener = {
         .global = clipboard_global, .global_remove = clipboard_global_remove,
     };
     struct wl_display *display = wl_display_connect(NULL);
-    if (!display) return false;
+    if (!display) return use_xclip_fallback();
     struct wl_registry *registry = wl_display_get_registry(display);
     struct clipboard_globals globals = {0};
     bool ok = registry && wl_registry_add_listener(registry, &listener, &globals) == 0 &&
@@ -244,7 +253,10 @@ int tr_clipboard_read_ex(char *mime_out, size_t mime_cap, uint8_t **data_out,
     }
 
     /* Probe advertised MIME types first */
-    const char *list_argv[] = { "wl-paste", "--list-types", NULL };
+    const bool use_x11 = use_xclip_fallback();
+    const char *wl_list_argv[] = { "wl-paste", "--list-types", NULL };
+    const char *x11_list_argv[] = { "xclip", "-selection", "clipboard", "-o", "-t", "TARGETS", NULL };
+    const char *const *list_argv = use_x11 ? x11_list_argv : wl_list_argv;
     uint8_t *types_buf = NULL;
     size_t types_len = 0;
     const char *chosen_mime = NULL;
@@ -285,7 +297,19 @@ int tr_clipboard_read_ex(char *mime_out, size_t mime_cap, uint8_t **data_out,
     const bool is_text = (strncmp(mime_copy, "text/", 5) == 0) ||
                          (strcmp(mime_copy, "UTF8_STRING") == 0);
     int rc = -1;
-    if (is_text) {
+    if (use_x11) {
+        const char *target = (strcmp(mime_copy, "text/plain;charset=utf-8") == 0) ? "UTF8_STRING" : mime_copy;
+        const char *argv[] = { "xclip", "-selection", "clipboard", "-o", "-t", target, NULL };
+        rc = run_capture_stdout(argv, TR_CLIP_TIMEOUT_MS, TR_CLIP_MAX_BYTES, data_out, len_out);
+        if (rc != 0 && is_text) {
+            const char *fallback_argv[] = { "xclip", "-selection", "clipboard", "-o", NULL };
+            rc = run_capture_stdout(fallback_argv, TR_CLIP_TIMEOUT_MS, TR_CLIP_MAX_BYTES,
+                                    data_out, len_out);
+            if (rc == 0) {
+                snprintf(mime_copy, sizeof(mime_copy), "%s", "text/plain;charset=utf-8");
+            }
+        }
+    } else if (is_text) {
         const char *argv[] = { "wl-paste", "--no-newline", "--type", mime_copy, NULL };
         rc = run_capture_stdout(argv, TR_CLIP_TIMEOUT_MS, TR_CLIP_MAX_BYTES, data_out, len_out);
         if (rc != 0) {
@@ -339,6 +363,7 @@ int tr_clipboard_write(const char *mime, const uint8_t *data, size_t len) {
         snprintf(mime_buf, sizeof(mime_buf), "%s", "text/plain;charset=utf-8");
     }
 
+    const bool use_x11 = use_xclip_fallback();
     int pipefd[2];
     if (pipe(pipefd) != 0) {
         return -1;
@@ -368,8 +393,14 @@ int tr_clipboard_write(const char *mime, const uint8_t *data, size_t len) {
         close(pipefd[1]);
         tr_proc_close_fds_from(3);
 
-        char *argv[] = { "wl-copy", "--type", mime_buf, NULL };
-        execvp(argv[0], argv);
+        if (use_x11) {
+            char *target = (strcmp(mime_buf, "text/plain;charset=utf-8") == 0) ? (char *)"UTF8_STRING" : mime_buf;
+            char *argv[] = { "xclip", "-selection", "clipboard", "-i", "-t", target, NULL };
+            execvp(argv[0], argv);
+        } else {
+            char *argv[] = { "wl-copy", "--type", mime_buf, NULL };
+            execvp(argv[0], argv);
+        }
         _exit(127);
     }
 

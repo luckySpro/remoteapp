@@ -36,6 +36,7 @@ find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
 pkg_check_modules(PIPEWIRE QUIET IMPORTED_TARGET libpipewire-0.3)
 pkg_check_modules(SYSTEMD QUIET IMPORTED_TARGET libsystemd)
 pkg_check_modules(LIBEI QUIET IMPORTED_TARGET libei-1.0>=1.1)
+pkg_check_modules(X11 QUIET IMPORTED_TARGET x11 xext xrandr xtst xfixes)
 
 set(TR_WL_GENERATED_HDRS "")
 set(TR_WL_GENERATED_SRCS "")
@@ -160,6 +161,7 @@ set(TR_LINUX_SOURCES
   src/host/tr_host_transfer.c
   src/host/tr_host_apps.c
   src/apps/tr_apps_windows.c
+  src/apps/tr_apps_x11.c
   src/apps/tr_apps_desktop.c
   src/host/tr_update.c
   src/host/tr_plugins.c
@@ -167,6 +169,7 @@ set(TR_LINUX_SOURCES
   src/capture/tr_capture_displays.c
   src/capture/drm/tr_capture_hdr_display.c
   src/capture/tr_capture_sway.c
+  src/capture/tr_capture_x11.c
   src/capture/tr_capture_wayland.c
   src/capture/tr_capture_wayland_dmabuf.c
   src/capture/tr_portal_session.c
@@ -202,6 +205,7 @@ set(TR_LINUX_SOURCES
   src/tr_input_keyboard.c
   src/input/tr_input_outputs.c
   src/input/tr_input_portal.c
+  src/input/tr_input_x11.c
   src/input/tr_input_xkb.c
   src/input/tr_input_hypr.c
   src/input/tr_stylus_uinput.c
@@ -601,6 +605,7 @@ if(BUILD_TESTING)
     src/capture/portal/tr_portal_streams.c
     src/capture/tr_portal_virtual.c
     src/capture/tr_portal_monitor.c
+    src/capture/tr_capture_x11.c
     src/capture/tr_portal_eis.c
     src/capture/tr_portal_dbus_input.c
     src/capture/pipewire/tr_capture_refresh.c
@@ -680,7 +685,9 @@ if(BUILD_TESTING)
   add_executable(test_apps
     tests/test_apps.c
     src/apps/tr_apps_windows.c
+    src/apps/tr_apps_x11.c
     src/apps/tr_apps_desktop.c
+    src/capture/tr_capture_x11.c
     src/util/tr_hypr.c
     src/tr_proc.c
     src/util/tr_proc_spawn.c
@@ -695,8 +702,31 @@ if(BUILD_TESTING)
     -Wall -Wextra -Werror
     $<$<C_COMPILER_ID:GNU>:-Wno-format-truncation>
   )
-  target_link_libraries(test_apps PRIVATE pthread)
+  target_link_libraries(test_apps PRIVATE pthread m)
   add_test(NAME test_apps COMMAND test_apps)
+
+  add_executable(test_x11
+    tests/test_x11.c
+    src/capture/tr_capture_x11.c
+    src/input/tr_input_x11.c
+    src/apps/tr_apps_x11.c
+    src/apps/tr_apps_windows.c
+    src/util/tr_hypr.c
+    src/tr_proc.c
+    src/util/tr_proc_spawn.c
+    src/tr_json.c
+  )
+  target_include_directories(test_x11 PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+  )
+  target_compile_definitions(test_x11 PRIVATE _GNU_SOURCE)
+  target_compile_options(test_x11 PRIVATE
+    -Wall -Wextra -Werror
+    $<$<C_COMPILER_ID:GNU>:-Wno-format-truncation>
+  )
+  target_link_libraries(test_x11 PRIVATE pthread m)
+  add_test(NAME test_x11 COMMAND test_x11)
 
   add_executable(test_peers_auth
     tests/test_peers_auth.c
@@ -850,7 +880,8 @@ if(BUILD_TESTING)
       DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/protocols/wlr-virtual-pointer-unstable-v1.xml")
     add_executable(test_wayland_wheel tests/contracts/test_wayland_wheel.c
       src/tr_input_wayland.c src/tr_input_keyboard.c src/input/tr_input_outputs.c
-      src/input/tr_input_portal.c src/input/tr_input_xkb.c src/input/tr_input_hypr.c
+      src/input/tr_input_portal.c src/input/tr_input_x11.c src/input/tr_input_xkb.c src/input/tr_input_hypr.c
+      src/capture/tr_capture_x11.c
       src/util/tr_hypr.c src/tr_proc.c src/tr_json.c
       "${_vptr_srv_hdr}" ${TR_WL_GENERATED_HDRS} ${TR_WL_GENERATED_SRCS})
     target_include_directories(test_wayland_wheel PRIVATE include src "${CMAKE_CURRENT_BINARY_DIR}")
@@ -873,4 +904,13 @@ if(BUILD_TESTING)
     $<$<C_COMPILER_ID:GNU>:-Wno-format-truncation>)
   target_link_libraries(test_vaapi_dmabuf_import PRIVATE dl pthread)
   add_test(NAME test_vaapi_dmabuf_import COMMAND test_vaapi_dmabuf_import)
+endif()
+
+if(X11_FOUND)
+  foreach(target remoteapp test_portal_pipewire test_apps test_wayland_wheel test_x11)
+    if(TARGET ${target})
+      target_compile_definitions(${target} PRIVATE REMOTEAPP_HAS_X11=1)
+      target_link_libraries(${target} PRIVATE PkgConfig::X11)
+    endif()
+  endforeach()
 endif()

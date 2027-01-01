@@ -463,7 +463,16 @@ int tr_capture_start_cancellable(tr_capture_t *cap, const atomic_bool *cancel) {
     atomic_store(&cap->stop_req, false);
     atomic_store(&cap->active, true);
 
-    if (tr_capture_detect_backend() == TR_CAPTURE_BACKEND_PORTAL) {
+    tr_capture_backend_t backend = tr_capture_detect_backend();
+    if (backend == TR_CAPTURE_BACKEND_X11) {
+        if (tr_capture_x11_start(cap) != 0) {
+            atomic_store(&cap->active, false);
+            return -1;
+        }
+        return 0;
+    }
+
+    if (backend == TR_CAPTURE_BACKEND_PORTAL) {
         bool want_virtual = tr_portal_virtual_is_id(cap->display_id);
         uint32_t req_w = 0u, req_h = 0u;
         tr_display_t outputs[16];
@@ -515,6 +524,10 @@ void tr_capture_stop(tr_capture_t *cap) {
     }
     atomic_store(&cap->stop_req, true);
     atomic_store(&cap->active, false);
+    if (cap->use_x11) {
+        tr_capture_x11_stop(cap);
+        return;
+    }
     if (cap->use_portal) {
         if (cap->pw_cap) {
             tr_capture_pw_destroy(cap->pw_cap);

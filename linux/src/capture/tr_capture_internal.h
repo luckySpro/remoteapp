@@ -2,6 +2,7 @@
 
 #include "tr_capture.h"
 #include "tr_capture_pipewire.h"
+#include "tr_capture_x11.h"
 #include "tr_portal_session.h"
 
 #include <pthread.h>
@@ -173,6 +174,7 @@ struct tr_capture {
     bool     frame_done;
     bool     frame_failed;
 
+    bool                 use_x11;
     bool                 use_portal;
     bool                 portal_is_virtual;
     uint32_t             portal_node_id;

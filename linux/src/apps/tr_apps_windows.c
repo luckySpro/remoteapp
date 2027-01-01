@@ -1,4 +1,5 @@
 #include "tr_apps.h"
+#include "tr_apps_x11.h"
 #include "util/tr_hypr.h"
 
 #include <stdio.h>
@@ -14,8 +15,9 @@ static bool env_set(const char *name) {
 
 static bool on_hypr(void) { return env_set("HYPRLAND_INSTANCE_SIGNATURE"); }
 static bool on_sway(void) { return !on_hypr() && env_set("SWAYSOCK"); }
+static bool on_x11(void) { return !on_hypr() && !on_sway() && tr_apps_x11_available(); }
 
-bool tr_apps_supported(void) { return on_hypr() || on_sway(); }
+bool tr_apps_supported(void) { return on_hypr() || on_sway() || on_x11(); }
 
 /* Ids are interpolated into compositor commands, so only hex digits may follow the prefix. */
 bool tr_apps_is_window_id(const char *id) {
@@ -145,6 +147,8 @@ int tr_apps_list_windows(tr_app_window_t *out, int max_out) {
         if (cl && mo) n = tr_apps_parse_hypr(cl, cl_len, mo, mo_len, out, max_out);
         free(cl);
         free(mo);
+    } else if (on_x11()) {
+        n = tr_apps_x11_list_windows(out, max_out);
     }
     return n;
 }
@@ -181,6 +185,12 @@ static int window_command(const char *id, const char *sway, const char *hypr) {
     return rc;
 }
 
-int tr_apps_focus_window(const char *id) { return window_command(id, "focus", "focuswindow"); }
+int tr_apps_focus_window(const char *id) {
+    if (on_x11()) return tr_apps_x11_focus_window(id);
+    return window_command(id, "focus", "focuswindow");
+}
 
-int tr_apps_close_window(const char *id) { return window_command(id, "kill", "closewindow"); }
+int tr_apps_close_window(const char *id) {
+    if (on_x11()) return tr_apps_x11_close_window(id);
+    return window_command(id, "kill", "closewindow");
+}
