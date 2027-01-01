@@ -41,11 +41,12 @@ if CommandLine.arguments.contains("move") {
 let now = CGEvent(source: nil)!.location
 // The move above goes at least 200 points. The lock puts the arrow back on a whole point, less than one away.
 let moved = hypot(now.x - from.x, now.y - from.y) > 2
+let pointerShown = unsafeBitCast(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGCursorIsVisible"), to: (@convention(c) () -> UInt32).self)() != 0
 let level = Int(CGShieldingWindowLevel())
 let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as! [[String: Any]]
 let covers = list.filter { $0["kCGWindowLayer"] as? Int == level && $0["kCGWindowOwnerName"] as? String == "RemoteApp" && ($0["kCGWindowAlpha"] as? Double ?? 0) == 1 }
 let high = list.filter { ($0["kCGWindowLayer"] as? Int ?? 0) > 100 }.map { "\\($0["kCGWindowOwnerName"] ?? "") \\($0["kCGWindowLayer"] ?? "")" }
-let answer: [String: Any] = ["from": "\\(from)", "now": "\\(now)", "high": high, "moved": moved, "arrived": arrived, "covers": covers.count, "screens": NSScreen.screens.count]
+let answer: [String: Any] = ["pointer": pointerShown, "from": "\\(from)", "now": "\\(now)", "high": high, "moved": moved, "arrived": arrived, "covers": covers.count, "screens": NSScreen.screens.count]
 print(String(data: try! JSONSerialization.data(withJSONObject: answer), encoding: .utf8)!)`;
 const WINDOWS_TOOL = `param([switch]$move)
 Add-Type -ReferencedAssemblies System.Drawing, System.Windows.Forms -TypeDefinition @'
@@ -142,12 +143,13 @@ let page;
     const state = local(move);
     console.log(name, JSON.stringify(state));
     if (state.covers !== state.screens) report(name + ': not every screen is covered');
+    if (state.pointer) report(name + ': the pointer can be seen');
     if (move && (state.moved || state.arrived?.length)) report(name + ': the input beside the computer still works');
   };
   const free = (name) => {
     const state = local(true);
     console.log(name, JSON.stringify(state));
-    return state.covers ? name + ': still covered' : state.moved && (!mac || state.arrived.length >= 3) ? '' : name + ': the input beside the computer does not work';
+    return state.covers ? name + ': still covered' : mac && !state.pointer ? name + ': the pointer is still hidden' : state.moved && (!mac || state.arrived.length >= 3) ? '' : name + ': the input beside the computer does not work';
   };
 
   page = await open();
