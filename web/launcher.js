@@ -831,7 +831,11 @@ export function installLauncher({ setPrivacy, isPrivate, fitScreen, unfitScreen,
     const press = (id, icon, text, pressed) => {
       if ($(id).hidden) return null;
       const node = tile(icon, text, () => $(id).click(), pressed);
-      node.disabled = $(id).disabled;
+      const sync = () => { node.disabled = $(id).disabled; };
+      const watch = new MutationObserver(sync);
+      watch.observe($(id), { attributes: true, attributeFilter: ['disabled'] });
+      dialog.addEventListener('close', () => watch.disconnect(), { once: true });
+      sync();
       return node;
     };
     const group = (...tiles) => {
