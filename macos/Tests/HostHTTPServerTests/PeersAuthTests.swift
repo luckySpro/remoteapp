@@ -224,6 +224,21 @@ final class PeersAuthTests: XCTestCase {
         )
         XCTAssertEqual(directUnauthResp.status, 401)
 
+        // 4b. Another host may ask whether its own question comes back, and nothing else
+        let question = ControlChain.newToken()
+        XCTAssertTrue(ControlChain.isToken(question))
+        XCTAssertEqual(try request("/api/control-state", hostHeader: "127.0.0.1:\(directPort)", on: directPort).status, 401)
+        let unknown = await ControlChain.askDirect("127.0.0.1", port: directPort, token: question, hops: 3, end: false)
+        XCTAssertEqual(unknown, false)
+        await MainActor.run { _ = host.chainTokens.insert(question) }
+        let returned = await ControlChain.askDirect("127.0.0.1", port: directPort, token: question, hops: 3, end: false)
+        XCTAssertEqual(returned, true)
+        let itself = await ControlChain.askDirect("127.0.0.1", port: directPort, token: question, hops: ControlChain.maxHops, end: false)
+        XCTAssertEqual(itself, false)
+        let ended = await ControlChain.askDirect("127.0.0.1", port: directPort, token: question, hops: 3, end: true)
+        XCTAssertEqual(ended, false)
+        await MainActor.run { _ = host.chainTokens.remove(question) }
+
         // 5. Unauthenticated / untrusted remote requests on main listener -> 403
         let noXFF = try request("/api/peers", hostHeader: "mac.ts.net:7543", on: mainPort)
         XCTAssertEqual(noXFF.status, 403)

@@ -160,6 +160,7 @@ set(TR_LINUX_SOURCES
   src/host/focus/tr_host_focus.c
   src/host/tr_host_media.c
   src/host/media/tr_host_startup.c
+  src/host/tr_host_loop.c
   src/host/tr_host_offer.c
   src/host/tr_host_sessions.c
   src/host/tr_host_transfer.c
