@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 namespace tv::host_detail {
 namespace {
@@ -139,8 +140,12 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
         }
         if (!kicked.empty()) {
             const std::string msg = "direction-switched";
-            for (const auto& s : kicked) s->sendMessage(msg);
+            for (const auto& s : kicked) {
+                s->sendMessage(msg);
+                s->close(false);
+            }
             Sleep(40);
+            for (const auto& s : kicked) s->closeTransport();
         }
         auto doc = MutJsonDoc::object();
         doc.root().set("viewing", active);
@@ -205,8 +210,13 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
                 hostIPs = net.candidateIps();
                 if (hostIPs.empty()) return replyError(res, "No Tailscale IP address", 400);
                 if (!test) {
-                    for (const auto& peer : net.peers) for (const auto& address : peer.ips)
-                        if (address == owner) dns = peer.dns;
+                    for (const auto& peer : net.peers) {
+                        if (std::find(peer.ips.begin(), peer.ips.end(), owner) == peer.ips.end()) continue;
+                        const char* os = peer.os.c_str();
+                        if (_stricmp(os, "iOS") && _stricmp(os, "android") && _stricmp(os, "tvOS"))
+                            dns = peer.dns;
+                        break;
+                    }
                 }
             }
             auto outputs=available();
@@ -248,7 +258,7 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
             }
             return replyError(res, msg, 400);
         };
-        if (!isDirect && !test && reverseActive(dns, offer.boolean("switchDirection",false))) {
+        if (!dns.empty() && reverseActive(dns, offer.boolean("switchDirection",false))) {
             std::lock_guard lock(mutex);
             sessions.erase(key);
             auto doc = MutJsonDoc::object();
@@ -307,11 +317,19 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
         }
         if (!displaced.empty()) {
             const std::string msg = "session-replaced";
-            for (const auto& s : displaced) s->sendMessage(msg);
+            for (const auto& s : displaced) {
+                s->sendMessage(msg);
+                s->close(false);
+            }
+            Sleep(40);
+            for (const auto& s : displaced) s->closeTransport();
             displaced.clear();
         }
         auto doc = MutJsonDoc::object();
+        const auto touch = session->touchCapability();
         doc.root().set("sessionID", key)
+                  .set("nativeTouch", touch.enabled)
+                  .set("touchEpoch", int(touch.epoch))
                   .set("sdp", sdp);
         reply(res, doc);
     });
@@ -340,7 +358,10 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
                 sessions.erase(i);
             }
         }
-        if (r.method == "DELETE") return replyEmpty(res);
+        if (r.method == "DELETE") {
+            session->close();
+            return replyEmpty(res);
+        }
         if (r.method == "POST" && r.path.ends_with("/stream")) {
             const auto bodyDoc = parseBody(r.body);
             if (!bodyDoc) return replyError(res, "Invalid JSON body", 400);
