@@ -275,16 +275,18 @@ static bool x11_grab_buf_ensure(Display *dpy, int scr, bool shm_ext,
             int shmid = shmget(IPC_PRIVATE, sz, IPC_CREAT | 0600);
             if (shmid >= 0) {
                 char *addr = (char *)shmat(shmid, NULL, 0);
-                /* Mark for immediate removal on detach / exit to prevent SHM leaks. */
-                shmctl(shmid, IPC_RMID, NULL);
                 if (addr != (char *)-1) {
-                    gb->shminfo.shmid = -1;
+                    gb->shminfo.shmid = shmid; /* The server attaches by this id. */
                     gb->shminfo.shmaddr = addr;
                     gb->shminfo.readOnly = False;
                     img->data = addr;
                     atomic_store(&g_x11_error_seen, false);
-                    if (XShmAttach(dpy, &gb->shminfo)) {
-                        XSync(dpy, False);
+                    bool attached = XShmAttach(dpy, &gb->shminfo) != 0;
+                    XSync(dpy, False);
+                    /* Both sides are attached now. Mark for removal, so that nothing leaks on exit. */
+                    shmctl(shmid, IPC_RMID, NULL);
+                    gb->shminfo.shmid = -1;
+                    if (attached) {
                         if (!atomic_load(&g_x11_error_seen)) {
                             gb->img = img;
                             gb->shm_attached = true;
@@ -296,6 +298,8 @@ static bool x11_grab_buf_ensure(Display *dpy, int scr, bool shm_ext,
                     }
                     shmdt(addr);
                     gb->shminfo.shmaddr = NULL;
+                } else {
+                    shmctl(shmid, IPC_RMID, NULL);
                 }
             }
             img->data = NULL;

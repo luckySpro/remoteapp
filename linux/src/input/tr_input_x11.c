@@ -47,6 +47,7 @@ bool tr_input_x11_is_active(const tr_input_x11_t *x11) {
 #ifdef REMOTEAPP_HAS_X11
 
 #include <X11/Xlib.h>
+#include <X11/XKBlib.h>
 #include <X11/keysym.h>
 #include <X11/extensions/XTest.h>
 #include <X11/extensions/Xrandr.h>
@@ -436,6 +437,20 @@ static void type_key(Display *dpy, KeyCode kc, KeyCode shift_kc) {
     if (shift_kc) XTestFakeKeyEvent(dpy, shift_kc, False, CurrentTime);
 }
 
+/* Keys that change what another key types. */
+static const uint32_t k_modifier_keys[] = { 29u, 42u, 54u, 56u, 97u, 100u, 125u, 126u };
+
+/* Text arrives as finished characters, so the viewer's held modifiers and Caps Lock must not touch it. */
+static void suspend_modifiers(tr_input_x11_t *x11, KeyCode caps_kc, bool suspend) {
+    Display *dpy = (Display *)x11->dpy;
+    for (size_t i = 0; i < sizeof(k_modifier_keys) / sizeof(k_modifier_keys[0]); ++i) {
+        if (bit_get(x11->pressed_keys, k_modifier_keys[i])) {
+            XTestFakeKeyEvent(dpy, k_modifier_keys[i] + 8u, suspend ? False : True, CurrentTime);
+        }
+    }
+    if (caps_kc) type_key(dpy, caps_kc, 0);
+}
+
 /* Give slots to as many of the coming characters as fit. Returns how many bytes of text are ready. */
 static size_t map_text_batch(Display *dpy, const keymap_t *km, const char *text) {
     bool in_batch[TEXT_SLOT_MAX] = { false };
@@ -490,6 +505,12 @@ void tr_input_x11_text(tr_input_x11_t *x11, const char *utf8_text) {
     sync_text_slots(&km);
     bool unused = false;
     KeyCode shift_kc = find_layout_key(&km, XK_Shift_L, &unused);
+    XkbStateRec state;
+    KeyCode caps_kc = 0;
+    if (XkbGetState(dpy, XkbUseCoreKbd, &state) == Success && (state.locked_mods & LockMask)) {
+        caps_kc = find_layout_key(&km, XK_Caps_Lock, &unused);
+    }
+    suspend_modifiers(x11, caps_kc, true);
 
     for (const char *p = utf8_text; *p;) {
         const char *end = p + map_text_batch(dpy, &km, p);
@@ -511,6 +532,8 @@ void tr_input_x11_text(tr_input_x11_t *x11, const char *utf8_text) {
         }
         XFlush(dpy);
     }
+    suspend_modifiers(x11, caps_kc, false);
+    XFlush(dpy);
     XFree(km.syms);
     pthread_mutex_unlock(&g_slots_mu);
 }
