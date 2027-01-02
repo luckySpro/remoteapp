@@ -12,7 +12,7 @@
 namespace tv::host_detail {
 namespace {
 constexpr int kMaxHops = 4;
-constexpr int kHopMs = 4000; // a hop may try three addresses; computers that are away end at the connect limit
+constexpr int kHopMs = 6000; // a hop may try three addresses; computers that are away end at the connect limit
 
 bool validToken(const std::string& token) {
     return token.size() == 32 && token.find_first_not_of("0123456789abcdef") == std::string::npos;
@@ -41,7 +41,7 @@ std::optional<bool> ask(const std::string& host, uint16_t port, bool secure, con
     opts.headers = end ? wideOrigin.c_str() : nullptr;
     opts.secure = secure;
     opts.maxBytes = 1024;
-    const auto resp = http::requestDirect(wideName.c_str(), port, opts, 1500, secure ? 2000 : 1000, 1000, kHopMs * (hops + 1));
+    const auto resp = http::requestDirect(wideName.c_str(), port, opts, 1500, secure ? 4000 : 1000, 1000, kHopMs * (hops + 1));
     if (!resp.transportOk || resp.truncated || resp.status != 200) return std::nullopt;
     const auto doc = JsonDoc::parse(resp.body);
     return doc.isObject() && doc.root().boolean("viewing", false);

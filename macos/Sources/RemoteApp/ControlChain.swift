@@ -5,7 +5,7 @@ import Foundation
 enum ControlChain {
     static let maxHops = 4
     /// A hop may try three addresses. Computers that are away end at the connect limit.
-    static let hopSeconds = 4.0
+    static let hopSeconds = 6.0
 
     static func isQuestion(_ request: HTTPRequest) -> Bool {
         request.path == "/api/control-state" && request.query["chain"] != nil
@@ -48,10 +48,11 @@ enum ControlChain {
     }
 
     /// A URL request has no limit of its own for connecting, so a computer that is away is found out here.
+    /// Over a relay, a computer that does answer can need more than two seconds.
     static func answers(_ address: String, port: UInt16) async -> Bool {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
-                let fd = connected(address, port: port, timeoutMs: 2000)
+                let fd = connected(address, port: port, timeoutMs: 4000)
                 if let fd { close(fd) }
                 continuation.resume(returning: fd != nil)
             }

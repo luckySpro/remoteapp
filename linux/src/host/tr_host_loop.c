@@ -17,7 +17,7 @@
 #include <strings.h>
 
 #define CHAIN_MAX_HOPS 4
-#define CHAIN_HOP_MS   4000L /* a hop may try three addresses; computers that are away end at the connect limit */
+#define CHAIN_HOP_MS   6000L /* a hop may try three addresses; computers that are away end at the connect limit */
 
 static bool valid_token(const char *token) {
     size_t n = strlen(token);
@@ -78,7 +78,7 @@ static bool ask_computer(tr_host_t *host, const char *address, const char *token
         break;
     }
     pthread_mutex_unlock(&host->mu);
-    if (origin[0] && ask(origin, token, hops, end, 2000L, &viewing)) return viewing;
+    if (origin[0] && ask(origin, token, hops, end, 4000L, &viewing)) return viewing;
     const uint16_t ports[2] = { TR_DIRECT_DEFAULT_PORT, own_port };
     const bool v6 = strchr(address, ':') != NULL;
     for (int i = 0; i < 2; ++i) {
