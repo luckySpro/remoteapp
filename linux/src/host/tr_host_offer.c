@@ -158,6 +158,7 @@ void tr_host_handle_offer(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
                      sizeof(host->pending_offers_list[pend_slot].client_id), "%s", client_id);
             host->pending_offers_list[pend_slot].invalidated = false;
             host->pending_offers_list[pend_slot].replaced = false;
+            host->pending_offers_list[pend_slot].paused = paused;
             host->pending_offers++;
             host->vdisp.idle_since_ms = 0;
         }

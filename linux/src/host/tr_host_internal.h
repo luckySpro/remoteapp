@@ -29,6 +29,7 @@
 #define TR_MAX_DISPLAYS              16
 #define TR_MAX_AUTH_TRACK            64
 #define TR_CHAIN_TOKEN_LEN           32
+#define TR_CHAIN_TOKENS              32
 
 typedef struct {
     bool active;
@@ -37,6 +38,7 @@ typedef struct {
     char client_id[65];
     bool invalidated;
     bool replaced;
+    bool paused;
 } pending_offer_t;
 
 typedef struct {
@@ -192,7 +194,7 @@ struct tr_host {
     tr_session_t *sessions[TR_MAX_SESSIONS];
     auth_fail_entry_t auth_fails[TR_MAX_AUTH_TRACK];
     char last_session_error[256];
-    char chain_tokens[TR_MAX_SESSIONS][TR_CHAIN_TOKEN_LEN + 1]; /* questions of this host that are under way */
+    char chain_tokens[TR_CHAIN_TOKENS][TR_CHAIN_TOKEN_LEN + 1]; /* questions of this host that are under way */
     int chain_checks;
     pthread_cond_t chain_cv;
 

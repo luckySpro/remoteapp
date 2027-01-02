@@ -17,7 +17,7 @@
 #include <strings.h>
 
 #define CHAIN_MAX_HOPS 4
-#define CHAIN_HOP_MS   1500L
+#define CHAIN_HOP_MS   4000L /* a hop may try three addresses; computers that are away end at the connect limit */
 
 static bool valid_token(const char *token) {
     size_t n = strlen(token);
@@ -94,7 +94,7 @@ bool tr_host_closes_circle(tr_host_t *host, const char *viewer, bool end) {
     if (!viewer[0] || !tr_host_generate_random_hex(token, TR_CHAIN_TOKEN_LEN / 2)) return false;
     char *slot = NULL;
     pthread_mutex_lock(&host->mu);
-    for (int i = 0; i < TR_MAX_SESSIONS && !slot; ++i) {
+    for (int i = 0; i < TR_CHAIN_TOKENS && !slot; ++i) {
         if (!host->chain_tokens[i][0]) slot = host->chain_tokens[i];
     }
     if (slot) memcpy(slot, token, sizeof(token));
@@ -172,15 +172,22 @@ void tr_host_wait_circle_checks(tr_host_t *host) {
     pthread_mutex_unlock(&host->mu);
 }
 
-/* A viewer that only keeps its connection warm behind the list controls nothing. */
+static void add_owner(char owners[][64], size_t *count, const char *owner) {
+    for (size_t i = 0; i < *count; ++i) {
+        if (strcmp(owners[i], owner) == 0) return;
+    }
+    snprintf(owners[(*count)++], 64, "%s", owner);
+}
+
+/* A viewer that only keeps its connection warm behind the list controls nothing. One that is still connecting
+ * counts, so that of two computers that start at the same time at least one is refused. */
 static size_t controlling(tr_host_t *host, char owners[][64]) {
     size_t count = 0;
     for (int i = 0; i < TR_MAX_SESSIONS; ++i) {
         const tr_session_t *s = host->sessions[i];
-        if (!s || atomic_load(&s->paused) || atomic_load(&s->disconnected_ms)) continue;
-        bool known = false;
-        for (size_t k = 0; k < count; ++k) known |= strcmp(owners[k], s->owner) == 0;
-        if (!known) memcpy(owners[count++], s->owner, sizeof(s->owner));
+        const pending_offer_t *po = &host->pending_offers_list[i];
+        if (s && !atomic_load(&s->paused) && !atomic_load(&s->disconnected_ms)) add_owner(owners, &count, s->owner);
+        if (po->active && !po->paused && !po->invalidated && !po->replaced) add_owner(owners, &count, po->owner);
     }
     return count;
 }
@@ -190,7 +197,7 @@ void tr_host_handle_control_state(tr_host_t *host, tailhttp_conn_t *conn,
     const bool end = strcmp(req->method, "POST") == 0;
     bool viewing = false;
     char token[80] = "", hops_text[8] = "";
-    char owners[TR_MAX_SESSIONS][64];
+    char owners[2 * TR_MAX_SESSIONS][64];
     if (tailhttp_query_param(req, "chain", token, sizeof(token))) {
         if (!valid_token(token)) {
             tailhttp_send_error(conn, 400, "Invalid chain", NULL, false);
@@ -201,7 +208,7 @@ void tr_host_handle_control_state(tr_host_t *host, tailhttp_conn_t *conn,
         if (hops > CHAIN_MAX_HOPS) hops = CHAIN_MAX_HOPS;
         pthread_mutex_lock(&host->mu);
         bool mine = false;
-        for (int i = 0; i < TR_MAX_SESSIONS; ++i) mine |= strcmp(host->chain_tokens[i], token) == 0;
+        for (int i = 0; i < TR_CHAIN_TOKENS; ++i) mine |= strcmp(host->chain_tokens[i], token) == 0;
         size_t count = mine || hops <= 0 ? 0 : controlling(host, owners);
         pthread_mutex_unlock(&host->mu);
         /* The first one asked is the viewer's computer. This one is that computer when it views itself. */

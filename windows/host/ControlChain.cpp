@@ -12,7 +12,7 @@
 namespace tv::host_detail {
 namespace {
 constexpr int kMaxHops = 4;
-constexpr int kHopMs = 1500;
+constexpr int kHopMs = 4000; // a hop may try three addresses; computers that are away end at the connect limit
 
 bool validToken(const std::string& token) {
     return token.size() == 32 && token.find_first_not_of("0123456789abcdef") == std::string::npos;

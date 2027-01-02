@@ -4,7 +4,8 @@ import Foundation
 /// linux/src/host/tr_host_loop.c explains how hosts ask each other.
 enum ControlChain {
     static let maxHops = 4
-    static let hopSeconds = 1.5
+    /// A hop may try three addresses. Computers that are away end at the connect limit.
+    static let hopSeconds = 4.0
 
     static func isQuestion(_ request: HTTPRequest) -> Bool {
         request.path == "/api/control-state" && request.query["chain"] != nil
@@ -46,7 +47,18 @@ enum ControlChain {
         }
     }
 
-    private static func readAnswer(_ address: String, port: UInt16, token: String, hops: Int, end: Bool) -> Bool? {
+    /// A URL request has no limit of its own for connecting, so a computer that is away is found out here.
+    static func answers(_ address: String, port: UInt16) async -> Bool {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let fd = connected(address, port: port, timeoutMs: 2000)
+                if let fd { close(fd) }
+                continuation.resume(returning: fd != nil)
+            }
+        }
+    }
+
+    private static func connected(_ address: String, port: UInt16, timeoutMs: Int32) -> Int32? {
         var hints = addrinfo()
         hints.ai_flags = AI_NUMERICHOST
         hints.ai_socktype = SOCK_STREAM
@@ -55,19 +67,25 @@ enum ControlChain {
         defer { freeaddrinfo(list) }
         let fd = socket(target.pointee.ai_family, SOCK_STREAM, 0)
         guard fd >= 0 else { return nil }
-        defer { close(fd) }
         var on: Int32 = 1
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
         _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
         _ = fcntl(fd, F_SETFL, O_NONBLOCK)
-        if connect(fd, target.pointee.ai_addr, target.pointee.ai_addrlen) != 0 {
-            guard errno == EINPROGRESS else { return nil }
-            var state = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
-            var failure: Int32 = 0
-            var length = socklen_t(MemoryLayout<Int32>.size)
-            guard poll(&state, 1, 1000) == 1,
-                  getsockopt(fd, SOL_SOCKET, SO_ERROR, &failure, &length) == 0, failure == 0 else { return nil }
+        if connect(fd, target.pointee.ai_addr, target.pointee.ai_addrlen) == 0 { return fd }
+        var state = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
+        var failure: Int32 = 0
+        var length = socklen_t(MemoryLayout<Int32>.size)
+        guard errno == EINPROGRESS, poll(&state, 1, timeoutMs) == 1,
+              getsockopt(fd, SOL_SOCKET, SO_ERROR, &failure, &length) == 0, failure == 0 else {
+            close(fd)
+            return nil
         }
+        return fd
+    }
+
+    private static func readAnswer(_ address: String, port: UInt16, token: String, hops: Int, end: Bool) -> Bool? {
+        guard let fd = connected(address, port: port, timeoutMs: 1000) else { return nil }
+        defer { close(fd) }
         let host = address.contains(":") ? "[\(address)]:\(port)" : "\(address):\(port)"
         let request = Array((end ? "POST" : "GET").utf8) + Array(" /api/control-state?chain=\(token)&hops=\(hops) HTTP/1.1\r\nHost: \(host)\r\n".utf8)
             + Array((end ? "Origin: http://\(host)\r\nContent-Length: 0\r\n" : "").utf8) + Array("Connection: close\r\n\r\n".utf8)
@@ -102,6 +120,7 @@ extension HostController {
     private func askComputer(_ address: String, token: String, hops: Int, end: Bool) async -> Bool {
         let peer = access?.peers.first { $0.TailscaleIPs?.contains { $0.lowercased() == address } == true }
         if let peer, ["macOS", "windows", "linux"].contains(peer.OS), let url = peer.url,
+           await ControlChain.answers(address, port: UInt16(TSAccess.remotePort)),
            let viewing = await ControlChain.ask(url, token: token, hops: hops, end: end) { return viewing }
         var ports = [DirectNetworkConfig.defaultPort]
         if directConfig.port != ports[0] { ports.append(directConfig.port) }
