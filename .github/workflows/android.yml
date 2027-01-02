@@ -93,6 +93,7 @@ jobs:
           timeout 420 node android/test/phone.mjs "$(cat "$RUNNER_TEMP/link")" shots || failed=1
           adb logcat -d > shots/logcat.log
           [[ -n ${failed:-} ]] || exit 0
+          tail -60 shots/host.log || true
           grep -iE 'surfaceflinger|hwcomposer|ranchu|F DEBUG|F libc' shots/logcat.log | head -60 || true
           grep -E 'AndroidRuntime|chromium|mjgroup' shots/logcat.log | grep -v 'backed up' | tail -40 || true
           # Where the app stood when it did not answer.
