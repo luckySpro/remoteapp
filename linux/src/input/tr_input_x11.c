@@ -441,14 +441,16 @@ static void type_key(Display *dpy, KeyCode kc, KeyCode shift_kc) {
 static const uint32_t k_modifier_keys[] = { 29u, 42u, 54u, 56u, 97u, 100u, 125u, 126u };
 
 /* Text arrives as finished characters, so the viewer's held modifiers and Caps Lock must not touch it. */
-static void suspend_modifiers(tr_input_x11_t *x11, KeyCode caps_kc, bool suspend) {
+static void suspend_modifiers(tr_input_x11_t *x11, bool caps, bool suspend) {
     Display *dpy = (Display *)x11->dpy;
     for (size_t i = 0; i < sizeof(k_modifier_keys) / sizeof(k_modifier_keys[0]); ++i) {
-        if (bit_get(x11->pressed_keys, k_modifier_keys[i])) {
+        /* Pinch zoom holds the left Ctrl key without the viewer pressing it. */
+        if (bit_get(x11->pressed_keys, k_modifier_keys[i]) ||
+            (k_modifier_keys[i] == 29u && x11->magnify_synth_ctrl)) {
             XTestFakeKeyEvent(dpy, k_modifier_keys[i] + 8u, suspend ? False : True, CurrentTime);
         }
     }
-    if (caps_kc) type_key(dpy, caps_kc, 0);
+    if (caps) XkbLockModifiers(dpy, XkbUseCoreKbd, LockMask, suspend ? 0u : LockMask);
 }
 
 /* Give slots to as many of the coming characters as fit. Returns how many bytes of text are ready. */
@@ -505,12 +507,15 @@ void tr_input_x11_text(tr_input_x11_t *x11, const char *utf8_text) {
     sync_text_slots(&km);
     bool unused = false;
     KeyCode shift_kc = find_layout_key(&km, XK_Shift_L, &unused);
-    XkbStateRec state;
-    KeyCode caps_kc = 0;
-    if (XkbGetState(dpy, XkbUseCoreKbd, &state) == Success && (state.locked_mods & LockMask)) {
-        caps_kc = find_layout_key(&km, XK_Caps_Lock, &unused);
+    /* A held Caps Lock key keeps letters large. Let go of it for good: only its state matters later. */
+    enum { EVDEV_CAPSLOCK = 58u };
+    if (bit_get(x11->pressed_keys, EVDEV_CAPSLOCK)) {
+        XTestFakeKeyEvent(dpy, EVDEV_CAPSLOCK + 8u, False, CurrentTime);
+        bit_set(x11->pressed_keys, EVDEV_CAPSLOCK, false);
     }
-    suspend_modifiers(x11, caps_kc, true);
+    XkbStateRec state;
+    bool caps = XkbGetState(dpy, XkbUseCoreKbd, &state) == Success && (state.locked_mods & LockMask);
+    suspend_modifiers(x11, caps, true);
 
     for (const char *p = utf8_text; *p;) {
         const char *end = p + map_text_batch(dpy, &km, p);
@@ -532,7 +537,7 @@ void tr_input_x11_text(tr_input_x11_t *x11, const char *utf8_text) {
         }
         XFlush(dpy);
     }
-    suspend_modifiers(x11, caps_kc, false);
+    suspend_modifiers(x11, caps, false);
     XFlush(dpy);
     XFree(km.syms);
     pthread_mutex_unlock(&g_slots_mu);
