@@ -745,6 +745,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
     privacy::turnOff();
     directMdns.stop();
     updaterMgr.setOnStateChanged(nullptr);
+    waitCircleChecks(state);
     sessions.clear();
     if (state.physicalModes) restoreModes();
     return true;

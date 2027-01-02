@@ -67,6 +67,9 @@ public:
                        std::optional<PixelSize> previousMode = std::nullopt, HWND window = nullptr);
     // Keeps the connection and the capture ready but sends no pictures.
     void setPaused(bool paused);
+    bool isPaused() const;
+    // Connected or connecting, and showing something.
+    bool controlling() const;
     std::string currentDisplayId() const;
     bool answer(const std::string& offer, const std::vector<std::string>& hostIps, bool audio,
                 std::string& sdpOut, std::string& errOut,
@@ -141,7 +144,7 @@ private:
     std::string displayId_;
     // What is on show. An empty window means the whole display.
     struct View { HWND window{}; HMONITOR monitor{}; RECT crop{}; bool paused = false; };
-    std::mutex viewMutex_;
+    mutable std::mutex viewMutex_;
     View view_;
     std::jthread windowWatcher_; // started and stopped under negotiation_ or by the destructor
 };

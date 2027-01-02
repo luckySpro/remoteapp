@@ -196,7 +196,7 @@ int main() {
     do {
         const struct { const char* os; bool probe; } viewers[] = {
             {"iOS", false}, {"android", false}, {"IOS", false}, {"AnDrOiD", false}, {"tvOS", false},
-            {"windows", true}, {"macOS", true}, {"linux", true}, {"", true}
+            {"windows", true}, {"macOS", true}, {"linux", true}, {"", false}
         };
         for (const auto& [os, probe] : viewers) {
             {

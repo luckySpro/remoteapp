@@ -1,67 +1,9 @@
 #include "tr_host_internal.h"
-#include "util/tr_curl.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
-
-static bool check_peer_reverse_control(const char *peer_dns, uint16_t https_port, bool switch_direction) {
-    if (!peer_dns || !peer_dns[0]) return false;
-    const tr_curl_api_t *curl = tr_curl_get();
-    if (!curl) return false;
-
-    void *easy = curl->easy_init();
-    if (!easy) return false;
-
-    char origin[320];
-    char url[384];
-    if (https_port == 443) {
-        snprintf(origin, sizeof(origin), "https://%s", peer_dns);
-    } else {
-        snprintf(origin, sizeof(origin), "https://%s:%u", peer_dns, (unsigned)https_port);
-    }
-    snprintf(url, sizeof(url), "%s/api/control-state", origin);
-
-    char resp_buf[512];
-    resp_buf[0] = '\0';
-    tr_curl_buf_t resp = { .buf = resp_buf, .cap = sizeof(resp_buf), .len = 0 };
-    void *hdrs = NULL;
-
-    (void)curl->easy_setopt(easy, TR_CURLOPT_URL, url);
-    (void)curl->easy_setopt(easy, TR_CURLOPT_PROXY, "");
-    (void)curl->easy_setopt(easy, TR_CURLOPT_NOSIGNAL, 1L);
-    (void)curl->easy_setopt(easy, TR_CURLOPT_TIMEOUT_MS, 3000L);
-    (void)curl->easy_setopt(easy, TR_CURLOPT_CONNECTTIMEOUT_MS, 2000L);
-    (void)curl->easy_setopt(easy, TR_CURLOPT_WRITEFUNCTION, tr_curl_write_buf_cb);
-    (void)curl->easy_setopt(easy, TR_CURLOPT_WRITEDATA, &resp);
-
-    if (switch_direction) {
-        char origin_hdr[352];
-        snprintf(origin_hdr, sizeof(origin_hdr), "Origin: %s", origin);
-        hdrs = curl->slist_append(hdrs, origin_hdr);
-        (void)curl->easy_setopt(easy, TR_CURLOPT_POST, 1L);
-        (void)curl->easy_setopt(easy, TR_CURLOPT_POSTFIELDSIZE, 0L);
-        (void)curl->easy_setopt(easy, TR_CURLOPT_HTTPHEADER, hdrs);
-    }
-
-    bool viewing = false;
-    if (curl->easy_perform(easy) == 0) {
-        long code = 0;
-        (void)curl->easy_getinfo(easy, TR_CURLINFO_RESPONSE_CODE, &code);
-        if (code == 200 && resp.len > 0) {
-            tr_jv_t *root = tr_json_parse(resp.buf, resp.len);
-            if (tr_jv_is_obj(root)) {
-                viewing = tr_jv_bool(tr_jv_get(root, "viewing"), false);
-            }
-            tr_json_free(root);
-        }
-    }
-
-    if (hdrs) curl->slist_free_all(hdrs);
-    curl->easy_cleanup(easy);
-    return viewing && !switch_direction;
-}
 
 static void release_pending_offer_locked(tr_host_t *host, uint64_t offer_id,
                                          bool *out_invalidated, bool *out_replaced) {
@@ -89,13 +31,6 @@ static void release_pending_offer(tr_host_t *host, uint64_t offer_id) {
     bool need_wake = tr_host_update_idle_state_locked(host);
     pthread_mutex_unlock(&host->mu);
     if (need_wake) tr_host_wake_reaper(host);
-}
-
-static bool is_desktop_peer_os(const char *os) {
-    if (!os || !os[0]) return false;
-    return strcasecmp(os, "macos") == 0 ||
-           strcasecmp(os, "windows") == 0 ||
-           strcasecmp(os, "linux") == 0;
 }
 
 void tr_host_handle_offer(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req,
@@ -223,6 +158,7 @@ void tr_host_handle_offer(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
                      sizeof(host->pending_offers_list[pend_slot].client_id), "%s", client_id);
             host->pending_offers_list[pend_slot].invalidated = false;
             host->pending_offers_list[pend_slot].replaced = false;
+            host->pending_offers_list[pend_slot].paused = paused;
             host->pending_offers++;
             host->vdisp.idle_since_ms = 0;
         }
@@ -242,31 +178,12 @@ void tr_host_handle_offer(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
         return;
     }
 
-    if (!is_direct_req && !host->cfg.direct_mode) {
-        char peer_dns[256] = {0};
-        uint16_t https_port = host->cfg.https_port;
-        pthread_mutex_lock(&host->mu);
-        bool is_self = (host->ts.ipv4[0] && strcmp(host->ts.ipv4, owner) == 0) ||
-                       (host->ts.ipv6[0] && strcmp(host->ts.ipv6, owner) == 0);
-        if (!is_self && host->ts.running) {
-            for (size_t i = 0; i < host->ts.peer_count; ++i) {
-                const tr_ts_peer_t *p = &host->ts.peers[i];
-                bool ip_match = (p->ipv4[0] && strcmp(p->ipv4, owner) == 0) ||
-                                (p->ipv6[0] && strcmp(p->ipv6, owner) == 0);
-                if (ip_match && p->dns[0] && is_desktop_peer_os(p->os)) {
-                    snprintf(peer_dns, sizeof(peer_dns), "%s", p->dns);
-                    break;
-                }
-            }
-        }
-        pthread_mutex_unlock(&host->mu);
-        if (peer_dns[0] && check_peer_reverse_control(peer_dns, https_port, switch_direction)) {
-            release_pending_offer(host, offer_id);
-            tr_json_free(body);
-            tailhttp_send_error(conn, 409, "The other desktop is controlling this one.",
-                                "reverse-control", false);
-            return;
-        }
+    /* A connection that starts paused is checked when it shows something. */
+    if ((switch_direction || !paused) && tr_host_closes_circle(host, owner, switch_direction) && !switch_direction) {
+        release_pending_offer(host, offer_id);
+        tr_json_free(body);
+        tailhttp_send_error(conn, 409, "The other desktop is controlling this one.", "reverse-control", false);
+        return;
     }
 
     /* Verify display exists */

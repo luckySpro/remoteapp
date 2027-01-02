@@ -4,7 +4,7 @@ import ApplicationServices
 extension HostController {
     private static let supportedFrameRates = [30, 60, 90, 120]
 
-    private static func normalizeClientIP(_ raw: String?) -> String? {
+    static func normalizeClientIP(_ raw: String?) -> String? {
         guard let raw else { return nil }
         let normalized = DirectNetwork.normalizeMappedIPv4(raw).lowercased()
         return normalized.isEmpty ? nil : normalized
@@ -35,11 +35,6 @@ extension HostController {
                 devicePayload["lan"] = WakeOnLAN.activeLANInterfaces().map(\.dictionary)
             }
             return devicePayload
-        case ("GET", "/api/control-state"):
-            return ["viewing": media.hasViewer(address: req.clientIP)]
-        case ("POST", "/api/control-state"):
-            media.endViewers(address: req.clientIP)
-            return ["viewing": false]
         case ("POST", "/api/update/install"):
             guard AppUpdater.shared.installAvailableForRemote() else {
                 throw PlatformError("No update available.", status: 409)
@@ -206,7 +201,7 @@ extension HostController {
                 nil
             }
         let trace = try JSONObject.optBool(o, "trace") == true
-        let switchDirection = (try JSONObject.optBool(o, "switchDirection") == true) && !req.direct
+        let switchDirection = try JSONObject.optBool(o, "switchDirection") == true
         let rawClientID = try JSONObject.optString(o, "clientId")?.trimmingCharacters(in: .whitespacesAndNewlines)
         let clientID: String? = rawClientID.flatMap { $0.isEmpty ? nil : String($0.prefix(64)) }
         return ParsedOffer(

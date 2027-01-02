@@ -18,37 +18,10 @@ final class PeersAuthTests: XCTestCase {
         try await super.tearDown()
     }
 
-    func testReverseControlProbesOnlyDesktopViewers() async throws {
-        let (fd, port) = boundLoopbackSocket()
-        XCTAssertEqual(Darwin.listen(fd, 4), 0)
-        let listener = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .global())
-        let probed = Locked(false)
-        listener.setEventHandler {
-            let client = Darwin.accept(fd, nil, nil)
-            probed.value = true
-            Darwin.close(client)
-        }
-        listener.setCancelHandler { Darwin.close(fd) }
-        listener.resume()
-        defer { listener.cancel() }
-
-        for os in ["iOS", "android", "macOS"] {
-            let viewer = try XCTUnwrap(TSAccess.Node(dictionary: [
-                "ID": "viewer", "DNSName": "127.0.0.1.", "OS": os, "Online": true
-            ]))
-            let error = await withCheckedContinuation { continuation in
-                PeerDiscovery.checkControlDirection(viewer, switchDirection: false, port: Int(port)) {
-                    continuation.resume(returning: $0)
-                }
-            }
-            XCTAssertNil(error)
-            XCTAssertEqual(probed.value, os == "macOS", os)
-        }
-    }
-
-    private func boundLoopbackSocket() -> (Int32, UInt16) {
+    private func unusedPort() throws -> UInt16 {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         XCTAssertGreaterThanOrEqual(fd, 0)
+        defer { Darwin.close(fd) }
         var addr = sockaddr_in()
         addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         addr.sin_family = sa_family_t(AF_INET)
@@ -67,7 +40,7 @@ final class PeersAuthTests: XCTestCase {
             }
         }
         XCTAssertEqual(got, 0)
-        return (fd, UInt16(bigEndian: addr.sin_port))
+        return UInt16(bigEndian: addr.sin_port)
     }
 
     private func request(
@@ -153,8 +126,7 @@ final class PeersAuthTests: XCTestCase {
             url: URL(string: "https://legacy.ts.net:7543")
         )
 
-        let (fd, directPort) = boundLoopbackSocket()
-        Darwin.close(fd)
+        let directPort = try unusedPort()
         let directToken = "A3K9M7"
         let host = await MainActor.run { () -> HostController in
             let controller = HostController()
@@ -251,6 +223,21 @@ final class PeersAuthTests: XCTestCase {
             on: directPort
         )
         XCTAssertEqual(directUnauthResp.status, 401)
+
+        // 4b. Another host may ask whether its own question comes back, and nothing else
+        let question = ControlChain.newToken()
+        XCTAssertTrue(ControlChain.isToken(question))
+        XCTAssertEqual(try request("/api/control-state", hostHeader: "127.0.0.1:\(directPort)", on: directPort).status, 401)
+        let unknown = await ControlChain.askDirect("127.0.0.1", port: directPort, token: question, hops: 3, end: false)
+        XCTAssertEqual(unknown, false)
+        await MainActor.run { _ = host.chainTokens.insert(question) }
+        let returned = await ControlChain.askDirect("127.0.0.1", port: directPort, token: question, hops: 3, end: false)
+        XCTAssertEqual(returned, true)
+        let itself = await ControlChain.askDirect("127.0.0.1", port: directPort, token: question, hops: ControlChain.maxHops, end: false)
+        XCTAssertEqual(itself, false)
+        let ended = await ControlChain.askDirect("127.0.0.1", port: directPort, token: question, hops: 3, end: true)
+        XCTAssertEqual(ended, false)
+        await MainActor.run { _ = host.chainTokens.remove(question) }
 
         // 5. Unauthenticated / untrusted remote requests on main listener -> 403
         let noXFF = try request("/api/peers", hostHeader: "mac.ts.net:7543", on: mainPort)

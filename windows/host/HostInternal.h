@@ -52,6 +52,9 @@ struct HostState {
     apps::Catalog catalog;
     updater::RemoteManager updaterMgr;
     SessionMap sessions;
+    std::vector<std::string> chainTokens; // questions of this host that are under way, see ControlChain.cpp
+    int chainChecks = 0;
+    std::condition_variable chainDone;
     std::atomic<uint64_t> lastWindowRequest{0}; // an open RemoteApp page asks for the status all the time, and so does the tray, which is no browser
     bool restorePending = false;
     std::mutex privacyMutex; // before `mutex`
@@ -123,6 +126,14 @@ JsonDoc parseBody(const std::string& text);
 std::string peerIP(const Req& req);
 std::string directPeerIP(const Req& req);
 bool isDirectCookieValid(const Req& req, const std::string& token);
+// Asked by other hosts, which have no password. It tells only whether their own question came back.
+inline bool isChainQuestion(const Req& r) { return r.path == "/api/control-state" && r.has_param("chain"); }
+// Whether the viewer's computer is controlled by this one, directly or through others. `end` also ends that.
+bool closesCircle(HostState& state, const std::string& viewer, bool end);
+// Checks a session that starts to show something in the background, and closes it when it closes a circle.
+void checkCircle(HostState& state, std::string sessionId, std::string owner);
+void waitCircleChecks(HostState& state);
+void handleControlState(HostState& state, const Req& r, Res& res, const std::string& caller);
 void registerTailnetAuth(http::Server& server, HostState& state);
 void registerDirectAuth(http::Server& srv, HostState& state);
 void expireAuthFailures(HostState& state);

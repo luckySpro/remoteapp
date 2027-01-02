@@ -377,7 +377,7 @@ static http::Server::HandlerResponse requirePassword(HostState& state, const Req
     }
 
     if (r.path.starts_with("/api/")) {
-        if (!cookieAuth && (direct || !isDeviceExchange(r))) {
+        if (!cookieAuth && !(direct ? isChainQuestion(r) : isDeviceExchange(r))) {
             replyAuthError(res, "Authentication required.", 401);
             return http::Server::HandlerResponse::Handled;
         }

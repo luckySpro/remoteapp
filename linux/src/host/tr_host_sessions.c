@@ -53,51 +53,6 @@ static void set_budget(tr_session_t *s, tr_video_budget_t budget) {
         tr_encoder_set_bitrate(s->enc, s->target_bitrate_bps);
 }
 
-void tr_host_handle_control_state(tr_host_t *host, tailhttp_conn_t *conn,
-                                  const tailhttp_req_t *req, bool is_direct_req) {
-    char caller[64];
-    tr_host_get_caller_ip(host, req, is_direct_req, caller, sizeof(caller));
-    bool active = false;
-    bool need_wake = false;
-    tr_session_t *to_close[TR_MAX_SESSIONS];
-    int close_count = 0;
-    pthread_mutex_lock(&host->mu);
-    for (int i = 0; i < TR_MAX_SESSIONS; ++i) {
-        tr_session_t *s = host->sessions[i];
-        if (s && strcmp(s->owner, caller) == 0) {
-            if (strcmp(req->method, "POST") == 0) {
-                if (s->rtc) tailrtc_send_datachannel(s->rtc, "direction-switched", 18);
-                tr_host_detach_session_locked(host, s);
-                to_close[close_count++] = s;
-            } else {
-                active = true;
-            }
-        }
-        pending_offer_t *po = &host->pending_offers_list[i];
-        if (po->active && !po->invalidated && strcmp(po->owner, caller) == 0) {
-            if (strcmp(req->method, "POST") == 0) {
-                po->invalidated = true;
-            } else {
-                active = true;
-            }
-        }
-    }
-    if (close_count > 0) {
-        tr_host_refresh_idle_inhibit_locked(host);
-        need_wake = tr_host_update_idle_state_locked(host);
-    }
-    pthread_mutex_unlock(&host->mu);
-    if (close_count > 0) {
-        tr_host_sync_sleep_inhibit(host);
-    }
-    for (int i = 0; i < close_count; ++i) {
-        tr_host_teardown_session_resources(to_close[i]);
-    }
-    if (need_wake) tr_host_wake_reaper(host);
-    tailhttp_send_json(conn, 200, active ? "{\"viewing\":true}" : "{\"viewing\":false}",
-                      active ? 16 : 17, NULL);
-}
-
 static tr_session_t *find_session_locked(tr_host_t *host, const char *sid, const char *owner) {
     for (int i = 0; i < TR_MAX_SESSIONS; ++i) {
         tr_session_t *s = host->sessions[i];
@@ -343,6 +298,7 @@ void tr_host_handle_session_routes(tr_host_t *host, tailhttp_conn_t *conn,
         if (tr_jv_is_bool(pv)) {
             bool paused = tr_jv_bool(pv, false);
             if (atomic_exchange(&s->paused, paused) && !paused) {
+                tr_host_check_circle_locked(host, s);
                 atomic_store(&s->force_idr, true);
                 pthread_mutex_lock(&s->media_mu);
                 tr_capture_request_settle(s->cap);
@@ -470,7 +426,7 @@ void tr_host_handle_session_routes(tr_host_t *host, tailhttp_conn_t *conn,
             tr_capture_set_region(s->cap, region[0], region[1], region[2], region[3]);
             snprintf(s->window_id, sizeof(s->window_id), "%s", window_id);
             snprintf(s->window_rect, sizeof(s->window_rect), "%s", rect_json);
-            atomic_store(&s->paused, false);
+            if (atomic_exchange(&s->paused, false)) tr_host_check_circle_locked(host, s);
             atomic_store(&s->force_idr, true);
             tr_capture_request_settle(s->cap);
         }
@@ -513,7 +469,7 @@ void tr_host_handle_session_routes(tr_host_t *host, tailhttp_conn_t *conn,
         snprintf(s->display_id, sizeof(s->display_id), "%s", disp_id);
         snprintf(s->window_id, sizeof(s->window_id), "%s", window_id);
         snprintf(s->window_rect, sizeof(s->window_rect), "%s", rect_json);
-        atomic_store(&s->paused, false);
+        if (atomic_exchange(&s->paused, false)) tr_host_check_circle_locked(host, s);
         if (has_fps) s->fps = new_fps;
         if (tr_jv_is_bool(cursor)) s->show_cursor = tr_jv_bool(cursor, false);
         set_budget(s, budget);

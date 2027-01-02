@@ -111,7 +111,8 @@ extension HostHTTPServer {
                 clearStaleCookie = true
             }
         }
-        if request.path.hasPrefix("/api/"), !authenticated, direct || !Self.isDeviceExchange(request) {
+        if request.path.hasPrefix("/api/"), !authenticated,
+           !(direct ? ControlChain.isQuestion(request) : Self.isDeviceExchange(request)) {
             var extra: [String: String] = [:]
             if clearStaleCookie { extra["Set-Cookie"] = makeClearDirectCookie() }
             return .error("Authentication required.", status: 401, authRequired: true, extraHeaders: extra)

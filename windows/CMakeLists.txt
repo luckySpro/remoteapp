@@ -139,6 +139,7 @@ add_library(host STATIC
   host/Host.cpp
   host/HostAuth.cpp
   host/HostRoutes.cpp
+  host/ControlChain.cpp
   host/HostSessionRoutes.cpp
   host/HostAppRoutes.cpp
   host/apps/InstalledApps.cpp

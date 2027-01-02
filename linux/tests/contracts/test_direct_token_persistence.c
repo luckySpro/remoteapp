@@ -48,6 +48,7 @@ int tr_capture_remove_headless(const char *name) { (void)name; return 0; }
 static int g_start_http_rc = -1;
 void tr_host_lock_start(tr_host_t *host) { (void)host; }
 void tr_host_lock_stop(tr_host_t *host) { (void)host; }
+void tr_host_wait_circle_checks(tr_host_t *host) { (void)host; }
 int tr_host_start_http(tr_host_t *host) { (void)host; return g_start_http_rc; }
 tailhttp_server_t *tr_host_start_direct_listener(tr_host_t *host, uint16_t port) {
     (void)host; (void)port; return NULL;

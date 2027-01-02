@@ -619,6 +619,15 @@ void Session::setPaused(bool paused) {
     if (!paused) stats->forceKeyFrame.store(true, std::memory_order_release);
 }
 
+bool Session::isPaused() const {
+    std::lock_guard view(viewMutex_);
+    return view_.paused;
+}
+
+bool Session::controlling() const {
+    return !isPaused() && !expired();
+}
+
 // Follows the window: it can move, grow a menu, change monitor or close at any time.
 void Session::watchWindow(std::stop_token stop) {
     int misses = 0;

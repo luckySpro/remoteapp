@@ -55,6 +55,8 @@ final class HostController {
     private var peersReadAt: ContinuousClock.Instant?
     var networkError: String?
     var displayError: String?
+    /// Questions of this host that are under way, see ControlChain.
+    var chainTokens: Set<String> = []
     var directConfig: DirectNetworkConfig = SettingsStore.loadDirectNetwork()
     private var directListening = false
     var directError: String?
@@ -67,6 +69,7 @@ final class HostController {
     lazy var media: MediaEngine = {
         let engine = MediaEngine()
         engine.displayKey = { [weak self] id in self?.displays.stableID(id) ?? String(id) }
+        engine.closesCircle = { [weak self] viewer, end in await self?.closesCircle(viewer, end: end) ?? false }
         engine.onAllSessionsClosed = { [weak self] in
             self?.scheduleDisplayRestore()
         }
@@ -290,6 +293,9 @@ final class HostController {
             }
             if req.path == "/api/apps" || req.path.hasPrefix("/api/apps/") {
                 return try await handleApps(req)
+            }
+            if req.path == "/api/control-state", req.method == "GET" || req.method == "POST" {
+                return try .json(try await handleControlState(req))
             }
             let response: Any
             switch (req.method, req.path) {
