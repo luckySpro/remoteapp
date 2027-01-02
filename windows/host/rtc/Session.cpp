@@ -581,9 +581,9 @@ bool Session::switchDisplay(Display display, std::optional<int> fps, std::option
         EqualRect(&display.bounds, &display_.bounds) && display.refreshRate == display_.refreshRate;
     if (sameDisplay) {
         // Another part of a display that is already being captured: nothing has to restart.
-        vp->setView(display.crop, false);
+        vp->setView(display.crop, paused);
         stats->forceKeyFrame.store(true, std::memory_order_release);
-    } else if (!vp->switchDisplay(display)) {
+    } else if (!vp->switchDisplay(display, paused)) {
         startBitrate_ = prevStartBitrate;
         stats->showCursor.store(prevCursor, std::memory_order_relaxed);
         if (rateChanged) {
@@ -594,7 +594,7 @@ bool Session::switchDisplay(Display display, std::optional<int> fps, std::option
 
     {
         std::lock_guard view(viewMutex_);
-        view_ = {window, display.monitor, display.crop, false};
+        view_ = {window, display.monitor, display.crop, paused};
     }
     if (window && !windowWatcher_.joinable())
         windowWatcher_ = std::jthread([this](std::stop_token stop) { watchWindow(stop); });
@@ -606,7 +606,6 @@ bool Session::switchDisplay(Display display, std::optional<int> fps, std::option
     if (textFocus_) textFocus_->cancel();
     // A real display switch is applied by the video worker; a new view of the same display is not.
     if (sameDisplay) input_.setBounds(display_.bounds, true);
-    if (paused) setPaused(true);
     return true;
 }
 

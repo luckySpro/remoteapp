@@ -431,23 +431,27 @@ struct TSAccess: Sendable {
         return contents(target)
     }
 
-    private static func vpnConnected(_ contents: String) -> Bool {
+    private static func vpnStatus(_ contents: String) -> SCNetworkConnectionStatus {
         let app = URL(fileURLWithPath: contents).deletingLastPathComponent()
-        guard let id = Bundle(url: app)?.bundleIdentifier else { return false }
+        guard let id = Bundle(url: app)?.bundleIdentifier else { return .disconnected }
         let patterns = ["Setup:/Network/Service/[^/]+/Interface", "State:/Network/Service/[^/]+/IPv[46]"]
         guard let entries = SCDynamicStoreCopyMultiple(nil, nil, patterns as CFArray) as? [String: [String: Any]] else {
-            return false
+            return .disconnected
         }
+        var connecting = false
         for (key, interface) in entries where interface["SubType"] as? String == id {
             let service = String(key.split(separator: "/")[3])
-            guard ["IPv4", "IPv6"].contains(where: { family in
+            guard let connection = SCNetworkConnectionCreateWithServiceID(nil, service as CFString, nil, nil)
+            else { continue }
+            let status = SCNetworkConnectionGetStatus(connection)
+            if status == .connecting { connecting = true }
+            let hasAddress = ["IPv4", "IPv6"].contains { family in
                 let state = entries["State:/Network/Service/\(service)/\(family)"]
                 return (state?["Addresses"] as? [String])?.isEmpty == false
-            }), let connection = SCNetworkConnectionCreateWithServiceID(nil, service as CFString, nil, nil)
-            else { continue }
-            if SCNetworkConnectionGetStatus(connection) == .connected { return true }
+            }
+            if hasAddress, status == .connected { return .connected }
         }
-        return false
+        return connecting ? .connecting : .disconnected
     }
 
     static func resolveExecutable(candidates: [String] = defaultCandidatePaths) throws -> String {
@@ -745,8 +749,12 @@ struct TSAccess: Sendable {
         // Status is JSON; Tailscale can write version warnings to stderr.
         let errors = Pipe()
         task.standardError = errors
-        if let contents = appContents(for: executable), !vpnConnected(contents) {
-            throw AccessError.disconnected
+        if let contents = appContents(for: executable) {
+            switch vpnStatus(contents) {
+            case .connected: break
+            case .connecting: throw AccessError.reconnecting
+            default: throw AccessError.disconnected
+            }
         }
         do {
             try task.run()

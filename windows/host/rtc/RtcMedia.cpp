@@ -238,7 +238,7 @@ VideoPipeline::VideoPipeline(Display display,
                             displayChanged = (currentDisplay.id != pendingSwitch->id);
                             currentDisplay = std::move(*pendingSwitch);
                             viewCrop_ = currentDisplay.crop;
-                            viewPaused_ = false;
+                            viewPaused_ = pendingPaused_;
                             consecutiveErrors = 0;
                             stats->forceKeyFrame.store(true, std::memory_order_release);
                         }
@@ -646,11 +646,12 @@ void VideoPipeline::setTargetBitrate(int bps) {
     targetBitrate_.store(std::max(300000, bps), std::memory_order_relaxed);
 }
 
-bool VideoPipeline::switchDisplay(Display nextDisplay) {
+bool VideoPipeline::switchDisplay(Display nextDisplay, bool paused) {
     std::unique_lock lk(switchMutex_);
     if (workerExited_) return false;
     const uint64_t mySeq = ++switchSeq_;
     pendingDisplay_ = std::move(nextDisplay);
+    pendingPaused_ = paused;
     switchCv_.notify_all();
     const bool done = switchCv_.wait_for(lk, std::chrono::seconds(5), [&] {
         return workerExited_ || completedSeq_ >= mySeq;
