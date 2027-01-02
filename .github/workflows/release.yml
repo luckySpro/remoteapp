@@ -141,6 +141,7 @@ jobs:
             cmake ninja-build pkg-config \
             libwayland-dev libdrm-dev wayland-protocols libpipewire-0.3-dev \
             libssl-dev libpam0g-dev libsystemd-dev libei-dev libx264-dev libopenh264-7 \
+            libx11-dev libxext-dev libxrandr-dev libxtst-dev libxfixes-dev \
             libxkbcommon0 python3 dpkg-dev binutils
           npm install --prefix "$RUNNER_TEMP/esbuild" --no-save --ignore-scripts "esbuild@$ESBUILD_VERSION" terser@5.44.1
           echo "ESBUILD_PATH=$RUNNER_TEMP/esbuild/node_modules/@esbuild/${{ matrix.esbuild }}/bin/esbuild" >> "$GITHUB_ENV"
@@ -148,7 +149,7 @@ jobs:
       - name: Build, test and package
         run: |
           UPDATE_KEY=$(tr -d '\r\n' < .github/update-key.txt)
-          cmake -S linux -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DREMOTEAPP_VERSION="$VERSION"
+          cmake -S linux -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DREMOTEAPP_REQUIRE_X11=ON -DREMOTEAPP_VERSION="$VERSION"
           cmake --build build-linux --parallel
           ctest --test-dir build-linux --output-on-failure
           # The tests use unsigned samples, so the release key is added after them.

@@ -795,6 +795,28 @@ static void test_notes_i18n(void) {
     }
 }
 
+static void test_notes_utf8_truncation(void) {
+    /* 200 x 3-byte Chinese chars ("测" = E6 B5 8B) = 600 bytes > sizeof(info.notes) (512). */
+    char json[1024];
+    int pos = snprintf(json, sizeof(json), "{\"version\":\"2.5.0\",\"notes\":\"");
+    for (int i = 0; i < 200 && pos + 4 < (int)sizeof(json) - 16; ++i) {
+        json[pos++] = (char)0xE6;
+        json[pos++] = (char)0xB5;
+        json[pos++] = (char)0x8B;
+    }
+    pos += snprintf(json + pos, sizeof(json) - (size_t)pos, "\"}");
+    tr_update_info_t info;
+    CHECK(tr_update_parse_manifest(json, (size_t)pos, "2.1.0", &info));
+    size_t len = strlen(info.notes);
+    CHECK(len > 0 && len < sizeof(info.notes));
+    CHECK(len % 3 == 0);
+    for (size_t i = 0; i < len; i += 3) {
+        CHECK((unsigned char)info.notes[i] == 0xE6u &&
+              (unsigned char)info.notes[i + 1] == 0xB5u &&
+              (unsigned char)info.notes[i + 2] == 0x8Bu);
+    }
+}
+
 extern int test_update_platform_contracts(void);
 
 int main(int argc, char **argv) {
@@ -802,6 +824,7 @@ int main(int argc, char **argv) {
     test_signed_manifest();
     test_manifest_parsing();
     test_notes_i18n();
+    test_notes_utf8_truncation();
     test_command_formatting();
     g_checks += test_update_platform_contracts();
     test_fetch_cancellation();

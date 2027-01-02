@@ -449,6 +449,8 @@ void tr_input_key_locked(struct tr_input *in, const char *dom_code, bool down, u
         wl_display_flush(in->display);
     } else if (tr_input_portal_is_active(&in->portal)) {
         tr_input_portal_key(&in->portal, keycode, down);
+    } else if (tr_input_x11_is_active(&in->x11)) {
+        tr_input_x11_key_evdev(&in->x11, keycode, down);
     }
 }
 
@@ -536,6 +538,8 @@ void tr_input_text_locked(struct tr_input *in, const char *utf8_text) {
         if (touched) wl_display_flush(in->display);
     } else if (tr_input_portal_is_active(&in->portal)) {
         tr_input_portal_text(&in->portal, utf8_text);
+    } else if (tr_input_x11_is_active(&in->x11)) {
+        tr_input_x11_text(&in->x11, utf8_text);
     }
 }
 

@@ -402,6 +402,36 @@ static const char *select_localized_notes(const tr_jv_t *root) {
     return (notes && notes[0]) ? notes : NULL;
 }
 
+static void copy_utf8_trunc(char *dst, size_t cap, const char *src) {
+    if (!dst || cap == 0) return;
+    if (!src) {
+        dst[0] = '\0';
+        return;
+    }
+    size_t slen = strlen(src);
+    if (slen < cap) {
+        memcpy(dst, src, slen + 1);
+        return;
+    }
+    size_t n = cap - 1;
+    memcpy(dst, src, n);
+    /* Back up past any incomplete trailing UTF-8 multibyte sequence. */
+    while (n > 0 && (((unsigned char)dst[n - 1] & 0xC0u) == 0x80u)) {
+        --n;
+    }
+    if (n > 0) {
+        unsigned char lead = (unsigned char)dst[n - 1];
+        size_t seq_len = 1;
+        if ((lead & 0xE0u) == 0xC0u) seq_len = 2;
+        else if ((lead & 0xF0u) == 0xE0u) seq_len = 3;
+        else if ((lead & 0xF8u) == 0xF0u) seq_len = 4;
+        if (n - 1 + seq_len > cap - 1) {
+            --n;
+        }
+    }
+    dst[n] = '\0';
+}
+
 bool tr_update_parse_manifest_for_platform(const char *json, size_t json_len,
                                            const char *current_version,
                                            const char *platform_key,
@@ -446,7 +476,7 @@ bool tr_update_parse_manifest_for_platform(const char *json, size_t json_len,
 
     const char *notes = select_localized_notes(root);
     if (notes) {
-        snprintf(out->notes, sizeof(out->notes), "%s", notes);
+        copy_utf8_trunc(out->notes, sizeof(out->notes), notes);
     }
 
     const char *rel_url = tr_jv_str(tr_jv_get(root, "releaseUrl"), NULL);

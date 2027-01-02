@@ -1,6 +1,6 @@
 # Linux host
 
-Native C11 Wayland host with PipeWire audio, Wayland/portal capture and input, hardware HEVC/H.264 encoding (NVENC, VA-API, and x264/OpenH264 software fallback), native Wayland Hub UI, clipboard sync (`wl-clipboard`), sleep inhibit, Wake-on-LAN, and in-app updates.
+Native C11 Wayland and X11 host with PipeWire audio, Wayland/portal/X11 capture and input, hardware HEVC/H.264 encoding (NVENC, VA-API, and x264/OpenH264 software fallback), native Wayland Hub UI, clipboard sync (`wl-clipboard`, or `xclip` on X11), sleep inhibit, Wake-on-LAN, and in-app updates.
 
 ## Install
 
@@ -41,9 +41,19 @@ May work via standard Wayland protocols, without per-compositor guarantees:
 - Other Wayland compositors implementing `xdg-desktop-portal` (`ScreenCast` + `RemoteDesktop`) + PipeWire, or standard `wlroots` screencopy / virtual-pointer / virtual-keyboard protocols (e.g. Niri, River, COSMIC).
 - Other Linux distributions (e.g. Fedora, NixOS, openSUSE) built from source with CMake + Ninja.
 
+### X11 Sessions
+
+The entire desktop and single windows work through XShm/XTest, including clipboard sync (needs `xclip`) and resolution changes while connected. This was tested on a virtual desktop with Openbox, not yet on real hardware. Virtual displays are not available.
+
+The user service needs to know the session's display. Most desktops pass it on by themselves. If the service reports that there is no desktop session, run this once after login, for example from the desktop's autostart:
+
+```sh
+systemctl --user import-environment DISPLAY XAUTHORITY
+systemctl --user restart remoteapp-host.service
+```
+
 ### Not Supported
 
-- **X11 sessions** (Wayland only; if you need X11, there is an unofficial community fork at [iamcheyan/remoteappx11](https://github.com/iamcheyan/remoteappx11), which is third-party and not maintained or endorsed by RemoteApp).
 - Legacy distributions without PipeWire and `xdg-desktop-portal`.
 
 ## Requesting New Distros or Compositors
@@ -52,7 +62,7 @@ To keep issues organized, please upvote or comment on the pinned **[Linux Suppor
 
 ## Build from source
 
-Requires CMake 3.20+, Ninja, pkg-config, a C11 compiler, Wayland development headers (`wayland-protocols`), DRM headers (`libdrm-dev` / `libdrm`), OpenSSL (`libssl-dev` / `openssl`), and PAM headers (`libpam0g-dev` / `pam`). Install PipeWire (`libpipewire-0.3-dev`) for audio/portal capture and `libsystemd` (`libsystemd-dev`) for `xdg-desktop-portal` support, plus `libei` (`libei-dev`) for virtual display input (`libxkbcommon` and `wl-clipboard` are runtime dependencies):
+Requires CMake 3.20+, Ninja, pkg-config, a C11 compiler, Wayland development headers (`wayland-protocols`), DRM headers (`libdrm-dev` / `libdrm`), OpenSSL (`libssl-dev` / `openssl`), and PAM headers (`libpam0g-dev` / `pam`). Install PipeWire (`libpipewire-0.3-dev`) for audio/portal capture and `libsystemd` (`libsystemd-dev`) for `xdg-desktop-portal` support, plus `libei` (`libei-dev`) for virtual display input. X11 support needs `libx11-dev`, `libxext-dev`, `libxrandr-dev`, `libxtst-dev` and `libxfixes-dev`; without them the build leaves it out, unless `-DREMOTEAPP_REQUIRE_X11=ON` makes that an error (`libxkbcommon` and `wl-clipboard` are runtime dependencies):
 
 ```sh
 cmake -S linux -B linux/build -G Ninja -DCMAKE_BUILD_TYPE=Release

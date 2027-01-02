@@ -27,7 +27,7 @@ Requires CMake 3.24+ and Visual Studio 2022 Build Tools. See [windows/README.md]
 ```
 
 ### Omarchy / Arch Linux
-Requires CMake, Ninja, GCC, `wayland`, `wayland-protocols`, `libpipewire`, `wl-clipboard`, and `curl`:
+Requires CMake, Ninja, GCC, `wayland`, `wayland-protocols`, `libpipewire`, `wl-clipboard`, `curl`, and for X11 sessions `libx11`, `libxext`, `libxrandr`, `libxtst`, `libxfixes` and `xclip`:
 
 ```sh
 ./tailrtc/scripts/build_mbedtls_min.sh
