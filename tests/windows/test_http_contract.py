@@ -462,6 +462,9 @@ class HTTPContract(unittest.TestCase):
         dev_json = json.loads(dev_resp[2])
         self.assertTrue(isinstance(st_json.get('deviceId'), str) and len(st_json['deviceId']) >= 16)
         self.assertEqual(st_json['deviceId'], dev_json.get('deviceId'))
+        question = '/api/control-state?chain=0123456789abcdef0123456789abcdef&hops=3'
+        self.assertEqual(json.loads(self.request(question)[2]), {'viewing': False})
+        self.assertEqual(self.request('/api/control-state?chain=x&hops=3')[0], 400)
         self.assertEqual(self.request('/api/direct', 'POST', {}, b'{}')[0], 403)
         self.assertEqual(self.post('/api/direct', b'{}')[0], 200)
 

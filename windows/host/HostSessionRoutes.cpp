@@ -119,33 +119,7 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
     auto& lastSessionErrorAtMs = state.lastSessionErrorAtMs;
     auto& idleSince = state.idleSince;
     auto ownerOf = [isDirect](const Req& r) { return isDirect ? directPeerIP(r) : peerIP(r); };
-    auto control = [&, ownerOf](const Req& r, Res& res){
-        std::vector<std::shared_ptr<Session>> kicked;
-        bool active = false;
-        auto owner = ownerOf(r);
-        {
-            std::lock_guard lock(mutex);
-            if (r.method == "POST") {
-                for (auto it = sessions.begin(); it != sessions.end(); ) {
-                    if (it->second.owner == owner) {
-                        kicked.push_back(std::move(it->second.session));
-                        it = sessions.erase(it);
-                    } else {
-                        ++it;
-                    }
-                }
-            }
-            active = std::any_of(sessions.begin(),sessions.end(),[&](auto& i){return i.second.owner == owner;});
-        }
-        if (!kicked.empty()) {
-            const std::string msg = "direction-switched";
-            for (const auto& s : kicked) s->sendMessage(msg);
-            Sleep(40);
-        }
-        auto doc = MutJsonDoc::object();
-        doc.root().set("viewing", active);
-        reply(res, doc);
-    };
+    auto control = [&, ownerOf](const Req& r, Res& res) { handleControlState(state, r, res, ownerOf(r)); };
     srv.Get("/api/control-state", control);
     srv.Post("/api/control-state", control);
     srv.Post("/api/offer", [&, isDirect, ownerOf](const Req& r, Res& res){
@@ -163,7 +137,7 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
             !parseQualityMode(offer, saver, &parseErr))
             return replyError(res, parseErr, 400);
 
-        std::string dns, key, idErr;
+        std::string key, idErr;
         std::vector<std::string> hostIPs;
         if (!generateId(key, &idErr)) return replyError(res, idErr, 400);
         auto owner = ownerOf(r);
@@ -204,10 +178,6 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
             } else {
                 hostIPs = net.candidateIps();
                 if (hostIPs.empty()) return replyError(res, "No Tailscale IP address", 400);
-                if (!test) {
-                    for (const auto& peer : net.peers) for (const auto& address : peer.ips)
-                        if (address == owner) dns = peer.dns;
-                }
             }
             auto outputs=available();
             auto d=std::find_if(outputs.begin(),outputs.end(),[&](const auto& display){return display.id==displayID;});
@@ -219,6 +189,8 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
         if (!session->valid()) {
             return replyError(res, "TailRTC initialization failed", 400);
         }
+        const bool paused = offer.boolean("paused", false);
+        if (paused) session->setPaused(true);
         int rejectStatus = 0;
         const char* rejectMsg = nullptr;
         {
@@ -248,7 +220,9 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
             }
             return replyError(res, msg, 400);
         };
-        if (!isDirect && !test && reverseActive(dns, offer.boolean("switchDirection",false))) {
+        // A connection that starts paused is checked when it shows something.
+        const bool switchDirection = offer.boolean("switchDirection", false);
+        if ((switchDirection || !paused) && closesCircle(state, owner, switchDirection) && !switchDirection) {
             std::lock_guard lock(mutex);
             sessions.erase(key);
             auto doc = MutJsonDoc::object();
@@ -278,7 +252,6 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
             }
         }
         const bool hdr = offer.boolean("hdr", false);
-        if (offer.boolean("paused", false)) session->setPaused(true);
         std::string sdp, ansErr;
         if (!session->answer(offer.str("sdp"), hostIPs, offer.boolean("audio",false), sdp, ansErr,
                              codec, preferred, isDirect, hevcLevel, maxWidth, maxHeight, hdr, saver.value_or(false))) {
@@ -348,7 +321,11 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
             std::string parseErr;
             if (!parseStreamOptions(bodyDoc.root(), opts, &parseErr)) return replyError(res, parseErr, 400);
             if (!session->updateStream(opts.fps, opts.cap, opts.showCursor, &parseErr, opts.maxSize, opts.dataSaver)) return replyError(res, parseErr, 400);
-            if (const auto paused = bodyDoc.root()["paused"]; paused.isBool()) session->setPaused(paused.boolean());
+            if (const auto paused = bodyDoc.root()["paused"]; paused.isBool()) {
+                const bool resumed = session->isPaused() && !paused.boolean();
+                session->setPaused(paused.boolean());
+                if (resumed) checkCircle(state, r.segment, ownerOf(r));
+            }
             auto doc = MutJsonDoc::object();
             if (opts.maxSize) doc.root().set("maxSizeApplied", true);
             return reply(res, doc);
@@ -385,10 +362,12 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
             if (d == outputs.end()) return replyError(res, "Display unavailable", 404);
             Display targetDisplay = *d;
             targetDisplay.crop = area;
+            const bool resumed = session->isPaused();
             if (!session->switchDisplay(targetDisplay, opts.fps, opts.cap, opts.showCursor, std::nullopt, opts.dataSaver, std::nullopt, window)) {
                 return replyError(res, session->expired() ? "Session closed" : "Could not switch display",
                                   session->expired() ? 404 : 500);
             }
+            if (resumed) checkCircle(state, r.segment, ownerOf(r));
             if (wantsWindow) {
                 res.set_content(appwin::rectJson(window, targetDisplay.id, area, monitor), "application/json");
                 return;

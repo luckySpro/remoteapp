@@ -587,6 +587,17 @@ int main(void) {
     r = send_http(direct_port, req);
     assert(r.status == 401);
 
+    /* 4b. Another host may ask whether its own question comes back, and nothing else */
+    const char *questions[] = { "?chain=0123456789abcdef0123456789abcdef&hops=3", "" };
+    for (int i = 0; i < 2; ++i) {
+        snprintf(req, sizeof(req),
+                 "GET /api/control-state%s HTTP/1.1\r\n"
+                 "Host: 127.0.0.1:%u\r\n"
+                 "Connection: close\r\n\r\n",
+                 questions[i], (unsigned)direct_port);
+        assert(send_http(direct_port, req).status == (i ? 401 : 200));
+    }
+
     /* 5. Unauthenticated / untrusted remote requests on main listener -> 403 */
     snprintf(req, sizeof(req),
              "GET /api/peers HTTP/1.1\r\n"

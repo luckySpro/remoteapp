@@ -448,6 +448,12 @@ static bool is_device_exchange(const tailhttp_req_t *req) {
            strcmp(req->path, "/api/control-state") == 0;
 }
 
+/** Asked by other hosts, which have no password. It tells only whether their own question came back. */
+static bool is_chain_question(const tailhttp_req_t *req) {
+    char token[80];
+    return strcmp(req->path, "/api/control-state") == 0 && tailhttp_query_param(req, "chain", token, sizeof(token));
+}
+
 /** The local window before it has the key: it may load its files and trade in its ticket, nothing else. */
 static bool is_window_request(const tr_host_t *host, const tailhttp_req_t *req, const char *host_hdr) {
     if (host->cfg.direct_mode || !is_loopback_ip(req->peer_ip) || tailhttp_header(req, "X-Forwarded-For")) return false;
@@ -651,7 +657,7 @@ static void host_handle_request(tr_host_t *host, tailhttp_conn_t *conn,
         }
 
         if (strncmp(req->path, "/api/", 5) == 0 && !direct_cookie_auth &&
-            (is_direct_req || !is_device_exchange(req))) {
+            (is_direct_req ? !is_chain_question(req) : !is_device_exchange(req))) {
             if (clear_stale_cookie) {
                 static const char unauth[] = "{\"error\":\"Authentication required.\",\"authRequired\":true}";
                 tailhttp_send_json(conn, 401, unauth, sizeof(unauth) - 1, TR_CLEAR_AUTH_COOKIE_HDR);

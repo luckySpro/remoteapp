@@ -246,6 +246,15 @@ export function initSession({
   if (viewerHdr?.addEventListener) viewerHdr.addEventListener('change', onHdrChange);
   else viewerHdr?.addListener?.(onHdrChange);
 
+  /** The computer this page runs on is controlled by the host, so controlling the host would go round in a circle. */
+  function showReverseControl(host) {
+    suppressAutoReconnect = true;
+    clearAutoReconnect(true);
+    ov()?.showConnection(t('conn.reverseControl', { name: host.name }), true);
+    $('reconnect').hidden = $('addVirtualButton').hidden = true;
+    $('switchDirection').hidden = $('keepDirection').hidden = false;
+  }
+
   async function connect(switchDirection = false) {
     suppressAutoReconnect = false;
     clearAutoReconnect(false);
@@ -356,6 +365,7 @@ export function initSession({
         }
         if (typeof data === 'string' && onHostText?.(data)) return;
         if (data === 'session-locked') { stopSession(); ov()?.showLocked(); return; }
+        if (data === 'reverse-control') { stopSession({ deleteRemote: false }); showReverseControl(host); return; }
         if (data === 'direction-switched' || data === 'session-replaced') directionSwitched(data === 'session-replaced' ? t('conn.lost') : t('conn.directionSwitched'));
       };
       const stream = new MediaStream();
@@ -651,11 +661,7 @@ export function initSession({
         clearAutoReconnect(true);
         ov()?.showLocked();
       } else if (error.code === 'reverse-control') {
-        suppressAutoReconnect = true;
-        clearAutoReconnect(true);
-        ov()?.showConnection(t('conn.reverseControl', { name: host.name }), true);
-        $('reconnect').hidden = $('addVirtualButton').hidden = true;
-        $('switchDirection').hidden = $('keepDirection').hidden = false;
+        showReverseControl(host);
       } else if (error.status && error.status >= 400 && error.status < 500) {
         suppressAutoReconnect = true;
         clearAutoReconnect(true);

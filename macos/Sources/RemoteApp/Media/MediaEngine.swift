@@ -174,6 +174,8 @@ final class MediaEngine {
         self.backend = backend
     }
 
+    /// Whether the computer at this address is controlled by this Mac; with `true` that control also ends.
+    var closesCircle: (@MainActor (String, Bool) async -> Bool)?
     var supportedCodecs: [String] { backend.supportedCodecs }
     func capture(sessionID: String) -> MediaCapture? { sessions[sessionID]?.capture }
     var sessionCount: Int { sessions.count }
@@ -221,6 +223,11 @@ final class MediaEngine {
         return sessions.values.contains { $0.viewer?.TailscaleIPs?.contains(address) == true }
     }
 
+    /// A viewer that only keeps its connection warm behind the list controls nothing.
+    var controllingAddresses: Set<String> {
+        Set(sessions.values.filter { !$0.capture.isPaused }.compactMap(\.ownerClientIP))
+    }
+
     func endDirectViewers() {
         var ids: [String] = []
         for (id, session) in sessions where session.direct { ids.append(id) }
@@ -231,9 +238,8 @@ final class MediaEngine {
         for id in sessions.filter({ !$0.value.direct }).map(\.key) { close(sessionID: id) }
     }
 
-    func endViewers(address: String?) {
-        guard let address else { return }
-        for (id, session) in sessions where session.viewer?.TailscaleIPs?.contains(address) == true {
+    func endViewers(address: String) {
+        for (id, session) in sessions where session.ownerClientIP == address {
             session.notifyDirectionChange()
             close(sessionID: id)
         }
@@ -286,12 +292,10 @@ final class MediaEngine {
         updateActivity()
         do {
             // The opposite host can see this reservation before either side starts capture.
-            if let viewer {
-                try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
-                    PeerDiscovery.checkControlDirection(viewer, switchDirection: switchDirection) { err in
-                        if let err { cont.resume(throwing: err) } else { cont.resume() }
-                    }
-                }
+            // A connection that starts paused is checked when it shows something.
+            if switchDirection || !paused, let ownerClientIP,
+               await closesCircle?(ownerClientIP, switchDirection) == true, !switchDirection {
+                throw ReverseControlActive()
             }
             guard sessions[id] != nil else { throw MediaError("Session closed.") }
 
@@ -356,6 +360,7 @@ final class MediaEngine {
             try await session.waitUntilPrepared()
             guard self.sessions[sessionID] === session else { return false }
             // Nothing leaves this Mac while the filter still shows the previous window.
+            let resumed = session.capture.isPaused
             session.capture.setPaused(true)
             session.capture.crop = crop
             if session.capture.stream == nil {
@@ -369,6 +374,7 @@ final class MediaEngine {
             }
             session.setDisplay(displayID)
             session.capture.setPaused(false)
+            if resumed { self.checkCircle(sessionID) }
             session.displayKey = displayKey
             session.watchWindow()
             return true
@@ -376,7 +382,20 @@ final class MediaEngine {
     }
 
     func setPaused(_ paused: Bool, sessionID: String) {
-        sessions[sessionID]?.capture.setPaused(paused)
+        guard let session = sessions[sessionID] else { return }
+        let resumed = session.capture.isPaused && !paused
+        session.capture.setPaused(paused)
+        if resumed { checkCircle(sessionID) }
+    }
+
+    /// Checks a session that starts to show something in the background, and closes it when it closes a circle.
+    private func checkCircle(_ sessionID: String) {
+        guard let address = sessions[sessionID]?.ownerClientIP, let closesCircle else { return }
+        Task { @MainActor [weak self] in
+            guard await closesCircle(address, false), let self, let session = self.sessions[sessionID] else { return }
+            session.sendMessage("reverse-control")
+            self.close(sessionID: sessionID)
+        }
     }
 
     func modeNeedsReconnect(sessionID: String, displayID: CGDirectDisplayID, width: Int, height: Int) -> Bool {

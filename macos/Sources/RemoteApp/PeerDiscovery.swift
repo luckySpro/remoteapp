@@ -78,33 +78,6 @@ enum PeerDiscovery {
         os == "macOS" || os == "windows" || os == "linux"
     }
 
-    static func checkControlDirection(
-        _ viewer: TSAccess.Node,
-        switchDirection: Bool,
-        completion: @escaping @Sendable (Error?) -> Void
-    ) {
-        guard isDesktopOS(viewer.OS), let url = viewer.url else {
-            completion(nil)
-            return
-        }
-        var request = URLRequest(url: url.appendingPathComponent("api/control-state"),
-                                 cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 3)
-        if switchDirection {
-            request.httpMethod = "POST"
-            request.setValue(url.absoluteString, forHTTPHeaderField: "Origin")
-        }
-        directSession.dataTask(with: request) { data, response, _ in
-            guard let data,
-                  (response as? HTTPURLResponse)?.statusCode == 200,
-                  let dict = try? JSONObject.decode(data),
-                  let viewing = JSONObject.bool(dict, "viewing") else {
-                completion(nil)
-                return
-            }
-            completion((viewing && !switchDirection) ? ReverseControlActive() : nil)
-        }.resume()
-    }
-
     // Matches Tailscale util/dnsname/dnsname.go (SanitizeHostname / SanitizeLabel):
     // https://github.com/tailscale/tailscale/blob/main/util/dnsname/dnsname.go
     static func sanitizeTailscaleHostname(_ hostname: String) -> String {

@@ -28,6 +28,8 @@
 #define TR_MAX_SESSIONS              8
 #define TR_MAX_DISPLAYS              16
 #define TR_MAX_AUTH_TRACK            64
+#define TR_CHAIN_TOKEN_LEN           32
+#define TR_CHAIN_TOKENS              32
 
 typedef struct {
     bool active;
@@ -36,6 +38,7 @@ typedef struct {
     char client_id[65];
     bool invalidated;
     bool replaced;
+    bool paused;
 } pending_offer_t;
 
 typedef struct {
@@ -191,6 +194,9 @@ struct tr_host {
     tr_session_t *sessions[TR_MAX_SESSIONS];
     auth_fail_entry_t auth_fails[TR_MAX_AUTH_TRACK];
     char last_session_error[256];
+    char chain_tokens[TR_CHAIN_TOKENS][TR_CHAIN_TOKEN_LEN + 1]; /* questions of this host that are under way */
+    int chain_checks;
+    pthread_cond_t chain_cv;
 
     pthread_t reaper_thread;
     bool reaper_started;
@@ -256,12 +262,19 @@ void tr_host_teardown_session_resources(tr_session_t *s);
 void tr_host_handle_offer(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req,
                           bool is_direct_req, uint64_t offer_direct_gen);
 
+/* tr_host_loop.c */
+/* Whether the viewer's computer is controlled by this one, directly or through others. `end` also ends that. */
+bool tr_host_closes_circle(tr_host_t *host, const char *viewer, bool end);
+/* Checks a session that starts to show something in the background, and closes it when it closes a circle. */
+void tr_host_check_circle_locked(tr_host_t *host, const tr_session_t *s);
+void tr_host_wait_circle_checks(tr_host_t *host);
+void tr_host_handle_control_state(tr_host_t *host, tailhttp_conn_t *conn,
+                                  const tailhttp_req_t *req, bool is_direct_req);
+
 /* tr_host_sessions.c */
 bool tr_host_parse_valid_fps(const tr_jv_t *v, int *out);
 bool tr_host_parse_budget(const tr_jv_t *body, bool enabled, tr_video_budget_t *budget);
 void tr_host_update_limit(tr_session_t *s, uint32_t width, uint32_t height);
-void tr_host_handle_control_state(tr_host_t *host, tailhttp_conn_t *conn,
-                                  const tailhttp_req_t *req, bool is_direct_req);
 void tr_host_handle_session_routes(tr_host_t *host, tailhttp_conn_t *conn,
                                    const tailhttp_req_t *req, bool is_direct_req);
 void tr_host_handle_displays(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req, bool is_direct_req);

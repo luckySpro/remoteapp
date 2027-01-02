@@ -481,6 +481,7 @@ tr_host_t *tr_host_create(const tr_host_config_t *cfg) {
     }
 
     pthread_mutex_init(&host->mu, NULL);
+    pthread_cond_init(&host->chain_cv, NULL);
     pthread_mutex_init(&host->direct_ctrl_mu, NULL);
     pthread_mutex_init(&host->vdisp_mu, NULL);
     pthread_mutex_init(&host->sleep_inhibit_mu, NULL);
@@ -633,6 +634,7 @@ void tr_host_stop(tr_host_t *host) {
         host->direct_http = NULL;
         host->direct_port = 0;
     }
+    tr_host_wait_circle_checks(host);
     tr_host_lock_stop(host);
     tr_host_peers_stop(host);
     if (host->serve_owned || host->serve_started) {
@@ -674,6 +676,7 @@ void tr_host_destroy(tr_host_t *host) {
     pthread_mutex_destroy(&host->sleep_inhibit_mu);
     pthread_mutex_destroy(&host->vdisp_mu);
     pthread_mutex_destroy(&host->direct_ctrl_mu);
+    pthread_cond_destroy(&host->chain_cv);
     pthread_mutex_destroy(&host->mu);
     tr_ts_status_free(&host->ts);
     free(host);

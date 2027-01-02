@@ -217,6 +217,7 @@ body:has(#connection:is(.failed,.resume-needed):not([hidden])) #raPoster::after{
 #connection :is(.connectionBrand,.connectionSub){color:var(--text2)}
 #connection #connectionTitle{color:inherit;font-size:17px;font-weight:600}
 #connection .connectionCard button{min-height:40px;padding:0 18px;border:0;border-radius:var(--r-btn);background:var(--inset);color:var(--text);font-size:13px;font-weight:600;box-shadow:none}
+#connection .connectionCard :is(#addVirtualButton,#keepDirection,#copyForAI){background:var(--inset);color:var(--text)}
 #connection .connectionCard :is(#resumeVideo,#reconnect,#dataSaverButton,#fallbackH264Button,#switchDirection){background:var(--btn);color:var(--on-btn)}
 
 @media(max-width:1180px){

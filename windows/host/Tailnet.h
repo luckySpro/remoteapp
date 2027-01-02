@@ -338,7 +338,6 @@ private:
     std::vector<TailnetPeer> nodes_, peers_;
     std::thread worker_;
 };
-bool reverseActive(const std::string& dns, bool switchDirection);
 std::string deviceName();
 std::string deviceType();
 bool launchAtLogin();

@@ -14,10 +14,6 @@
 #include <thread>
 namespace tv {
 namespace {
-const tv::http::Session& sharedSession() {
-    static const tv::http::Session session(true, 1500, 1500, 2000, 2000);
-    return session;
-}
 // Over a relay, a computer that does answer needs more than two seconds for a new connection.
 const tv::http::Session& probeSession() {
     static const tv::http::Session session(true, 1500, 3000, 4000, 4000);
@@ -38,15 +34,6 @@ JsonDoc requestOnConnection(const tv::http::Connection& connect, const std::wstr
     auto resp = connect.send(opts);
     if (!resp.transportOk || resp.truncated || resp.status != 200) return {};
     return JsonDoc::parse(resp.body);
-}
-JsonDoc request(const std::string& dns, const wchar_t* path, bool post) {
-    if (!validDns(dns)) return {};
-    const auto& session = sharedSession();
-    if (!session) return {};
-    std::wstring name(dns.begin(), dns.end());
-    auto connect = session.connect(name.c_str(), 7543);
-    if (!connect) return {};
-    return requestOnConnection(connect, name, path, post);
 }
 bool isDesktopOs(const std::string& os) {
     std::string low;
@@ -357,9 +344,5 @@ std::vector<TailnetPeer> PeerCache::get(const std::vector<TailnetPeer>& nodes, b
 }
 std::vector<TailnetPeer> availableDesktops(const std::vector<TailnetPeer>& peers) {
     return mergeOffline(sweepDesktops(peers), peers);
-}
-bool reverseActive(const std::string& dns,bool switchDirection) {
-    auto result=request(dns,L"/api/control-state",switchDirection);
-    return result.isObject() && result.root().boolean("viewing",false);
 }
 }
