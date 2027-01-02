@@ -120,6 +120,7 @@ extension HostController {
     /// Asks the host on the computer at `address`, over Tailscale when it is there, or on the port for passwords.
     private func askComputer(_ address: String, token: String, hops: Int, end: Bool) async -> Bool {
         let peer = access?.peers.first { $0.TailscaleIPs?.contains { $0.lowercased() == address } == true }
+        if let peer, ["ios", "android", "tvos"].contains(peer.OS.lowercased()) { return false } // phones have no host to ask
         if let peer, ["macOS", "windows", "linux"].contains(peer.OS), let url = peer.url,
            await ControlChain.answers(address, port: UInt16(TSAccess.remotePort)),
            let viewing = await ControlChain.ask(url, token: token, hops: hops, end: end) { return viewing }

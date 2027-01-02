@@ -67,17 +67,19 @@ static bool ask(const char *origin, const char *token, int hops, bool end, long 
 /* Asks the host on the computer at `address`, over Tailscale when it is there, or on the port for passwords. */
 static bool ask_computer(tr_host_t *host, const char *address, const char *token, int hops, bool end) {
     char origin[320] = "";
-    bool viewing = false;
+    bool viewing = false, phone = false;
     pthread_mutex_lock(&host->mu);
     uint16_t own_port = host->cfg.direct_mode ? host->cfg.port : host->direct_port;
     for (size_t i = 0; host->ts.running && i < host->ts.peer_count; ++i) {
         const tr_ts_peer_t *p = &host->ts.peers[i];
         if (strcmp(p->ipv4, address) != 0 && strcmp(p->ipv6, address) != 0) continue;
+        phone = strcasecmp(p->os, "iOS") == 0 || strcasecmp(p->os, "android") == 0 || strcasecmp(p->os, "tvOS") == 0;
         if (p->dns[0] && is_desktop_peer_os(p->os))
             snprintf(origin, sizeof(origin), "https://%s:%u", p->dns, (unsigned)host->cfg.https_port);
         break;
     }
     pthread_mutex_unlock(&host->mu);
+    if (phone) return false; /* phones have no host to ask */
     if (origin[0] && ask(origin, token, hops, end, 4000L, &viewing)) return viewing;
     const uint16_t ports[2] = { TR_DIRECT_DEFAULT_PORT, own_port };
     const bool v6 = strchr(address, ':') != NULL;

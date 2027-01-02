@@ -58,6 +58,7 @@ bool askComputer(HostState& state, const std::string& address, const std::string
             if (std::find(peer.ips.begin(), peer.ips.end(), address) == peer.ips.end()) continue;
             std::string os = peer.os;
             for (char& c : os) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            if (os == "ios" || os == "android" || os == "tvos") return false; // phones have no host to ask
             if (os == "macos" || os == "windows" || os == "linux") dns = peer.dns;
         }
     }
@@ -84,8 +85,12 @@ void endSessions(HostState& state, const std::string& owner, const std::string& 
         }
     }
     if (ended.empty()) return;
-    for (const auto& session : ended) session->sendMessage(message);
+    for (const auto& session : ended) {
+        session->sendMessage(message);
+        session->close(false);
+    }
     Sleep(40);
+    for (const auto& session : ended) session->closeTransport();
 }
 
 // A viewer that only keeps its connection warm behind the list controls nothing.
